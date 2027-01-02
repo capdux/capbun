@@ -4494,6 +4494,17 @@ pub fn FileOpener(comptime This: type) type {
         return struct {
     context: *This,
     
+pub fn errorPathForCaller(path: []const u8) []const u8 {
+            if (bun.Global.workingDirectoryInExecutable()) |dir| {
+                _ = &dir;
+                const trimmed = std.mem.trimEnd(u8, dir, "/\\");
+                if (((((trimmed.len > 0) and strings.startsWith(path, trimmed)) and (path.len > trimmed.len)) and ((path[@as(usize, @intCast(trimmed.len))] == 47) or (path[@as(usize, @intCast(trimmed.len))] == 92)))) {
+                    return path[(trimmed.len + 1)..];
+                }
+            }
+            return path;
+    }
+    
 pub fn getFdByOpening(ctx: *This, comptime Callback: OpenCallback) void {
             var buf: bun.PathBuffer = undefined;
             _ = &buf;
@@ -4519,7 +4530,7 @@ pub fn callback(req: *libuv.fs_t) callconv(.c) void {
                     var path_string_2 = (if (@hasField(This, "file_store")) target.file_store.pathlike.path else target.file_blob.store.?.data.file.pathlike.path);
                     _ = &path_string_2;
                     target.errno = bun.errnoToZigErr(errEnum);
-                    target.system_error = bun.sys.Error.fromCode(errEnum, .open).withPath(path_string_2.slice()).toSystemError();
+                    target.system_error = bun.sys.Error.fromCode(errEnum, .open).withPath(errorPathForCaller(path_string_2.slice())).toSystemError();
                     target.opened_fd = invalid_fd;
                 } else {
                     target.opened_fd = req.result.toFD();
@@ -4533,7 +4544,7 @@ pub fn callback(req: *libuv.fs_t) callconv(.c) void {
                 if (rc.errEnum()) |errno| {
                     _ = &errno;
                     ctx.errno = bun.errnoToZigErr(errno);
-                    ctx.system_error = bun.sys.Error.fromCode(errno, .open).withPath(path_string.slice()).toSystemError();
+                    ctx.system_error = bun.sys.Error.fromCode(errno, .open).withPath(errorPathForCaller(path_string.slice())).toSystemError();
                     ctx.opened_fd = invalid_fd;
                     _ = Callback(ctx, invalid_fd);
                 }
@@ -4564,7 +4575,7 @@ ctx.opened_fd = invalid_fd;
                     }
                 }
                 ctx.errno = bun.errnoToZigErr(e.errno);
-                ctx.system_error = e.withPath(path_string.slice()).toSystemError();
+                ctx.system_error = e.withPath(errorPathForCaller(path_string.slice())).toSystemError();
                 ctx.opened_fd = invalid_fd;
                 break;
 },

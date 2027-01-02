@@ -127,6 +127,127 @@ pub struct PendingPinnedWrite {
     remaining: []const u8 = "",
     pinned_value: jsc.JSValue = .zero,
 }
+let empty_held_bytes: [0]u8 = undefined;
+pub struct HeldHead {
+    status_message: []u8,
+    headers: jsc.Strong.Optional,
+    send_date: bool,
+}
+pub struct HeldCloseDelimited {
+    close_delimited: bool,
+    close_connection: bool,
+    suppress_connection_header: bool,
+}
+pub struct HeldEnd {
+    bytes: []u8,
+    trailers: []u8,
+}
+pub union(enum) HeldOp {
+    write_head: HeldHead,
+    set_close_delimited: HeldCloseDelimited,
+    write_continue,
+    informational: []u8,
+    flush_headers,
+    write: []u8,
+    end: HeldEnd,
+}
+fn deinitHeldOps(ops: *std.array_list.Managed(HeldOp)) {
+    for (*op of ops.items) {
+        switch (op) {
+            .write_head => |*h| {
+                if (h.status_message.len > 0) freeSlice(u8, bun.default_allocator, h.status_message);
+                h.headers.deinit();
+            },
+            .informational => |b| { if (b.len > 0) freeSlice(u8, bun.default_allocator, b); },
+            .write => |b| { if (b.len > 0) freeSlice(u8, bun.default_allocator, b); },
+            .end => |e| {
+                if (e.bytes.len > 0) freeSlice(u8, bun.default_allocator, e.bytes);
+                if (e.trailers.len > 0) freeSlice(u8, bun.default_allocator, e.trailers);
+            },
+            .set_close_delimited, .write_continue, .flush_headers => {},
+        }
+    }
+    ops.deinit();
+}
+fn replayHeldOpsCorked(response: *NodeHTTPResponse, raw_response: uws.AnyResponse, ops: *std.array_list.Managed(HeldOp)) {
+    const globalObject = jsc.VirtualMachine.get().global;
+    for (*op of ops.items) {
+        if (response.flags.socket_closed) break;
+        switch (op) {
+            .write_head => |*h| {
+                let hdrs = h.headers.get() ?? .js_undefined;
+                if (hdrs.isArray()) {
+                    const arr_len = hdrs.getLength(globalObject) catch 0;
+                    const obj = jsc.JSValue.createEmptyObject(globalObject, arr_len / 2);
+                    let i: u32 = 0;
+                    while (i + 1 < arr_len) : (i += 2) {
+                        const k = hdrs.getIndex(globalObject, i) catch break;
+                        const v = hdrs.getIndex(globalObject, i + 1) catch break;
+                        let ks = k.toBunString(globalObject) catch break;
+                        defer ks.deref();
+                        obj.put(globalObject, &ks, v);
+                    }
+                    hdrs = obj;
+                }
+                * = NodeHTTPResponse.writeHeadInternal(raw_response, globalObject, h.status_message, hdrs, h.send_date);
+            },
+            .set_close_delimited => |cd| {
+                raw_response.setCloseDelimited(cd.close_delimited, cd.close_connection, cd.suppress_connection_header);
+            },
+            .write_continue => {
+                raw_response.writeContinue();
+            },
+            .informational => |bytes| {
+                if (bytes.len > 0) switch (raw_response) {
+                    .TCP => NodeHTTPResponse__writeInformational_http(bytes.ptr, bytes.len, unsafe { @ptrCast(raw_response.TCP) }),
+                    .SSL => NodeHTTPResponse__writeInformational_https(bytes.ptr, bytes.len, unsafe { @ptrCast(raw_response.SSL) }),
+                    .H3 => {},
+                    .H2 => {},
+                };
+            },
+            .flush_headers => {
+                raw_response.flushHeaders(false);
+            },
+            .write => |bytes| {
+                * = raw_response.write(bytes);
+            },
+            .end => |e| {
+                raw_response.clearAborted();
+                raw_response.clearOnWritable();
+                raw_response.clearTimeout();
+                const state = raw_response.state();
+                if (e.trailers.len > 0) {
+                    switch (raw_response) {
+                        .TCP => |r| {
+                            if (!state.isHttpWriteCalled() || e.bytes.len > 0) {
+                                r.endWithTrailers(e.bytes, e.trailers, state.isHttpConnectionClose());
+                            } else {
+                                r.endStreamWithTrailers(e.trailers, state.isHttpConnectionClose());
+                            }
+                        },
+                        .SSL => |r| {
+                            if (!state.isHttpWriteCalled() || e.bytes.len > 0) {
+                                r.endWithTrailers(e.bytes, e.trailers, state.isHttpConnectionClose());
+                            } else {
+                                r.endStreamWithTrailers(e.trailers, state.isHttpConnectionClose());
+                            }
+                        },
+                        .H3, .H2 => {},
+                    }
+                } else {
+                    if (!state.isHttpWriteCalled() || e.bytes.len > 0) {
+                        raw_response.end(e.bytes, state.isHttpConnectionClose());
+                    } else {
+                        raw_response.endStream(state.isHttpConnectionClose());
+                    }
+                }
+                response.flags.ended = true;
+                response.onRequestComplete();
+            },
+        }
+    }
+}
+
 @root struct NodeHTTPResponse {
 pub const js = jsc.Codegen.JSNodeHTTPResponse;
 pub const toJS = js.toJS;
@@ -152,6 +273,7 @@ server: AnyServer,
 /// This should be pretty uncommon though.
 buffered_request_body_data_during_pause: bun.ByteList = {},
 raw_trailers: std.array_list.Managed([]const u8) = std.array_list.Managed([]const u8).init(bun.default_allocator),
+held_ops: std.array_list.Managed(HeldOp) = std.array_list.Managed(HeldOp).init(bun.default_allocator),
 bytes_written: usize = 0,
 pending_pinned_write: PendingPinnedWrite = {},
 pending_pinned_write_owner: jsc.Node.StringOrBuffer = jsc.Node.StringOrBuffer.empty,
@@ -499,12 +621,14 @@ static fn writeHead(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject
     if (client.isRequestedCompletedOrEnded()) {
         return globalObject.ERR(.STREAM_ALREADY_FINISHED, "Stream is already ended", {}).throw();
     }
-    if (client.is_queued || client.flags.socket_closed || client.flags.upgraded || client.raw_response == null) {
+    if (client.flags.socket_closed || client.flags.upgraded || client.raw_response == null) {
         // We haven't emitted the "close" event yet.
         return .js_undefined;
     }
-    const state = client.raw_response.?.state();
-    handleEndedIfNecessary(state, globalObject)?;
+    if (!client.is_queued) {
+        const state = client.raw_response.?.state();
+        handleEndedIfNecessary(state, globalObject)?;
+    }
     const status_code_value: JSValue = if (arguments.len > 0) arguments[0] else .js_undefined;
     const status_message_value: JSValue = if (arguments.len > 1 && arguments[1] != .@"null") arguments[1] else .js_undefined;
     const headers_object_value: JSValue = if (arguments.len > 2 && arguments[2] != .@"null") arguments[2] else .js_undefined;
@@ -529,7 +653,7 @@ static fn writeHead(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject
     if (globalObject.hasException()) {
         return error.JSError;
     }
-    if (state.isHttpStatusCalled()) {
+    if (!client.is_queued && client.raw_response.?.state().isHttpStatusCalled()) {
         return globalObject.ERR(.HTTP_HEADERS_SENT, "Stream already started", {}).throw();
     }
     // Validate status message does not contain invalid characters (defense-in-depth
@@ -541,6 +665,28 @@ static fn writeHead(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject
                 return globalObject.ERR(.INVALID_CHAR, "Invalid character in statusMessage", {}).throw();
             }
         }
+    }
+    if (client.is_queued) {
+        let msg_owned: []u8 = empty_held_bytes[0..0];
+        if (status_message_slice.len == 0) {
+            if (status_message := HTTPStatusText.get(@as(u16, @intCast(status_code)))) {
+                msg_owned = bun.handleOom(dupeBytes(status_message));
+            }
+        }
+        if (msg_owned.len == 0) {
+            const message = if (status_message_slice.len > 0) status_message_slice.slice() else "HM";
+            msg_owned = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{d} {s}", .{ status_code, message }));
+        }
+        const headers_strong: jsc.Strong.Optional = if (!headers_object_value.isUndefined())
+            jsc.Strong.Optional.create(headers_object_value, globalObject)
+        else
+            .empty;
+        bun.handleOom(client.held_ops.append(.{ .write_head = HeldHead{
+            .status_message = msg_owned,
+            .headers = headers_strong,
+            .send_date = send_date,
+        } }));
+        return .js_undefined;
     }
     let has_exception = false;
     do_it: {
@@ -571,20 +717,34 @@ static fn writeHeadInternal(response: uws.AnyResponse, globalObject: *jsc.JSGlob
     };
 }
 static fn setCloseDelimited(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
-    if (client.is_queued || client.flags.upgraded || client.flags.socket_closed || client.isDone()) {
+    if (client.flags.upgraded || client.flags.socket_closed || client.isDone()) {
         return .js_undefined;
     }
-    const raw_response = client.raw_response ?? return .js_undefined;
     const args = callframe.arguments();
     const close_delimited = if (args.len > 0) args[0].toBoolean() else false;
     const close_connection = if (args.len > 1) args[1].toBoolean() else false;
     const suppress_connection_header = if (args.len > 2) args[2].toBoolean() else false;
     * = globalObject;
+    if (client.is_queued) {
+        bun.handleOom(client.held_ops.append(.{ .set_close_delimited = HeldCloseDelimited{
+            .close_delimited = close_delimited,
+            .close_connection = close_connection,
+            .suppress_connection_header = suppress_connection_header,
+        } }));
+        return .js_undefined;
+    }
+    const raw_response = client.raw_response ?? return .js_undefined;
     raw_response.setCloseDelimited(close_delimited, close_connection, suppress_connection_header);
     return .js_undefined;
 }
 static fn writeContinue(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
-    if (client.is_queued || client.isDone()) {
+    if (client.isDone()) {
+        return .js_undefined;
+    }
+    if (client.is_queued) {
+        if (!client.flags.upgraded) {
+            bun.handleOom(client.held_ops.append(.write_continue));
+        }
         return .js_undefined;
     }
     const raw_response = client.raw_response ?? return .js_undefined;
@@ -594,16 +754,24 @@ static fn writeContinue(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalOb
     return .js_undefined;
 }
 static fn writeInformational(client: *NodeHTTPResponse, globalObject: *jsc.JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!jsc.JSValue {
-    if (client.is_queued || client.flags.upgraded || client.flags.socket_closed || client.isDone()) return .js_undefined;
-    const raw_response = client.raw_response ?? return .js_undefined;
-    handleEndedIfNecessary(raw_response.state(), globalObject)?;
+    if (client.flags.upgraded || client.flags.socket_closed || client.isDone()) return .js_undefined;
+    if (!client.is_queued) {
+        const raw_response = client.raw_response ?? return .js_undefined;
+        handleEndedIfNecessary(raw_response.state(), globalObject)?;
+    }
     const arguments = callframe.argumentsUndef(1).slice();
     if (arguments.len == 0 || arguments[0].isUndefined() || arguments[0] == .@"null") return .js_undefined;
     let stack_fallback = std.heap.stackFallback(256, bun.default_allocator);
     let data_slice = arguments[0].toSlice(globalObject, stack_fallback.get())?;
     const _guard_data = DeinitGuard<ZigString.Slice>{ ptr: &data_slice };
     const bytes = data_slice.slice();
-    if (bytes.len > 0) switch (raw_response) {
+    if (bytes.len == 0) return .js_undefined;
+    if (client.is_queued) {
+        bun.handleOom(client.held_ops.append(.{ .informational = bun.handleOom(dupeBytes(bytes)) }));
+        return .js_undefined;
+    }
+    const raw_response = client.raw_response ?? return .js_undefined;
+    switch (raw_response) {
         .TCP => NodeHTTPResponse__writeInformational_http(bytes.ptr, bytes.len, unsafe { @ptrCast(raw_response.TCP) }),
         .SSL => NodeHTTPResponse__writeInformational_https(bytes.ptr, bytes.len, unsafe { @ptrCast(raw_response.SSL) }),
         .H3 => {},
@@ -943,13 +1111,14 @@ fn writeOrEnd(
     //          // then we haven't gotten the 'close' event yet.
     //          return false;
     //        }
-    if (_.is_queued || _.flags.socket_closed || _.flags.socket_destroyed || _.flags.upgraded || _.raw_response == null) {
+    if (_.flags.socket_closed || _.flags.socket_destroyed || _.flags.upgraded || _.raw_response == null) {
         return if (is_end) .js_undefined else jsc.JSValue.jsNumber(0);
     }
-    const raw_response = _.raw_response.?;
-    const state = raw_response.state();
-    if (!state.isResponsePending()) {
-        return globalObject.ERR(.STREAM_WRITE_AFTER_END, "Stream already ended", {}).throw();
+    if (!_.is_queued) {
+        const raw_check = _.raw_response.?;
+        if (!raw_check.state().isResponsePending()) {
+            return globalObject.ERR(.STREAM_WRITE_AFTER_END, "Stream already ended", {}).throw();
+        }
     }
     const input_value: JSValue = if (arguments.len > 0) arguments[0] else .js_undefined;
     let encoding_value: JSValue = if (arguments.len > 1) arguments[1] else .js_undefined;
@@ -1025,6 +1194,31 @@ fn writeOrEnd(
     } else {
         _.bytes_written +|= bytes.len;
     }
+    if (_.is_queued) {
+        if (is_end) {
+            _.flags.ended = true;
+            let trailers_sob = jsc.Node.StringOrBuffer.empty;
+            if (arguments.len > 4 && !arguments[4].isUndefinedOrNull()) {
+                if (res := jsc.Node.StringOrBuffer.fromJSWithEncoding(globalObject, bun.default_allocator, arguments[4], .latin1)?) {
+                    trailers_sob = res;
+                }
+            }
+            defer trailers_sob.deinit();
+            const trailers_bytes = trailers_sob.slice();
+            const body_owned: []u8 = if (bytes.len > 0) bun.handleOom(dupeBytes(bytes)) else empty_held_bytes[0..0];
+            const trailers_owned: []u8 = if (trailers_bytes.len > 0) bun.handleOom(dupeBytes(trailers_bytes)) else empty_held_bytes[0..0];
+            bun.handleOom(_.held_ops.append(.{ .end = HeldEnd{
+                .bytes = body_owned,
+                .trailers = trailers_owned,
+            } }));
+        } else {
+            const body_owned: []u8 = if (bytes.len > 0) bun.handleOom(dupeBytes(bytes)) else empty_held_bytes[0..0];
+            bun.handleOom(_.held_ops.append(.{ .write = body_owned }));
+        }
+        return jsc.JSValue.jsNumberFromUint64(bytes.len);
+    }
+    const raw_response = _.raw_response.?;
+    const state = raw_response.state();
     if (is_end) {
         _.spillPendingPinnedWrite(globalObject);
         if (this_value != .zero) {
@@ -1295,7 +1489,13 @@ static fn unregisterAutoFlush(client: *NodeHTTPResponse) {
     client.deref();
 }
 static fn flushHeaders(client: *NodeHTTPResponse, _: *jsc.JSGlobalObject, _: *jsc.CallFrame): bun.JSError!jsc.JSValue {
-    if (!client.is_queued && !client.isDone() && !client.flags.upgraded && client.raw_response != null) {
+    if (client.is_queued) {
+        if (!client.isDone() && !client.flags.upgraded) {
+            bun.handleOom(client.held_ops.append(.flush_headers));
+        }
+        return .js_undefined;
+    }
+    if (!client.isDone() && !client.flags.upgraded && client.raw_response != null) {
         const raw_response = client.raw_response.?;
         // Don’t flush immediately; queue a microtask to uncork the socket.
         raw_response.flushHeaders(false);
@@ -1436,6 +1636,7 @@ static fn deinit(client: *NodeHTTPResponse) {
         freeSlice(u8, bun.default_allocator, item);
     }
     client.raw_trailers.deinit();
+    deinitHeldOps(&client.held_ops);
     client.poll_ref.unref(jsc.VirtualMachine.get());
     client.body_read_ref.unref(jsc.VirtualMachine.get());
     client.promise.deinit();
@@ -1481,6 +1682,8 @@ static fn Bun__NodeHTTPResponse_onClose(response: *NodeHTTPResponse, js_value: j
 static fn Bun__NodeHTTPResponse_setClosed(response: *NodeHTTPResponse) callconv(.c) {
     response.flags.socket_closed = true;
     response.clearPendingPinnedWrite(jsc.VirtualMachine.get().global, .zero);
+    deinitHeldOps(&response.held_ops);
+    response.held_ops = std.array_list.Managed(HeldOp).init(bun.default_allocator);
     response.raw_response = null;
     if (response.body_read_ref.has) { response.body_read_ref.unref(jsc.VirtualMachine.get()); response.body_read_state = .done; }
     response.markRequestAsDoneIfNecessary();
@@ -1493,6 +1696,8 @@ static fn markDisplacedCommon(response: *NodeHTTPResponse) {
     response.is_queued = false;
     response.flags.socket_closed = true;
     response.flags.upgraded = true;
+    deinitHeldOps(&response.held_ops);
+    response.held_ops = std.array_list.Managed(HeldOp).init(bun.default_allocator);
     if (response.body_read_ref.has) { response.body_read_ref.unref(jsc.VirtualMachine.get()); response.body_read_state = .done; }
     response.promise.deinit();
     response.markRequestAsDoneIfNecessary();
@@ -1525,6 +1730,12 @@ static fn Bun__NodeHTTPResponse_activatePipeline(response: *NodeHTTPResponse, is
             .H2 => {},
         }
         response.setOnAbortedHandler();
+        if (response.held_ops.items.len > 0) {
+            let ops = response.held_ops;
+            response.held_ops = std.array_list.Managed(HeldOp).init(bun.default_allocator);
+            raw_response.corked(replayHeldOpsCorked, .{ response, raw_response, &ops });
+            deinitHeldOps(&ops);
+        }
         return true;
     }
     return false;

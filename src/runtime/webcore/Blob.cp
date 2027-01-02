@@ -1399,6 +1399,16 @@ pub fn FileOpener(comptime This: type): type {
 
         const OpenCallback = fn (*This, bun.FD) void;
 
+        static fn errorPathForCaller(path: []const u8): []const u8 {
+            if (dir := bun.Global.workingDirectoryInExecutable()) {
+                const trimmed = std.mem.trimEnd(u8, dir, "/\\");
+                if (trimmed.len > 0 && strings.startsWith(path, trimmed) && path.len > trimmed.len && (path[trimmed.len] == '/' || path[trimmed.len] == '\\')) {
+                    return path[trimmed.len + 1 ..];
+                }
+            }
+            return path;
+        }
+
         static fn getFdByOpening(ctx: *This, comptime Callback: OpenCallback) {
             let buf: bun.PathBuffer = undefined;
             let path_string = if (@hasField(This, "file_store"))
@@ -1421,7 +1431,7 @@ pub fn FileOpener(comptime This: type): type {
                                     target.file_blob.store.?.data.file.pathlike.path;
                                 target.errno = bun.errnoToZigErr(errEnum);
                                 target.system_error = bun.sys.Error.fromCode(errEnum, .open)
-                                    .withPath(path_string_2.slice())
+                                    .withPath(errorPathForCaller(path_string_2.slice()))
                                     .toSystemError();
                                 target.opened_fd = invalid_fd;
                             } else {
@@ -1442,7 +1452,7 @@ pub fn FileOpener(comptime This: type): type {
                 );
                 if (errno := rc.errEnum()) {
                     ctx.errno = bun.errnoToZigErr(errno);
-                    ctx.system_error = bun.sys.Error.fromCode(errno, .open).withPath(path_string.slice()).toSystemError();
+                    ctx.system_error = bun.sys.Error.fromCode(errno, .open).withPath(errorPathForCaller(path_string.slice())).toSystemError();
                     ctx.opened_fd = invalid_fd;
                     Callback(ctx, invalid_fd);
                 }
@@ -1468,7 +1478,7 @@ pub fn FileOpener(comptime This: type): type {
                         }
 
                         ctx.errno = bun.errnoToZigErr(e.errno);
-                        ctx.system_error = e.withPath(path_string.slice()).toSystemError();
+                        ctx.system_error = e.withPath(errorPathForCaller(path_string.slice())).toSystemError();
                         ctx.opened_fd = invalid_fd;
                         break;
                     },
