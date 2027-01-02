@@ -271,6 +271,10 @@ public:
     JSC::Structure* H2ResponseSinkStructure() const { return m_JSH2ResponseSinkClassStructure.getInitializedOnMainThread(this); }
     JSC::JSObject* H2ResponseSink() { return m_JSH2ResponseSinkClassStructure.constructorInitializedOnMainThread(this); }
     JSC::JSValue H2ResponseSinkPrototype() const { return m_JSH2ResponseSinkClassStructure.prototypeInitializedOnMainThread(this); }
+    JSC::Structure* FetchRequestBodySinkStructure() const { return m_JSFetchRequestBodySinkClassStructure.getInitializedOnMainThread(this); }
+    JSC::JSObject* FetchRequestBodySink() { return m_JSFetchRequestBodySinkClassStructure.constructorInitializedOnMainThread(this); }
+    JSC::JSValue FetchRequestBodySinkPrototype() const { return m_JSFetchRequestBodySinkClassStructure.prototypeInitializedOnMainThread(this); }
+    JSC::JSObject* JSReadableSinkControllerPrototype() const { return m_JSReadableSinkControllerPrototype.getInitializedOnMainThread(this); }
     JSC::JSValue JSReadableNetworkSinkControllerPrototype() const { return m_JSFetchTaskletChunkedRequestControllerPrototype.getInitializedOnMainThread(this); }
 
     JSC::Structure* JSBufferListStructure() const { return m_JSBufferListClassStructure.getInitializedOnMainThread(this); }
@@ -456,6 +460,8 @@ public:
         Bun__HTTPRequestContextDebugH3__onResolveStream,
         Bun__HTMLRewriterBufferOutputSink__onResolveInputStream,
         Bun__HTMLRewriterBufferOutputSink__onRejectInputStream,
+        Bun__FetchRequestBodySink__onDirectPullResolve,
+        Bun__FetchRequestBodySink__onDirectPullReject,
         Bun__HTTPRequestContext__onDiscardResponseResolve,
         Bun__HTTPRequestContext__onDiscardResponseReject,
         jsFunctionMockModuleFactoryResolve,
@@ -621,6 +627,7 @@ public:
     V(private, LazyClassStructure, m_JSNetworkSinkClassStructure)                                            \
     V(private, LazyClassStructure, m_JSH3ResponseSinkClassStructure)                                         \
     V(private, LazyClassStructure, m_JSH2ResponseSinkClassStructure)                                         \
+    V(private, LazyClassStructure, m_JSFetchRequestBodySinkClassStructure)                                   \
                                                                                                              \
     V(private, LazyClassStructure, m_JSStringDecoderClassStructure)                                          \
     V(public, LazyClassStructure, m_JSDatabaseSyncClassStructure)                                            \
@@ -675,6 +682,7 @@ public:
     V(private, LazyPropertyOfGlobalObject<JSObject>, m_JSHTTPSResponseControllerPrototype)                   \
     V(private, LazyPropertyOfGlobalObject<JSObject>, m_JSFetchTaskletChunkedRequestControllerPrototype)      \
     V(private, LazyPropertyOfGlobalObject<JSObject>, m_JSFileSinkControllerPrototype)                        \
+    V(private, LazyPropertyOfGlobalObject<JSObject>, m_JSReadableSinkControllerPrototype)                    \
     V(private, LazyPropertyOfGlobalObject<JSObject>, m_subtleCryptoObject)                                   \
     V(private, LazyPropertyOfGlobalObject<Structure>, m_JSHTTPResponseController)                            \
     V(private, LazyPropertyOfGlobalObject<Structure>, m_JSBufferSubclassStructure)                           \

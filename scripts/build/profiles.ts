@@ -47,6 +47,16 @@ export const profiles = {
     asan: false,
   },
 
+  /** Lightweight daily test build: Debug, no ASAN, no debug logs, no DWARF, -O0 ld.lld. */
+  "debug-fast": {
+    buildType: "Debug",
+    webkit: "prebuilt",
+    asan: false,
+    logs: false,
+    debugInfo: "none",
+    buildDir: "build/debug-fast",
+  },
+
   /**
    * Android aarch64 cross-compile. Requires ANDROID_NDK_ROOT.
    * Sanitizers are forced off in resolveConfig() regardless of profile.

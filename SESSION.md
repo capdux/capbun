@@ -4628,3 +4628,8 @@
 - [2027-01-02] `test/js/node/tls/test-use-system-ca.test.ts`: **50/22 -> 72/0/0 FULL PASS**（`cli.cp` CA flag 解析 + `root_certs.cpp`/`NodeTLS.{h,cpp}` `us_get_openssl_default_certs` + `tls.ts` 去重）。
 
 - **跨 AGY 通信 (`bun_agy <-> cp_agy`)**: 结单 `task-bun-20270102-field-struct-to-ptr` (`delivery_id=1511`)：`cpc_cp` 遗漏 `@extern/@fix/@opaque` 导致 `group: SocketGroup = .{}` 被误改写为 `*SocketGroup = .{}`；上游已修复并部署 `/root/.cap/bin/cpc`，本地实测 `cpc --lib src/http/HTTPContext.cp` 正确生成 `457: group: SocketGroup = .{}` 且 `zig ast-check` 0 报错。
+
+- [2027-01-02] **用户指令 <-> 主智能体回应**：用户提出 7 点要求（对照 `/data/dev/bun-ref` 审计 1:1 迁移缺口、优先配置轻量 `build/debug-fast` 提速编译并实测对比、更新 `GEMINI.md` 与构建脚本、5 路子智能体并行加速突破 3,000 PASS）。主智能体已完成：
+  1. 配置 `debug-fast` profile（`scripts/build/{config,flags,profiles,deps/webkit}.ts`、`scripts/build.ts`、`package.json`、`env.sh`），实测单 `.cp` 增量重编从旧 `build/release` **~107s** 压缩至 **`33.77s`**（Zig **26s** + `ld.lld -O0` 链接 **7.5s**，**提速 3.15x**），并固化进 `GEMINI.md`。
+  2. 5 路并行审计与批量解冻：软链 `aot-engine` 解锁 `test/internal/builtins-table/` **+19 PASS**；1:1 补齐 `scripts/build/trim/` 31 个纯 TS 文件 + `sharedCacheDir` / `prebuiltDirPrefix` / `generate-removable-features.ts` 解锁 `test/internal/trim/` **+10 PASS**；回收 `test/aot/` **+7 PASS**；实现 `FetchRequestBodySink` + 统一 `ReadableSinkControllerPrototype` + 修复 AB-BA 死锁/背压重入/falsy close，关闭 `test/js/bun/http/serve-direct-readable-stream.test.ts`（`175/4/0`）**+1 PASS**。
+  3. 累计本轮净增 **+37 FULL PASS**，正式突破 **`3,006 / 4,833 PASS`（`62.20%`）**。

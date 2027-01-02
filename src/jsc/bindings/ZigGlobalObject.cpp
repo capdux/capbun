@@ -2744,6 +2744,12 @@ void GlobalObject::finishCreation(VM& vm)
             init.set(prototype);
         });
 
+    m_JSReadableSinkControllerPrototype.initLater(
+        [](const JSC::LazyProperty<JSC::JSGlobalObject, JSC::JSObject>::Initializer& init) {
+            auto* prototype = createJSSinkControllerPrototype(init.vm, init.owner, WebCore::SinkID::HTTPResponseSink);
+            init.set(prototype);
+        });
+
     m_JSHTTPResponseController.initLater(
         [](const JSC::LazyProperty<JSC::JSGlobalObject, JSC::Structure>::Initializer& init) {
             auto* structure = createJSSinkControllerStructure(init.vm, init.owner, WebCore::SinkID::HTTPResponseSink);
@@ -2940,6 +2946,16 @@ void GlobalObject::finishCreation(VM& vm)
             auto* prototype = createJSSinkPrototype(init.vm, init.global, WebCore::SinkID::H2ResponseSink);
             auto* structure = JSH2ResponseSink::createStructure(init.vm, init.global, prototype);
             auto* constructor = JSH2ResponseSinkConstructor::create(init.vm, init.global, JSH2ResponseSinkConstructor::createStructure(init.vm, init.global, init.global->functionPrototype()), prototype);
+            init.setPrototype(prototype);
+            init.setStructure(structure);
+            init.setConstructor(constructor);
+        });
+
+    m_JSFetchRequestBodySinkClassStructure.initLater(
+        [](LazyClassStructure::Initializer& init) {
+            auto* prototype = createJSSinkPrototype(init.vm, init.global, WebCore::SinkID::FetchRequestBodySink);
+            auto* structure = JSFetchRequestBodySink::createStructure(init.vm, init.global, prototype);
+            auto* constructor = JSFetchRequestBodySinkConstructor::create(init.vm, init.global, JSFetchRequestBodySinkConstructor::createStructure(init.vm, init.global, init.global->functionPrototype()), prototype);
             init.setPrototype(prototype);
             init.setStructure(structure);
             init.setConstructor(constructor);
@@ -4589,6 +4605,10 @@ GlobalObject::PromiseFunctions GlobalObject::promiseHandlerID(Zig::FFIFunction h
         return GlobalObject::PromiseFunctions::Bun__HTMLRewriterBufferOutputSink__onResolveInputStream;
     } else if (handler == Bun__HTMLRewriterBufferOutputSink__onRejectInputStream) {
         return GlobalObject::PromiseFunctions::Bun__HTMLRewriterBufferOutputSink__onRejectInputStream;
+    } else if (handler == Bun__FetchRequestBodySink__onDirectPullResolve) {
+        return GlobalObject::PromiseFunctions::Bun__FetchRequestBodySink__onDirectPullResolve;
+    } else if (handler == Bun__FetchRequestBodySink__onDirectPullReject) {
+        return GlobalObject::PromiseFunctions::Bun__FetchRequestBodySink__onDirectPullReject;
     } else {
         RELEASE_ASSERT_NOT_REACHED();
     }

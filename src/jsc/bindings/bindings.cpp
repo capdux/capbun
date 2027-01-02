@@ -822,7 +822,6 @@ static ALWAYS_INLINE bool mayBeDOMNode(JSGlobalObject* globalObject, JSObject* o
 static bool isDOMNode(JSGlobalObject* globalObject, ThrowScope& scope, JSObject* object, JSValue& isEqualNode)
 {
     VM& vm = globalObject->vm();
-    auto& names = WebCore::builtinNames(vm);
     if (!mayBeDOMNode(globalObject, object))
         return false;
 

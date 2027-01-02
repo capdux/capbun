@@ -513,3 +513,14 @@
     - **(b) `systemd-run` 稳态铁律**：统一 `-p MemoryMax=6G -p TasksMax=1024`（`TasksMax=256` 会致 `test.concurrent` `pthread_create` `SIGABRT 134`）、`BUN_RUNTIME_TRANSPILER_CACHE_PATH=0`、输出重定向至临时文件（严禁直接管道接 `| tail`）、结束后 `systemctl stop "$UNIT.scope"` 并定期清理 `PPID=1` 孤儿 `bun`。
     - **(c) AOT 规模解冻管线（`test/aot/` 1,583 项）**：AOT Rocket #1（W703 闭捕获 + `this`）与 #2（W705 放行 `EXCLUDED_CODE_OUTSIDE_IMAGE` + `OPCODE_MODULE_BUILTIN`/`import.meta.*`/`require.cache` + TS `as`/`!` 剥离 + 可变闭包装箱）后，按 `length(path) > 35` 优先批扫描述性单测（1–2s/个），3 路并行零编译收割（单批 120 套件出 10–12+ FULL PASS，远高于短名大集成套件）。
     - **(d) 高频根因速查**：`PrehashedCaseInsensitive.hash` 调用 `map.getAdapted` 须传 `prehashed.input` 防 44MB 解析器泄漏；`ParseTask.cp` `source_ptr == null` 路径须释放 `user_context` 并关闭 `original_source_fd`；`http.cp` `holdsOffReceiving()` 须返回 `hasPendingCompressed() || isReceivePaused()`；`StandaloneModuleGraph.cp` `cleanupTempFile` 须 `unlinkat(temp_dir_fd)` 且 `ELF.getData()` 须校验 `AT_PHDR`/`PT_LOAD` 与 `MADV_POPULATE_READ`；`extern "C"` 声明禁放函数体内。
+
+29. **2027-01-02 日常快速测试构建配置固化（`build/debug-fast`）**：
+    - **(a) 轻量 Debug 构建（日常修 Bug / 跑功能测试首选）**：
+      - Profile：`debug-fast`（产物 `./build/debug-fast/bun-debug`，约 492 MB，较原 1.3 GB ASAN debug 缩减 62%），命令：`source ./env.sh && bun run build:debug-fast`（或 `bun run bdf`）。
+      - 配置参数：`-Doptimize=Debug -Denable_asan=false -Denable_logs=false -Dllvm_codegen_threads=96 -Dcodegen_embed=false`，配合 `BUN_BUILD_FAST=1`（Zig `strip=true`）与 `BUN_ENABLE_AOT_CODEGEN=1`；C++ 使用 `-g0`，`ld.lld` 精简为 `-Wl,-O0 -Wl,--strip-debug`（移除 `--compress-debug-sections=zlib`、`--gdb-index`、`-Wl,-O2`、`--sort-section=name`、`--icf=safe`、`-Map`）。
+      - 实测对比（单 `.cp` 改动增量重编）：旧 `build/release` Zig 编译 ~80s + 链接总计 ~107s；新 `build/debug-fast` Zig 编译仅 **27s**（~3x 提速），空载/低负载链接 ~15–20s（总计 ~45s；高磁盘 I/O 并发下约 80s）。
+    - **(b) 分层迭代纪律**：
+      1. 改 `.cp` 后先用 `/data/dev/cp/cap/bin/cpc check` / `cpc --lib <f.cp> -o <f.zig> && vendor/zig/zig ast-check <f.zig>` 秒级排错（~20ms）；
+      2. 同类修复批量改完后编 1 次 `debug-fast` 集中验证（注意 Debug 模式下大套件耗时较 Release 慢，超时适当放宽至 60–150s）；
+      3. 阶段收口、封板或跑重型大套件/性能基准时，再编 1 次 `build/release`；
+      4. `env.sh` 已固化 `AOT_ENGINE_DIRECTORY` 与 `BUN_ENABLE_AOT_CODEGEN=1`，并支持 5 路短生命周期子智能体并行推进。

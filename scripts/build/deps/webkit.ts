@@ -77,6 +77,12 @@ function prebuiltUrl(cfg: Config): string {
   return `https://github.com/oven-sh/WebKit/releases/download/${tag}/${name}.tar.gz`;
 }
 
+export function prebuiltDirPrefix(version: string): string {
+  // For 40-hex shas, 16 chars is plenty. For autobuild-preview-* tags, the
+  // meaningful sha is at the end, so use the whole thing.
+  return `webkit-${version.startsWith("autobuild-") ? version.slice("autobuild-".length) : version.slice(0, 16)}`;
+}
+
 /**
  * Prebuilt extraction dir. Suffix in the key so switching debug ↔ release
  * doesn't reuse a wrong-ABI extraction.

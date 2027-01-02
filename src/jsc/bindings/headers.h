@@ -597,6 +597,12 @@ CPP_DECL void H2ResponseSink__detachPtr(JSC::EncodedJSValue JSValue0);
 CPP_DECL void* H2ResponseSink__fromJS(JSC::EncodedJSValue JSValue1);
 CPP_DECL void H2ResponseSink__onClose(JSC::EncodedJSValue JSValue0, JSC::EncodedJSValue JSValue1);
 CPP_DECL void H2ResponseSink__onReady(JSC::EncodedJSValue JSValue0, JSC::EncodedJSValue JSValue1, JSC::EncodedJSValue JSValue2);
+CPP_DECL JSC::EncodedJSValue FetchRequestBodySink__assignToStream(JSC::JSGlobalObject* arg0, JSC::EncodedJSValue JSValue1, void* arg2, void** arg3);
+CPP_DECL JSC::EncodedJSValue FetchRequestBodySink__createObject(JSC::JSGlobalObject* arg0, void* arg1, uintptr_t destructor);
+CPP_DECL void FetchRequestBodySink__detachPtr(JSC::EncodedJSValue JSValue0);
+CPP_DECL void* FetchRequestBodySink__fromJS(JSC::EncodedJSValue JSValue1);
+CPP_DECL void FetchRequestBodySink__onClose(JSC::EncodedJSValue JSValue0, JSC::EncodedJSValue JSValue1);
+CPP_DECL void FetchRequestBodySink__onReady(JSC::EncodedJSValue JSValue0, JSC::EncodedJSValue JSValue1, JSC::EncodedJSValue JSValue2);
 
 #ifdef __cplusplus
 
@@ -618,6 +624,15 @@ BUN_DECLARE_HOST_FUNCTION(H2ResponseSink__flush);
 BUN_DECLARE_HOST_FUNCTION(H2ResponseSink__start);
 ZIG_DECL void H2ResponseSink__updateRef(void* arg0, bool arg1);
 BUN_DECLARE_HOST_FUNCTION(H2ResponseSink__write);
+ZIG_DECL JSC::EncodedJSValue FetchRequestBodySink__close(JSC::JSGlobalObject* arg0, void* arg1, JSC::EncodedJSValue JSValue2);
+BUN_DECLARE_HOST_FUNCTION(FetchRequestBodySink__construct);
+BUN_DECLARE_HOST_FUNCTION(FetchRequestBodySink__end);
+ZIG_DECL JSC::EncodedJSValue SYSV_ABI SYSV_ABI FetchRequestBodySink__endWithSink(void* arg0, JSC::JSGlobalObject* arg1);
+ZIG_DECL void FetchRequestBodySink__finalize(void* arg0);
+BUN_DECLARE_HOST_FUNCTION(FetchRequestBodySink__flush);
+BUN_DECLARE_HOST_FUNCTION(FetchRequestBodySink__start);
+ZIG_DECL void FetchRequestBodySink__updateRef(void* arg0, bool arg1);
+BUN_DECLARE_HOST_FUNCTION(FetchRequestBodySink__write);
 #endif
 
 #ifdef __cplusplus
@@ -828,6 +843,8 @@ BUN_DECLARE_HOST_FUNCTION(Bun__BodyValueBufferer__onRejectStream);
 BUN_DECLARE_HOST_FUNCTION(Bun__BodyValueBufferer__onResolveStream);
 BUN_DECLARE_HOST_FUNCTION(Bun__HTMLRewriterBufferOutputSink__onResolveInputStream);
 BUN_DECLARE_HOST_FUNCTION(Bun__HTMLRewriterBufferOutputSink__onRejectInputStream);
+BUN_DECLARE_HOST_FUNCTION(Bun__FetchRequestBodySink__onDirectPullResolve);
+BUN_DECLARE_HOST_FUNCTION(Bun__FetchRequestBodySink__onDirectPullReject);
 
 #endif
 

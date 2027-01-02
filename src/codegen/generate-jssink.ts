@@ -8,6 +8,7 @@ const classes = [
   "H3ResponseSink",
   "H2ResponseSink",
   "NetworkSink",
+  "FetchRequestBodySink",
 ];
 
 function names(name) {
@@ -671,7 +672,7 @@ JSObject* ${className}::createPrototype(VM& vm, JSDOMGlobalObject& globalObject)
 
 JSObject* JS${controllerName}::createPrototype(VM& vm, JSDOMGlobalObject& globalObject)
 {
-    return ${controllerPrototypeName}::create(vm, &globalObject, ${controllerPrototypeName}::createStructure(vm, &globalObject, globalObject.objectPrototype()));
+    return static_cast<Zig::GlobalObject&>(globalObject).JSReadableSinkControllerPrototype();
 }
 
 void JS${controllerName}::detach(JSC::JSValue reason) {
@@ -939,21 +940,118 @@ default:
 }`;
 
   templ += `
-JSObject* createJSSinkControllerPrototype(JSC::VM& vm, JSC::JSGlobalObject* globalObject, SinkID sinkID)
+JSC_DEFINE_CUSTOM_GETTER(ReadableSinkController__getSinkId, (JSC::JSGlobalObject* lexicalGlobalObject, JSC::EncodedJSValue thisValue, JSC::PropertyName))
 {
-    switch (sinkID) {
-  `;
+    JSC::JSValue val = JSC::JSValue::decode(thisValue);
+`;
   for (let name of classes) {
-    const { controllerPrototypeName } = names(name);
+    const { controller } = names(name);
     templ += `
-  case ${name}:
-      return ${controllerPrototypeName}::create(vm, globalObject, ${controllerPrototypeName}::createStructure(vm, globalObject, globalObject->objectPrototype()));
+    if (dynamicDowncast<WebCore::${controller}>(val))
+        return JSC::JSValue::encode(JSC::jsNumber(SinkID::${name}));
 `;
   }
   templ += `
-default: 
-  RELEASE_ASSERT_NOT_REACHED();
+    return JSC::JSValue::encode(JSC::jsUndefined());
+}
+
+JSC_DEFINE_HOST_FUNCTION(ReadableSinkController__sharedClose, (JSC::JSGlobalObject* lexicalGlobalObject, JSC::CallFrame* callFrame))
+{
+    JSC::JSValue val = callFrame->thisValue();
+`;
+  for (let name of classes) {
+    const { controller } = names(name);
+    templ += `
+    if (dynamicDowncast<WebCore::${controller}>(val))
+        return ${controller}__close(lexicalGlobalObject, callFrame);
+`;
   }
+  templ += `
+    auto scope = DECLARE_THROW_SCOPE(lexicalGlobalObject->vm());
+    scope.throwException(lexicalGlobalObject, JSC::createTypeError(lexicalGlobalObject, "Expected this to be instanceof ReadableSinkController"_s));
+    return JSC::JSValue::encode(JSC::jsUndefined());
+}
+
+JSC_DEFINE_HOST_FUNCTION(ReadableSinkController__sharedEnd, (JSC::JSGlobalObject* lexicalGlobalObject, JSC::CallFrame* callFrame))
+{
+    JSC::JSValue val = callFrame->thisValue();
+`;
+  for (let name of classes) {
+    const { controller } = names(name);
+    templ += `
+    if (dynamicDowncast<WebCore::${controller}>(val))
+        return ${controller}__end(lexicalGlobalObject, callFrame);
+`;
+  }
+  templ += `
+    auto scope = DECLARE_THROW_SCOPE(lexicalGlobalObject->vm());
+    scope.throwException(lexicalGlobalObject, JSC::createTypeError(lexicalGlobalObject, "Expected this to be instanceof ReadableSinkController"_s));
+    return JSC::JSValue::encode(JSC::jsUndefined());
+}
+
+JSC_DEFINE_HOST_FUNCTION(ReadableSinkController__sharedFlush, (JSC::JSGlobalObject* lexicalGlobalObject, JSC::CallFrame* callFrame))
+{
+    JSC::JSValue val = callFrame->thisValue();
+`;
+  for (let name of classes) {
+    const { controller } = names(name);
+    templ += `
+    if (dynamicDowncast<WebCore::${controller}>(val))
+        return ${name}__flush(lexicalGlobalObject, callFrame);
+`;
+  }
+  templ += `
+    auto scope = DECLARE_THROW_SCOPE(lexicalGlobalObject->vm());
+    scope.throwException(lexicalGlobalObject, JSC::createTypeError(lexicalGlobalObject, "Expected this to be instanceof ReadableSinkController"_s));
+    return JSC::JSValue::encode(JSC::jsUndefined());
+}
+
+JSC_DEFINE_HOST_FUNCTION(ReadableSinkController__sharedStart, (JSC::JSGlobalObject* lexicalGlobalObject, JSC::CallFrame* callFrame))
+{
+    JSC::JSValue val = callFrame->thisValue();
+`;
+  for (let name of classes) {
+    const { controller } = names(name);
+    templ += `
+    if (dynamicDowncast<WebCore::${controller}>(val))
+        return ${name}__start(lexicalGlobalObject, callFrame);
+`;
+  }
+  templ += `
+    auto scope = DECLARE_THROW_SCOPE(lexicalGlobalObject->vm());
+    scope.throwException(lexicalGlobalObject, JSC::createTypeError(lexicalGlobalObject, "Expected this to be instanceof ReadableSinkController"_s));
+    return JSC::JSValue::encode(JSC::jsUndefined());
+}
+
+JSC_DEFINE_HOST_FUNCTION(ReadableSinkController__sharedWrite, (JSC::JSGlobalObject* lexicalGlobalObject, JSC::CallFrame* callFrame))
+{
+    JSC::JSValue val = callFrame->thisValue();
+`;
+  for (let name of classes) {
+    const { controller } = names(name);
+    templ += `
+    if (dynamicDowncast<WebCore::${controller}>(val))
+        return ${name}__write(lexicalGlobalObject, callFrame);
+`;
+  }
+  templ += `
+    auto scope = DECLARE_THROW_SCOPE(lexicalGlobalObject->vm());
+    scope.throwException(lexicalGlobalObject, JSC::createTypeError(lexicalGlobalObject, "Expected this to be instanceof ReadableSinkController"_s));
+    return JSC::JSValue::encode(JSC::jsUndefined());
+}
+
+JSObject* createJSSinkControllerPrototype(JSC::VM& vm, JSC::JSGlobalObject* globalObject, SinkID sinkID)
+{
+    UNUSED_PARAM(sinkID);
+    auto* prototype = JSC::constructEmptyObject(globalObject, globalObject->objectPrototype());
+    prototype->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "close"_s), 0, ReadableSinkController__sharedClose, JSC::ImplementationVisibility::Public, NoIntrinsic, JSC::PropertyAttribute::ReadOnly | JSC::PropertyAttribute::DontDelete);
+    prototype->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "flush"_s), 1, ReadableSinkController__sharedFlush, JSC::ImplementationVisibility::Public, NoIntrinsic, JSC::PropertyAttribute::ReadOnly | JSC::PropertyAttribute::DontDelete);
+    prototype->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "end"_s), 0, ReadableSinkController__sharedEnd, JSC::ImplementationVisibility::Public, NoIntrinsic, JSC::PropertyAttribute::ReadOnly | JSC::PropertyAttribute::DontDelete);
+    prototype->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "start"_s), 1, ReadableSinkController__sharedStart, JSC::ImplementationVisibility::Public, NoIntrinsic, JSC::PropertyAttribute::ReadOnly | JSC::PropertyAttribute::DontDelete);
+    prototype->putDirectNativeFunction(vm, globalObject, JSC::Identifier::fromString(vm, "write"_s), 1, ReadableSinkController__sharedWrite, JSC::ImplementationVisibility::Public, NoIntrinsic, JSC::PropertyAttribute::ReadOnly | JSC::PropertyAttribute::DontDelete);
+    prototype->putDirectCustomAccessor(vm, JSC::Identifier::fromString(vm, "sinkId"_s), JSC::CustomGetterSetter::create(vm, ReadableSinkController__getSinkId, nullptr), JSC::PropertyAttribute::DontEnum | JSC::PropertyAttribute::CustomAccessor);
+    prototype->putDirect(vm, vm.propertyNames->toStringTagSymbol, JSC::jsString(vm, WTF::String("ReadableSinkController"_s)), JSC::PropertyAttribute::DontEnum | JSC::PropertyAttribute::ReadOnly);
+    return prototype;
 }`;
 
   templ += `

@@ -25,6 +25,9 @@ fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(v
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 comptime {
     _ = NetworkSink.JSSink.createObject;
+    _ = FetchRequestBodySink.JSSink.createObject;
+    _ = @export((&jsc.host_fn.toJSHostFn(FetchRequestBodySink.onDirectPullResolve)), .{ .name = "Bun__FetchRequestBodySink__onDirectPullResolve" });
+    _ = @export((&jsc.host_fn.toJSHostFn(FetchRequestBodySink.onDirectPullReject)), .{ .name = "Bun__FetchRequestBodySink__onDirectPullReject" });
 
 }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
@@ -99,6 +102,7 @@ pub const StartTag = enum {
     H3ResponseSink,
     H2ResponseSink,
     NetworkSink,
+    FetchRequestBodySink,
     ready,
     owned_and_done,
     done,
@@ -160,6 +164,7 @@ pub const Start = union(enum) {
     H3ResponseSink: void,
     H2ResponseSink: void,
     NetworkSink: void,
+    FetchRequestBodySink: void,
     ready: void,
     owned_and_done: ByteList,
     done: ByteList,
@@ -271,7 +276,7 @@ pub fn fromJSWithTag(globalThis: *JSGlobalObject, value: JSValue, comptime tag: 
                     }
                     return .{ .FileSink = .{ .input_path = .{ .fd = bun.invalid_fd }, .chunk_size = chunk_size } };
                 } else {
-                    if (comptime (((((tag == .NetworkSink) or (tag == .HTTPSResponseSink)) or (tag == .HTTPResponseSink)) or (tag == .H3ResponseSink)) or (tag == .H2ResponseSink))) {
+                    if (comptime ((((((tag == .NetworkSink) or (tag == .FetchRequestBodySink)) or (tag == .HTTPSResponseSink)) or (tag == .HTTPResponseSink)) or (tag == .H3ResponseSink)) or (tag == .H2ResponseSink))) {
                         var empty = true;
                         _ = &empty;
                         var chunk_size: Blob.SizeType = (if (comptime @typeInfo(Blob.SizeType) == .@"enum" and (@typeInfo(@TypeOf(2048)) == .int or @typeInfo(@TypeOf(2048)) == .comptime_int)) @as(Blob.SizeType, @enumFromInt(2048)) else if (comptime @typeInfo(Blob.SizeType) == .int) (if (comptime @typeInfo(@TypeOf(2048)) == .@"enum") cp_cast_int(Blob.SizeType, @intFromEnum(2048)) else if (comptime @typeInfo(@TypeOf(2048)) == .pointer and @typeInfo(@TypeOf(2048)).pointer.size != .slice) cp_cast_int(Blob.SizeType, @intFromPtr(2048)) else cp_cast_int(Blob.SizeType, 2048)) else if (comptime @typeInfo(Blob.SizeType) == .float) cp_cast_float(Blob.SizeType, 2048) else @as(Blob.SizeType, 2048));
@@ -1085,6 +1090,221 @@ pub fn memoryCost(self: *const NetworkSink) usize {
     pub const writeBytes = write;
 };
 
+pub const FetchRequestBodySink = struct {
+    task: ?*bun.jsc.WebCore.Fetch.FetchTasklet = null,
+    signal: Signal = .{},
+    globalThis: *JSGlobalObject = undefined,
+    highWaterMark: Blob.SizeType = 16384,
+    flushPromise: JSPromise.Strong = .{},
+    ended: bool = false,
+    has_backpressure: bool = false,
+    pending_bytes: u64 = 0,
+    
+pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.task = null; self_ptr.signal = .{}; self_ptr.globalThis = undefined; self_ptr.highWaterMark = 16384; self_ptr.flushPromise = .{}; self_ptr.ended = false; self_ptr.has_backpressure = false; self_ptr.pending_bytes = 0; return self_ptr; }
+    
+pub fn init(self: *FetchRequestBodySink, task: ?*bun.jsc.WebCore.Fetch.FetchTasklet, signal: Signal, globalThis: *JSGlobalObject, highWaterMark: Blob.SizeType, flushPromise: JSPromise.Strong, ended: bool, has_backpressure: bool, pending_bytes: u64) void {
+        var __signal_moved = false; _ = &__signal_moved;
+        defer if (!__signal_moved) { __signal_moved = true; cp_drop(signal); };
+        var __highWaterMark_moved = false; _ = &__highWaterMark_moved;
+        defer if (!__highWaterMark_moved) { __highWaterMark_moved = true; cp_drop(highWaterMark); };
+        var __flushPromise_moved = false; _ = &__flushPromise_moved;
+        defer if (!__flushPromise_moved) { __flushPromise_moved = true; cp_drop(flushPromise); };
+            self.task = task;
+            self.signal = signal;
+            __signal_moved = true;
+            self.globalThis = globalThis;
+            self.highWaterMark = highWaterMark;
+            __highWaterMark_moved = true;
+            self.flushPromise = flushPromise;
+            __flushPromise_moved = true;
+            self.ended = ended;
+            self.has_backpressure = has_backpressure;
+            self.pending_bytes = pending_bytes;
+    }
+    
+pub fn start(self: *FetchRequestBodySink, stream_start: bun.webcore.streams.Start) sys.Maybe(void) {
+            if (self.ended) {
+                return .success;
+            }
+            switch (stream_start) {
+.chunk_size => |chunk_size| {
+if ((chunk_size > 0)) {
+                self.highWaterMark = chunk_size;
+            }
+},
+else => {
+
+},
+}
+            _ = self.signal.start();
+            return .success;
+    }
+    
+pub fn connect(self: *FetchRequestBodySink, signal: Signal) void {
+            self.signal = signal;
+    }
+    
+pub fn sink(self: *FetchRequestBodySink) Sink {
+            return Sink.init(self);
+    }
+    
+pub fn toSink(self: *FetchRequestBodySink) *@This().JSSink {
+            return (blk_u_4: {
+            break :blk_u_4 @ptrCast(self);
+
+});
+    }
+    
+pub fn finalize(self: *FetchRequestBodySink) void {
+            if (self.task) |task| {
+                _ = &task;
+                self.task = null;
+                task.direct_sink = null;
+                _ = task.deref();
+            }
+    }
+    
+pub fn finalizeAndDestroy(self: *FetchRequestBodySink) void {
+            _ = self.finalize();
+            _ = sys.destroy(self);
+    }
+    
+pub fn updateRef(self: *FetchRequestBodySink, _: bool) void {
+        _ = self;
+    }
+    
+pub fn onDrain(self: *FetchRequestBodySink) void {
+            self.pending_bytes = 0;
+            if (self.flushPromise.hasValue()) {
+                _ = (blk_catch_13: { break :blk_catch_13 ((self.flushPromise.resolve(self.globalThis, JSValue.jsNumber(0))) catch |__ce_13| { _ = &__ce_13;  }); });
+                self.flushPromise = .{};
+            }
+            if (self.has_backpressure) {
+                self.has_backpressure = false;
+                _ = self.signal.ready(null, null);
+            }
+    }
+    
+pub fn flush(self: *const FetchRequestBodySink) sys.Maybe(void) {
+        _ = self;
+            return .success;
+    }
+    
+pub fn flushFromJS(self: *FetchRequestBodySink, globalThis: *JSGlobalObject, wait: bool) sys.Maybe(JSValue) {
+            if (self.flushPromise.hasValue()) {
+                return .{ .result = self.flushPromise.value() };
+            }
+            if (self.ended) {
+                return .{ .result = JSPromise.resolvedPromiseValue(globalThis, JSValue.jsNumber(0)) };
+            }
+            if ((wait and (self.pending_bytes > 0))) {
+                self.flushPromise = JSPromise.Strong.init(globalThis);
+                return .{ .result = self.flushPromise.value() };
+            }
+            return .{ .result = JSPromise.resolvedPromiseValue(globalThis, JSValue.jsNumber(0)) };
+    }
+    
+pub fn write(self: *FetchRequestBodySink, data: Result) Result.Writable {
+            if (self.ended) {
+                return .{ .owned = 0 };
+            }
+            const bytes = data.slice();
+            const len: Blob.SizeType = @truncate(bytes.len);
+            if (self.task) |task| {
+                _ = &task;
+                const res = task.writeRequestData(bytes);
+                if ((res == .done)) {
+                    self.ended = true;
+                    return .{ .owned = 0 };
+                }
+                self.pending_bytes = (self.pending_bytes + len);
+                if ((res == .backpressure)) {
+                    self.has_backpressure = true;
+                    return .{ .owned = len };
+                }
+                return .{ .owned = len };
+            }
+            return .{ .owned = 0 };
+    }
+    
+pub fn end(self: *FetchRequestBodySink, _: ?sys.Error) sys.Maybe(void) {
+            if (self.ended) {
+                return .success;
+            }
+            self.ended = true;
+            if (self.task) |task| {
+                _ = &task;
+                self.task = null;
+                task.direct_sink = null;
+                _ = task.writeEndRequest(null);
+            }
+            _ = self.signal.close(null);
+            return .success;
+    }
+    
+pub fn closeWithReason(self: *FetchRequestBodySink, reason: JSValue) sys.Maybe(void) {
+            if (self.ended) {
+                return .success;
+            }
+            self.ended = true;
+            if (self.task) |task| {
+                _ = &task;
+                self.task = null;
+                task.direct_sink = null;
+                const err_val: JSValue = (if (reason.isEmptyOrUndefinedOrNull()) self.globalThis.createErrorInstance("Stream closed with error", .{}) else reason);
+                _ = task.writeEndRequest(err_val);
+            }
+            _ = self.signal.close(null);
+            return .success;
+    }
+    
+pub fn onDirectPullResolve(_: *JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
+            const args = callframe.arguments_old(2);
+            const ds = args.ptr[@as(usize, @intCast((args.len - 1)))].asPromisePtr(FetchRequestBodySink);
+            _ = ds.end(null);
+            return .js_undefined;
+    }
+    
+pub fn onDirectPullReject(_: *JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!JSValue {
+            const args = callframe.arguments_old(2);
+            const ds = args.ptr[@as(usize, @intCast((args.len - 1)))].asPromisePtr(FetchRequestBodySink);
+            const reason: JSValue = (if ((args.len > 0)) args.ptr[0] else .js_undefined);
+            _ = ds.closeWithReason(reason);
+            return .js_undefined;
+    }
+    
+pub fn endFromJS(self: *FetchRequestBodySink, _: *JSGlobalObject) sys.Maybe(JSValue) {
+            _ = self.end(null);
+            return .{ .result = JSValue.jsNumber(0) };
+    }
+    
+pub fn toJS(self: *FetchRequestBodySink, globalThis: *JSGlobalObject) JSValue {
+            return JSSink.createObject(globalThis, self, 0);
+    }
+    
+pub fn memoryCost(self: *FetchRequestBodySink) usize {
+            if (self.task) |task| {
+                _ = &task;
+                if (task.request_body_streaming_buffer) |buf| {
+                    _ = &buf;
+                    const locked = buf.acquire();
+                    defer {
+                    _ = buf.release();
+                    }
+                    return locked.size();
+                }
+            }
+            return 0;
+    }
+    pub const new = bun.TrivialNew(@This());
+    pub const deinit = bun.TrivialDeinit(@This());
+    pub const name = "FetchRequestBodySink";
+    pub const JSSink = Sink.JSSink(FetchRequestBodySink, name);
+    pub const writeBytes = write;
+    pub const writeLatin1 = write;
+    pub const writeUTF16 = write;
+};
+
 pub const BufferAction = union(enum) {
     text: jsc.JSPromise.Strong,
     arrayBuffer: jsc.JSPromise.Strong,
@@ -1095,7 +1315,7 @@ pub const BufferAction = union(enum) {
 pub fn fulfill(self: *BufferAction, global: *JSGlobalObject, blob: *AnyBlob) bun.JSTerminated!void {
             var p = jsc.AnyPromise{ .normal = self.swap() };
             _ = &p;
-            const val = (blk_catch_13: { break :blk_catch_13 ((blob.toPromise(global, self.*)) catch |e| { _ = &e; return p.reject(global, global.takeException(e)); }); });
+            const val = (blk_catch_14: { break :blk_catch_14 ((blob.toPromise(global, self.*)) catch |e| { _ = &e; return p.reject(global, global.takeException(e)); }); });
             return p.resolve(global, val);
     }
     
@@ -1378,7 +1598,7 @@ pub fn onWritable(self: *@This(), write_offset: u64, _: *UWSResponse) bool {
             self.has_backpressure = false;
             if (self.aborted) {
                 _ = self.signal.close(null);
-                _ = (blk_catch_14: { break :blk_catch_14 ((self.flushPromise()) catch |__ce_14| { _ = &__ce_14;  }); });
+                _ = (blk_catch_15: { break :blk_catch_15 ((self.flushPromise()) catch |__ce_15| { _ = &__ce_15;  }); });
                 self.pending.result = .done;
                 _ = self.pending.run();
                 _ = self.finalize();
@@ -1395,14 +1615,14 @@ pub fn onWritable(self: *@This(), write_offset: u64, _: *UWSResponse) bool {
                         _ = self.markDone();
                     }
                     _ = self.signal.close(null);
-                    _ = (blk_catch_15: { break :blk_catch_15 ((self.flushPromise()) catch |__ce_15| { _ = &__ce_15;  }); });
+                    _ = (blk_catch_16: { break :blk_catch_16 ((self.flushPromise()) catch |__ce_16| { _ = &__ce_16;  }); });
                     self.pending.result = .{ .owned = self.pending.consumed };
                     _ = self.pending.run();
                     _ = self.finalize();
                     _ = self.notifyOnEnd();
                     return true;
                 }
-                _ = (blk_catch_16: { break :blk_catch_16 ((self.flushPromise()) catch |__ce_16| { _ = &__ce_16;  }); });
+                _ = (blk_catch_17: { break :blk_catch_17 ((self.flushPromise()) catch |__ce_17| { _ = &__ce_17;  }); });
                 self.pending.result = .{ .owned = self.pending.consumed };
                 _ = self.pending.run();
                 return true;
@@ -1414,7 +1634,7 @@ pub fn onWritable(self: *@This(), write_offset: u64, _: *UWSResponse) bool {
             if ((chunk.len == 0)) {
                 if (self.done) {
                     _ = self.signal.close(null);
-                    _ = (blk_catch_17: { break :blk_catch_17 ((self.flushPromise()) catch |__ce_17| { _ = &__ce_17;  }); });
+                    _ = (blk_catch_18: { break :blk_catch_18 ((self.flushPromise()) catch |__ce_18| { _ = &__ce_18;  }); });
                     self.pending.result = .{ .owned = self.pending.consumed };
                     _ = self.pending.run();
                     _ = self.finalize();
@@ -1436,7 +1656,7 @@ pub fn onWritable(self: *@This(), write_offset: u64, _: *UWSResponse) bool {
                     }
                     _ = self.markDone();
                     _ = self.signal.close(null);
-                    _ = (blk_catch_18: { break :blk_catch_18 ((self.flushPromise()) catch |__ce_18| { _ = &__ce_18;  }); });
+                    _ = (blk_catch_19: { break :blk_catch_19 ((self.flushPromise()) catch |__ce_19| { _ = &__ce_19;  }); });
                     self.pending.result = .{ .owned = self.pending.consumed };
                     _ = self.pending.run();
                     _ = self.finalize();
@@ -1445,7 +1665,7 @@ pub fn onWritable(self: *@This(), write_offset: u64, _: *UWSResponse) bool {
                 }
             }
             const had_flush_waiter = (self.pending_flush != null);
-            _ = (blk_catch_19: { break :blk_catch_19 ((self.flushPromise()) catch |__ce_19| { _ = &__ce_19;  }); });
+            _ = (blk_catch_20: { break :blk_catch_20 ((self.flushPromise()) catch |__ce_20| { _ = &__ce_20;  }); });
             self.pending.result = .{ .owned = self.pending.consumed };
             _ = self.pending.run();
             if (((((!self.done) and (!self.requested_end)) and (!self.hasBackpressure())) and (!had_flush_waiter))) {
@@ -1464,7 +1684,7 @@ pub fn start(self: *@This(), stream_start: bun.webcore.streams.Start) bun.sys.Ma
             }
             self.wrote = 0;
             self.wrote_at_start_of_flush = 0;
-            _ = (blk_catch_20: { break :blk_catch_20 ((self.flushPromise()) catch |__ce_20| { _ = &__ce_20;  }); });
+            _ = (blk_catch_21: { break :blk_catch_21 ((self.flushPromise()) catch |__ce_21| { _ = &__ce_21;  }); });
             if ((self.buffer.cap == 0)) {
                 _ = bun.assert((self.pooled_buffer == null));
                 if (comptime FeatureFlags.http_buffer_pooling) {
@@ -1487,7 +1707,7 @@ else => {
 },
 }
             _ = self.buffer.clearRetainingCapacity();
-            _ = (blk_catch_21: { break :blk_catch_21 ((self.buffer.ensureTotalCapacityPrecise(self.allocator, self.highWaterMark)) catch |__ce_21| { _ = &__ce_21; return .{ .err = sys.Error.oom }; }); });
+            _ = (blk_catch_22: { break :blk_catch_22 ((self.buffer.ensureTotalCapacityPrecise(self.allocator, self.highWaterMark)) catch |__ce_22| { _ = &__ce_22; return .{ .err = sys.Error.oom }; }); });
             self.done = false;
             _ = self.signal.start();
             _ = log("start({d})", .{ self.highWaterMark });
@@ -1576,15 +1796,15 @@ pub fn write(self: *@This(), data: Result) Result.Writable {
                 if (self.send(bytes)) {
                     return self.writableResult(len);
                 }
-                _ = (blk_catch_22: { break :blk_catch_22 ((self.buffer.write(self.allocator, bytes)) catch |__ce_22| { _ = &__ce_22; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
+                _ = (blk_catch_23: { break :blk_catch_23 ((self.buffer.write(self.allocator, bytes)) catch |__ce_23| { _ = &__ce_23; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
             } else {
                 if (((self.buffer.len + len) >= self.highWaterMark)) {
-                    _ = (blk_catch_23: { break :blk_catch_23 ((self.buffer.write(self.allocator, bytes)) catch |__ce_23| { _ = &__ce_23; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
+                    _ = (blk_catch_24: { break :blk_catch_24 ((self.buffer.write(self.allocator, bytes)) catch |__ce_24| { _ = &__ce_24; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
                     if (self.send(self.readableSlice())) {
                         return self.writableResult(len);
                     }
                 } else {
-                    _ = (blk_catch_24: { break :blk_catch_24 ((self.buffer.write(self.allocator, bytes)) catch |__ce_24| { _ = &__ce_24; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
+                    _ = (blk_catch_25: { break :blk_catch_25 ((self.buffer.write(self.allocator, bytes)) catch |__ce_25| { _ = &__ce_25; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
                 }
             }
             _ = self.registerAutoFlusher();
@@ -1612,7 +1832,7 @@ pub fn writeLatin1(self: *@This(), data: Result) Result.Writable {
                     }
                     do_send = false;
                 }
-                _ = (blk_catch_25: { break :blk_catch_25 ((self.buffer.writeLatin1(self.allocator, bytes)) catch |__ce_25| { _ = &__ce_25; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
+                _ = (blk_catch_26: { break :blk_catch_26 ((self.buffer.writeLatin1(self.allocator, bytes)) catch |__ce_26| { _ = &__ce_26; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
                 if (do_send) {
                     if (self.send(self.readableSlice())) {
                         return self.writableResult(len);
@@ -1620,12 +1840,12 @@ pub fn writeLatin1(self: *@This(), data: Result) Result.Writable {
                 }
             } else {
                 if (((self.buffer.len + len) >= self.highWaterMark)) {
-                    _ = (blk_catch_26: { break :blk_catch_26 ((self.buffer.writeLatin1(self.allocator, bytes)) catch |__ce_26| { _ = &__ce_26; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
+                    _ = (blk_catch_27: { break :blk_catch_27 ((self.buffer.writeLatin1(self.allocator, bytes)) catch |__ce_27| { _ = &__ce_27; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
                     if (self.send(self.readableSlice())) {
                         return self.writableResult(len);
                     }
                 } else {
-                    _ = (blk_catch_27: { break :blk_catch_27 ((self.buffer.writeLatin1(self.allocator, bytes)) catch |__ce_27| { _ = &__ce_27; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
+                    _ = (blk_catch_28: { break :blk_catch_28 ((self.buffer.writeLatin1(self.allocator, bytes)) catch |__ce_28| { _ = &__ce_28; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
                 }
             }
             _ = self.registerAutoFlusher();
@@ -1643,7 +1863,7 @@ pub fn writeUTF16(self: *@This(), data: Result) Result.Writable {
             }
             const bytes = data.slice();
             _ = log("writeUTF16({d})", .{ bytes.len });
-            const written = (blk_catch_28: { break :blk_catch_28 ((self.buffer.writeUTF16(self.allocator, @alignCast(std.mem.bytesAsSlice(u16, bytes)))) catch |__ce_28| { _ = &__ce_28; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
+            const written = (blk_catch_29: { break :blk_catch_29 ((self.buffer.writeUTF16(self.allocator, @alignCast(std.mem.bytesAsSlice(u16, bytes)))) catch |__ce_29| { _ = &__ce_29; return .{ .err = sys.Error.fromCode(.NOMEM, .write) }; }); });
             const readable = self.readableSlice();
             if (((readable.len >= self.highWaterMark) or self.hasBackpressure())) {
                 if (self.send(readable)) {
@@ -1672,7 +1892,7 @@ pub fn closeWithError(self: *@This()) bun.sys.Maybe(void) {
                 _ = &res;
                 _ = res.clearOnWritable();
             }
-            _ = (blk_catch_29: { break :blk_catch_29 ((self.flushPromise()) catch |__ce_29| { _ = &__ce_29;  }); });
+            _ = (blk_catch_30: { break :blk_catch_30 ((self.flushPromise()) catch |__ce_30| { _ = &__ce_30;  }); });
             self.pending.result = .done;
             _ = self.pending.run();
             _ = self.pending.deinit();
@@ -1736,7 +1956,7 @@ pub fn finish(self: *@This(), globalThis: *JSGlobalObject, e: ?sys.Error) bun.sy
                 }
             }
             _ = self.markDone();
-            _ = (blk_catch_30: { break :blk_catch_30 ((self.flushPromise()) catch |__ce_30| { _ = &__ce_30;  }); });
+            _ = (blk_catch_31: { break :blk_catch_31 ((self.flushPromise()) catch |__ce_31| { _ = &__ce_31;  }); });
             _ = self.signal.close(e);
             _ = self.finalize();
             const wrote = self.wrote;
@@ -1756,14 +1976,14 @@ pub fn abort(self: *@This()) void {
             self.res = null;
             _ = self.unregisterAutoFlusher();
             self.aborted = true;
-            _ = (blk_catch_31: { break :blk_catch_31 ((self.flushPromise()) catch |__ce_31| { _ = &__ce_31;  }); });
+            _ = (blk_catch_32: { break :blk_catch_32 ((self.flushPromise()) catch |__ce_32| { _ = &__ce_32;  }); });
             self.pending.result = .done;
             _ = self.pending.run();
             _ = self.pending.deinit();
             _ = self.finalize();
             if ((!self.signal.isDead())) {
-                const ptr = (blk_u_4: {
-                break :blk_u_4 @as(JSValue, @enumFromInt(@intFromPtr(self.signal.ptr.?)));
+                const ptr = (blk_u_5: {
+                break :blk_u_5 @as(JSValue, @enumFromInt(@intFromPtr(self.signal.ptr.?)));
 
 });
                 _ = self.signal.clear();

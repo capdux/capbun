@@ -349,6 +349,12 @@ static fn fromJS(value: JSValue, globalThis: *JSGlobalObject): bun.JSError!Reada
                 JavaScript: undefined,
             },
         },
+        .Direct => ReadableStream{
+            value: out,
+            ptr: {
+                Direct: undefined,
+            },
+        },
         .Blob => ReadableStream{
             value: out,
             ptr: {
@@ -801,6 +807,7 @@ fn MakeJSReadableStreamSource(
     comptime js: type,
     comptime toBufferedValue: auto,
 ): type {
+    * = Context;
     return struct {
             pub static fn pull(src: *ReadableStreamSourceType, globalThis: *JSGlobalObject, callFrame: *jsc.CallFrame): bun.JSError!jsc.JSValue {
                 jsc.markBinding(@src());

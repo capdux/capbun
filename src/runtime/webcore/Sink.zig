@@ -597,14 +597,17 @@ pub fn close(globalThis: *JSGlobalObject, sink_ptr: ?*anyopaque, reason: JSValue
                 }
             }
             if (reason.toBoolean()) {
+                if (comptime @hasDecl(SinkType, "closeWithReason")) {
+                    return (blk_catch_7: { break :blk_catch_7 ((inst.sink.closeWithReason(reason).toJS(globalThis)) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 .zero; }); });
+                }
                 if (comptime @hasDecl(SinkType, "closeWithError")) {
-                    return (blk_catch_7: { break :blk_catch_7 ((inst.sink.closeWithError().toJS(globalThis)) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 .zero; }); });
+                    return (blk_catch_8: { break :blk_catch_8 ((inst.sink.closeWithError().toJS(globalThis)) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 .zero; }); });
                 }
             }
             if (comptime @hasDecl(SinkType, "close")) {
-                return (blk_catch_8: { break :blk_catch_8 ((inst.sink.close().toJS(globalThis)) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 .zero; }); });
+                return (blk_catch_9: { break :blk_catch_9 ((inst.sink.close().toJS(globalThis)) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 .zero; }); });
             }
-            return (blk_catch_9: { break :blk_catch_9 ((inst.sink.end(null).toJS(globalThis)) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 .zero; }); });
+            return (blk_catch_10: { break :blk_catch_10 ((inst.sink.end(null).toJS(globalThis)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 .zero; }); });
     }
     
 pub fn flush(globalThis: *JSGlobalObject, callframe: *jsc.CallFrame) JSError!JSValue {
@@ -703,7 +706,7 @@ pub fn endWithSink(ptr: *anyopaque, globalThis: *JSGlobalObject) callconv(.c) JS
                     return globalThis.throwValue(e);
                 }
             }
-            return (blk_catch_10: { break :blk_catch_10 ((inst.sink.endFromJS(globalThis).toJS(globalThis)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 .zero; }); });
+            return (blk_catch_11: { break :blk_catch_11 ((inst.sink.endFromJS(globalThis).toJS(globalThis)) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 .zero; }); });
     }
     
 pub fn updateRef(ptr: *anyopaque, value: bool) callconv(.c) void {

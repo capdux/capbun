@@ -227,17 +227,22 @@ export const globalFlags: Flag[] = [
     // Nix LLVM doesn't support zstd — but we target standard distros.
     // Nix users can override via profile if needed.
     flag: ["-g3", "-gz=zstd"],
-    when: c => c.unix && c.debug,
+    when: c => c.unix && c.debugInfo === "full",
     desc: "Full debug info, zstd-compressed",
   },
   {
     flag: "-g1",
-    when: c => c.unix && c.release,
+    when: c => c.unix && c.debugInfo === "lines",
     desc: "Minimal debug info for backtraces",
   },
   {
+    flag: "-g0",
+    when: c => c.unix && c.debugInfo === "none",
+    desc: "No debug info (fast local test builds)",
+  },
+  {
     flag: "-glldb",
-    when: c => c.unix,
+    when: c => c.unix && c.debugInfo !== "none",
     desc: "Tune debug info for LLDB",
   },
 
@@ -893,18 +898,29 @@ export const linkerFlags: Flag[] = [
     flag: [
       "-Wl,--as-needed",
       "-Wl,-z,stack-size=12800000",
-      "-Wl,--compress-debug-sections=zlib",
       "-Wl,-z,lazy",
       "-Wl,-z,norelro",
-      "-Wl,-O2",
-      "-Wl,--gdb-index",
       "-Wl,-z,combreloc",
-      "-Wl,--sort-section=name",
       "-Wl,--hash-style=both",
       "-Wl,--build-id=sha1",
     ],
     when: c => c.linux,
-    desc: "Linux linker tuning: lazy binding, large stack, compressed debug, fast gdb loading",
+    desc: "Linux linker tuning: lazy binding, large stack",
+  },
+  {
+    flag: [
+      "-Wl,--compress-debug-sections=zlib",
+      "-Wl,-O2",
+      "-Wl,--gdb-index",
+      "-Wl,--sort-section=name",
+    ],
+    when: c => c.linux && c.debugInfo !== "none",
+    desc: "Linux linker debug/optimization tuning (skipped in debug-fast)",
+  },
+  {
+    flag: ["-Wl,-O0", "-Wl,--strip-debug"],
+    when: c => c.linux && c.debugInfo === "none",
+    desc: "Fast Linux linking with -O0 and stripped debug sections (debug-fast)",
   },
   {
     flag: "-Wl,--gc-sections",
@@ -1120,6 +1136,12 @@ export const fileOverrides: FileOverride[] = [
     extraFlags: ["-O2"],
     when: c => c.debug,
     desc: "The XML structural-index kernel must be optimized even in debug builds.",
+  },
+  {
+    file: "src/jsc/bindings/highway_zstd.cpp",
+    extraFlags: ["-O2"],
+    when: c => c.debug,
+    desc: "The zstd Highway kernel must be optimized even in debug builds (requires __OPTIMIZE__).",
   },
   {
     file: "src/jsc/bindings/workaround-missing-symbols.cpp",

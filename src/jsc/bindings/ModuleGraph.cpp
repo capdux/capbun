@@ -255,7 +255,6 @@ void JSModuleGraph::clearRegistry()
 
 void JSModuleGraph::clearRequireCache(Zig::GlobalObject* globalObject)
 {
-    auto& vm = globalObject->vm();
     if (auto* map = m_requireMap.get()) {
         map->clear(globalObject);
     }

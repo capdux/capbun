@@ -23,6 +23,7 @@ export type Abi = "gnu" | "musl" | "android";
 export type BuildType = "Debug" | "Release" | "RelWithDebInfo" | "MinSizeRel";
 export type BuildMode = "full" | "cpp-only" | "zig-only" | "link-only";
 export type WebKitMode = "prebuilt" | "local";
+export type DebugInfo = "full" | "lines" | "none";
 
 /**
  * Host platform — what's running the build. Distinguish from target
@@ -114,6 +115,7 @@ export interface Config {
   zigAsan: boolean;
   assertions: boolean;
   logs: boolean;
+  debugInfo: DebugInfo;
   /** x64-only: target nehalem (no AVX) instead of haswell. */
   baseline: boolean;
   canary: boolean;
@@ -252,6 +254,7 @@ export interface PartialConfig {
   zigAsan?: boolean;
   assertions?: boolean;
   logs?: boolean;
+  debugInfo?: DebugInfo;
   baseline?: boolean;
   canary?: boolean;
   staticSqlite?: boolean;
@@ -527,6 +530,12 @@ function linkNdkRuntimesIntoClang(cc: string, ndk: string, host: Host, triple: s
   }
 }
 
+export function sharedCacheDir(cwd: string): string {
+  if (process.env.BUN_BUILD_CACHE_DIR) return resolve(cwd, process.env.BUN_BUILD_CACHE_DIR);
+  const bunInstall = process.env.BUN_INSTALL ? resolve(cwd, process.env.BUN_INSTALL) : join(homedir(), ".bun");
+  return resolve(bunInstall, "build-cache");
+}
+
 /**
  * Resolve a PartialConfig into a full Config.
  *
@@ -615,6 +624,7 @@ export function resolveConfig(partial: PartialConfig, toolchain: Toolchain): Con
 
   // Logs: on by default in debug non-test
   const logs = partial.logs ?? debug;
+  const debugInfo: DebugInfo = partial.debugInfo ?? (debug ? "full" : "lines");
 
   const baseline = partial.baseline ?? false;
   const canary = partial.canary ?? true;
@@ -801,6 +811,7 @@ export function resolveConfig(partial: PartialConfig, toolchain: Toolchain): Con
     zigAsan,
     assertions,
     logs,
+    debugInfo,
     baseline,
     canary,
     smol,

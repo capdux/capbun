@@ -45,6 +45,7 @@ pub enum StartTag {
     H3ResponseSink,
     H2ResponseSink,
     NetworkSink,
+    FetchRequestBodySink,
     ready,
     owned_and_done,
     done,
@@ -61,6 +62,7 @@ pub union(enum) Start {
     H3ResponseSink: void,
     H2ResponseSink: void,
     NetworkSink: void,
+    FetchRequestBodySink: void,
     ready: void,
     owned_and_done: ByteList,
     done: ByteList,
@@ -197,7 +199,7 @@ pub union(enum) Start {
                     .chunk_size = chunk_size,
                 },
             };
-        } else if (comptime tag == .NetworkSink || tag == .HTTPSResponseSink || tag == .HTTPResponseSink || tag == .H3ResponseSink || tag == .H2ResponseSink) {
+        } else if (comptime tag == .NetworkSink || tag == .FetchRequestBodySink || tag == .HTTPSResponseSink || tag == .HTTPResponseSink || tag == .H3ResponseSink || tag == .H2ResponseSink) {
             let empty = true;
             let chunk_size: Blob.SizeType = @as(Blob.SizeType, 2048);
 
@@ -892,8 +894,184 @@ export class NetworkSink {
     }
 }
 
+export class FetchRequestBodySink {
+    pub const new = bun.TrivialNew(@This());
+    pub const deinit = bun.TrivialDeinit(@This());
+
+    task: (*bun.jsc.WebCore.Fetch.FetchTasklet)? = null;
+    signal: Signal = .{};
+    globalThis: *JSGlobalObject = undefined;
+    highWaterMark: Blob.SizeType = 16384;
+    flushPromise: JSPromise.Strong = .{};
+    ended: bool = false;
+    has_backpressure: bool = false;
+    pending_bytes: u64 = 0;
+
+    pub const name = "FetchRequestBodySink";
+    pub const JSSink = Sink.JSSink(FetchRequestBodySink, name);
+
+    pub fn start(*_, stream_start: bun.webcore.streams.Start): sys.Maybe(void) {
+        if (_.ended) return .success;
+        switch (stream_start) {
+            .chunk_size => |chunk_size| {
+                if (chunk_size > 0) _.highWaterMark = chunk_size;
+            },
+            else => {},
+        }
+        _.signal.start();
+        return .success;
+    }
+
+    pub fn connect(*_, signal: Signal) {
+        _.signal = signal;
+    }
+
+    pub fn sink(*_): Sink {
+        return Sink.init(_);
+    }
+
+    pub fn toSink(*_): *@This().JSSink {
+        return unsafe { @ptrCast(_) };
+    }
+
+    pub fn finalize(*_) {
+        if (task := _.task) {
+            _.task = null;
+            task.direct_sink = null;
+            task.deref();
+        }
+    }
+
+    pub fn finalizeAndDestroy(*_) {
+        _.finalize();
+        sys.destroy(_);
+    }
+
+    pub fn updateRef(*_, _: bool) {}
+
+    pub fn onDrain(*_) {
+        _.pending_bytes = 0;
+        if (_.flushPromise.hasValue()) {
+            _.flushPromise.resolve(_.globalThis, JSValue.jsNumber(0)) catch {};
+            _.flushPromise = .{};
+        }
+        if (_.has_backpressure) {
+            _.has_backpressure = false;
+            _.signal.ready(null, null);
+        }
+    }
+
+    pub fn flush(): sys.Maybe(void) {
+        return .success;
+    }
+
+    pub fn flushFromJS(*_, globalThis: *JSGlobalObject, wait: bool): sys.Maybe(JSValue) {
+        if (_.flushPromise.hasValue()) {
+            return .{ .result = _.flushPromise.value() };
+        }
+        if (_.ended) {
+            return .{ .result = JSPromise.resolvedPromiseValue(globalThis, JSValue.jsNumber(0)) };
+        }
+        if (wait && _.pending_bytes > 0) {
+            _.flushPromise = JSPromise.Strong.init(globalThis);
+            return .{ .result = _.flushPromise.value() };
+        }
+        return .{ .result = JSPromise.resolvedPromiseValue(globalThis, JSValue.jsNumber(0)) };
+    }
+
+    pub fn write(*_, data: Result): Result.Writable {
+        if (_.ended) return .{ .owned = 0 };
+        const bytes = data.slice();
+        const len: Blob.SizeType = @truncate(bytes.len);
+        if (task := _.task) {
+            const res = task.writeRequestData(bytes);
+            if (res == .done) {
+                _.ended = true;
+                return .{ .owned = 0 };
+            }
+            _.pending_bytes += len;
+            if (res == .backpressure) {
+                _.has_backpressure = true;
+                return .{ .owned = len };
+            }
+            return .{ .owned = len };
+        }
+        return .{ .owned = 0 };
+    }
+
+    pub const writeBytes = write;
+    pub const writeLatin1 = write;
+    pub const writeUTF16 = write;
+
+    pub fn end(*_, _: sys.Error?): sys.Maybe(void) {
+        if (_.ended) return .success;
+        _.ended = true;
+        if (task := _.task) {
+            _.task = null;
+            task.direct_sink = null;
+            task.writeEndRequest(null);
+        }
+        _.signal.close(null);
+        return .success;
+    }
+
+    pub fn closeWithReason(*_, reason: JSValue): sys.Maybe(void) {
+        if (_.ended) return .success;
+        _.ended = true;
+        if (task := _.task) {
+            _.task = null;
+            task.direct_sink = null;
+            const err_val: JSValue = if (reason.isEmptyOrUndefinedOrNull())
+                _.globalThis.createErrorInstance("Stream closed with error", .{})
+            else
+                reason;
+            task.writeEndRequest(err_val);
+        }
+        _.signal.close(null);
+        return .success;
+    }
+
+    pub static fn onDirectPullResolve(_: *JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
+        const args = callframe.arguments_old(2);
+        const ds = args.ptr[args.len - 1].asPromisePtr(FetchRequestBodySink);
+        * = ds.end(null);
+        return .js_undefined;
+    }
+
+    pub static fn onDirectPullReject(_: *JSGlobalObject, callframe: *jsc.CallFrame): bun.JSError!JSValue {
+        const args = callframe.arguments_old(2);
+        const ds = args.ptr[args.len - 1].asPromisePtr(FetchRequestBodySink);
+        const reason: JSValue = if (args.len > 0) args.ptr[0] else .js_undefined;
+        * = ds.closeWithReason(reason);
+        return .js_undefined;
+    }
+
+    pub fn endFromJS(*_, _: *JSGlobalObject): sys.Maybe(JSValue) {
+        * = _.end(null);
+        return .{ .result = JSValue.jsNumber(0) };
+    }
+
+    pub fn toJS(*_, globalThis: *JSGlobalObject): JSValue {
+        return JSSink.createObject(globalThis, _, 0);
+    }
+
+    pub fn memoryCost(*_): usize {
+        if (task := _.task) {
+            if (buf := task.request_body_streaming_buffer) {
+                const locked = buf.acquire();
+                defer buf.release();
+                return locked.size();
+            }
+        }
+        return 0;
+    }
+}
+
 comptime {
     * = NetworkSink.JSSink.createObject;
+    * = FetchRequestBodySink.JSSink.createObject;
+    @export(&jsc.host_fn.toJSHostFn(FetchRequestBodySink.onDirectPullResolve), .{ .name = "Bun__FetchRequestBodySink__onDirectPullResolve" });
+    @export(&jsc.host_fn.toJSHostFn(FetchRequestBodySink.onDirectPullReject), .{ .name = "Bun__FetchRequestBodySink__onDirectPullReject" });
 }
 
 pub type OnFirstWriteFn = *const fn (*!?) void;

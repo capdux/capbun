@@ -15,8 +15,8 @@
     "peechy": "0.4.34",
     "prettier": "^3.6.2",
     "prettier-plugin-organize-imports": "^4.3.0",
-    "react": "19.2.0-canary-b94603b9-20250513",
-    "react-dom": "19.2.0-canary-b94603b9-20250513",
+    "react": "0.0.0-experimental-603e6108-20241029",
+    "react-dom": "0.0.0-experimental-603e6108-20241029",
     "source-map-js": "^1.2.1",
     "typescript": "6.0.2"
   },
@@ -38,7 +38,9 @@
     "watch-windows": "bun run zig build check-windows --watch -fincremental --prominent-compile-errors --global-cache-dir build/debug/zig-check-cache --zig-lib-dir vendor/zig/lib",
     "bd:v": "bun scripts/build.ts --profile=debug",
     "bd": "BUN_DEBUG_QUIET_LOGS=1 bun scripts/build.ts --profile=debug --quiet",
+    "bdf": "BUN_BUILD_FAST=1 BUN_ENABLE_AOT_CODEGEN=1 BUN_DEBUG_QUIET_LOGS=1 bun scripts/build.ts --profile=debug-fast --quiet",
     "build:debug": "bun scripts/build.ts --profile=debug",
+    "build:debug-fast": "BUN_BUILD_FAST=1 BUN_ENABLE_AOT_CODEGEN=1 bun scripts/build.ts --profile=debug-fast",
     "build:debug:fuzzilli": "bun scripts/build.ts --profile=debug --fuzzilli=on --build-dir=build/debug-fuzz",
     "build:debug:noasan": "bun scripts/build.ts --profile=debug-no-asan",
     "build:release": "bun scripts/build.ts --profile=release",
@@ -84,5 +86,9 @@
     "machine:windows:2019": "./scripts/machine.mjs ssh --cloud=aws --arch=x64 --instance-type c7i.2xlarge --os=windows --release=2019",
     "machine:freebsd": "./scripts/machine.mjs ssh --cloud=aws --arch=x64 --instance-type c7i.2xlarge --os=freebsd --release=14.3",
     "sync-webkit-source": "bun ./scripts/sync-webkit-source.ts"
+  },
+  "dependencies": {
+    "react-refresh": "0.0.0-experimental-603e6108-20241029",
+    "react-server-dom-bun": "^0.0.0-experimental-603e6108-20241029"
   }
 }

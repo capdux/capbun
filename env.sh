@@ -29,6 +29,8 @@ export TMPDIR="/data/tmp"
 export BUN_TMPDIR="/data/tmp"
 export TEMP="/data/tmp"
 export TMP="/data/tmp"
+export AOT_ENGINE_DIRECTORY="/root/.bun/build-cache/webkit-98ba5155977261a0/Source/JavaScriptCore/aot"
+export BUN_ENABLE_AOT_CODEGEN=1
 mkdir -p "$ZIG_GLOBAL_CACHE_DIR" "$ZIG_LOCAL_CACHE_DIR" "$CCACHE_DIR" "$BUN_INSTALL_CACHE_DIR" "$XDG_CACHE_HOME" "$TMPDIR"
 chmod 1777 "$TMPDIR"
 

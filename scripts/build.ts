@@ -399,6 +399,7 @@ function parseArgs(argv: string[]): CliArgs {
     "arch",
     "abi",
     "buildType",
+    "debugInfo",
     "mode",
     "webkit",
     "buildDir",

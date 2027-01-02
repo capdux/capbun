@@ -10,10 +10,12 @@ enum SinkID : uint8_t {
     HTTPResponseSink = 4,
     HTTPSResponseSink = 5,
     NetworkSink = 6,
-    H3ResponseSink = 7,
+    FetchRequestBodySink = 7,
+    H3ResponseSink = 8,
+    H2ResponseSink = 9,
 
 };
 static constexpr unsigned numberOfSinkIDs
-    = 8;
+    = 10;
 
 }

@@ -330,6 +330,7 @@ pub union(enum) FetchHTTPRequestBody {
 export class FetchTasklet {
     pub const ResumableSink = jsc.WebCore.ResumableFetchSink;
     sink: (*ResumableSink)? = null;
+    direct_sink: (*bun.webcore.streams.FetchRequestBodySink)? = null;
     http: (*http.AsyncHTTP)? = null;
     result: http.HTTPClientResult = .{};
     metadata: http.HTTPResponseMetadata? = null;
@@ -419,6 +420,11 @@ export class FetchTasklet {
         if (sink := _.sink) {
             _.sink = null;
             sink.deref();
+        }
+        if (ds := _.direct_sink) {
+            _.direct_sink = null;
+            ds.task = null;
+            _.deref();
         }
         if (buffer := _.request_body_streaming_buffer) {
             _.request_body_streaming_buffer = null;
@@ -553,6 +559,41 @@ export class FetchTasklet {
                 }
             }
             const globalThis = _.global_this;
+            if (stream.ptr == .Direct) {
+                _.ref();
+                let ds = bun.webcore.streams.FetchRequestBodySink.new(.{
+                    .task = _,
+                    .globalThis = globalThis,
+                });
+                _.direct_sink = ds;
+                ds.signal = bun.webcore.streams.FetchRequestBodySink.JSSink.SinkSignal.init(JSValue.zero);
+                ds.signal.clear();
+                const assignment_result = bun.webcore.streams.FetchRequestBodySink.JSSink.assignToStream(globalThis, stream.value, ds, unsafe { @as(**!, @ptrCast(&ds.signal.ptr)) });
+                assignment_result.ensureStillAlive();
+                if (err_val := assignment_result.toError()) {
+                    * = ds.closeWithReason(err_val);
+                } else if (promise := assignment_result.asAnyPromise()) {
+                    let mut_p = promise;
+                    mut_p.setHandled(globalThis.vm());
+                    switch (promise.status()) {
+                        .fulfilled => {
+                            * = ds.end(null);
+                        },
+                        .rejected => {
+                            * = ds.closeWithReason(promise.result(globalThis.vm()));
+                        },
+                        .pending => {
+                            assignment_result.then(
+                                globalThis,
+                                ds,
+                                bun.webcore.streams.FetchRequestBodySink.onDirectPullResolve,
+                                bun.webcore.streams.FetchRequestBodySink.onDirectPullReject,
+                            ) catch {};
+                        },
+                    }
+                }
+                return;
+            }
             _.ref();
             const init_sink = ResumableSink.initExactRefs(globalThis, stream, _, 2);
             _.sink = init_sink;
@@ -833,7 +874,10 @@ export class FetchTasklet {
             if (is_done) {
                 _.is_waiting_request_stream_start = false;
             } else {
+                _.is_waiting_request_stream_start = false;
+                _.mutex.unlock();
                 _.startRequestStream();
+                _.mutex.lock();
             }
         }
         if (_.is_waiting_body) {
@@ -1824,6 +1868,15 @@ export class FetchTasklet {
     pub fn resumeRequestDataStream(*_)! {
         const _guard_deref = DerefGuard<FetchTasklet>{ ptr: _ };
         log("resumeRequestDataStream", .{});
+        if (ds := _.direct_sink) {
+            if (signal := _.signal) {
+                if (signal.aborted()) {
+                    return;
+                }
+            }
+            ds.onDrain();
+            return;
+        }
         if (sink := _.sink) {
             if (signal := _.signal) {
                 if (signal.aborted()) {

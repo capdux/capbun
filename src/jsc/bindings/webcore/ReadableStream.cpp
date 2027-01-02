@@ -659,6 +659,10 @@ extern "C" int32_t ReadableStreamTag__tagged(Zig::GlobalObject* globalObject, JS
     JSValue nativePtrHandle = readableStream->nativePtr();
     if (nativePtrHandle.isEmpty() || !nativePtrHandle.isCell()) {
         *ptr = nullptr;
+        auto underlyingSource = readableStream->getDirect(vm, WebCore::builtinNames(vm).underlyingSourcePrivateName());
+        if (underlyingSource && !underlyingSource.isUndefinedOrNull()) {
+            return 3; // Tag.Direct
+        }
         return 0;
     }
 

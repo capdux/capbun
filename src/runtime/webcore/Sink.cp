@@ -550,6 +550,9 @@ pub fn JSSink(comptime SinkType: type, comptime abi_name: []const u8): type {
             }
 
             if (reason.toBoolean()) {
+                if (comptime @hasDecl(SinkType, "closeWithReason")) {
+                    return inst.sink.closeWithReason(reason).toJS(globalThis) catch .zero;
+                }
                 if (comptime @hasDecl(SinkType, "closeWithError")) {
                     return inst.sink.closeWithError().toJS(globalThis) catch .zero;
                 }

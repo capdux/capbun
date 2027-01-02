@@ -1,5 +1,6 @@
 #include "BunPlugin.h"
 #include "BunCompiledModules.h"
+#include <wtf/Scope.h>
 
 #include "JavaScriptCore/CallData.h"
 #include "JavaScriptCore/ExceptionScope.h"
@@ -9796,6 +9797,11 @@ extern "C" JSC::EncodedJSValue Bun__runOnResolvePlugins(Zig::GlobalObject* globa
     if (engineAsks) [[unlikely]]
         Bun::saveResolution(globalObject, namespaceString, path, from, thrown ? thrown->value() : JSC::JSValue::decode(answer), !!thrown);
     return answer;
+}
+
+extern "C" JSC::EncodedJSValue Bun__runOnLoadPlugins(Zig::GlobalObject*, const BunString*, const BunString*, BunPluginTarget)
+{
+    return JSC::JSValue::encode(JSC::jsUndefined());
 }
 
 extern "C" bool Zig__GlobalObject__hasPendingModuleMocks(JSC::JSGlobalObject* lexicalGlobalObject)
