@@ -50,10 +50,19 @@ void sweep_timer_cb(struct us_internal_callback_t *cb);
 // when the sweep timer is disabled, we don't need to do anything
 void sweep_timer_noop(struct us_timer_t *timer) {}
 
+void us_internal_restart_sweep_timer(struct us_loop_t *loop) {
+#ifdef LIBUS_USE_LIBUV
+    us_timer_set(loop->data.sweep_timer, (void (*)(struct us_timer_t *)) sweep_timer_cb, LIBUS_TIMEOUT_GRANULARITY * 1000, LIBUS_TIMEOUT_GRANULARITY * 1000);
+#else
+    loop->data.sweep_time_ms = us_internal_coarse_ms();
+    loop->data.sweep_next_tick_ns = (long long) us_internal_monotonic_ns() + LIBUS_TIMEOUT_GRANULARITY_NS;
+#endif
+}
+
 void us_internal_enable_sweep_timer(struct us_loop_t *loop) {
     loop->data.sweep_timer_count++;
     if (loop->data.sweep_timer_count == 1) {
-        us_timer_set(loop->data.sweep_timer, (void (*)(struct us_timer_t *)) sweep_timer_cb, LIBUS_TIMEOUT_GRANULARITY * 1000, LIBUS_TIMEOUT_GRANULARITY * 1000);
+        us_internal_restart_sweep_timer(loop);
         Bun__internal_ensureDateHeaderTimerIsEnabled(loop);
     }
 }
@@ -61,7 +70,11 @@ void us_internal_enable_sweep_timer(struct us_loop_t *loop) {
 void us_internal_disable_sweep_timer(struct us_loop_t *loop) {
     loop->data.sweep_timer_count--;
     if (loop->data.sweep_timer_count == 0) {
+#ifdef LIBUS_USE_LIBUV
         us_timer_set(loop->data.sweep_timer, (void (*)(struct us_timer_t *)) sweep_timer_noop, 0, 0);
+#else
+        loop->data.sweep_next_tick_ns = -1;
+#endif
     }
 }
 
@@ -123,6 +136,10 @@ void us_internal_loop_data_init(struct us_loop_t *loop, void (*wakeup_cb)(struct
     loop->data.sweep_timer = us_create_timer(loop, 1, 0);
     loop->data.sweep_timer_count = 0;
     loop->data.connect_next_tick_ns = -1;
+    loop->data.sweep_tick = 0;
+    loop->data.sweep_due_tick = LIBUS_NO_TIMEOUT;
+    loop->data.sweep_time_ms = 0;
+    loop->data.sweep_next_tick_ns = -1;
     loop->data.pre_cb = pre_cb;
     loop->data.post_cb = post_cb;
     if (!loop->data.sweep_timer) {
@@ -243,9 +260,78 @@ void us_loop_detach_all_ssl(struct us_loop_t *loop) {
     }
 }
 
+#ifndef LIBUS_USE_LIBUV
+static long long us_internal_sooner_ns(long long a, long long b) {
+    return (unsigned long long) a < (unsigned long long) b ? a : b;
+}
+
+static const uint32_t MAX_IDLE_SWEEPS = 24 * 60 * 60 / LIBUS_TIMEOUT_GRANULARITY;
+
+static uint32_t us_internal_idle_sweeps(struct us_loop_t *loop) {
+    const struct us_internal_loop_data_t *data = &loop->data;
+    if (!data->sweep_timer_count || data->low_prio_head || data->sweep_due_tick <= data->sweep_tick) {
+        return 0;
+    }
+    const uint32_t count = data->sweep_due_tick - data->sweep_tick - 1;
+    return count < MAX_IDLE_SWEEPS ? count : MAX_IDLE_SWEEPS;
+}
+
+long long us_internal_sweep_timeout_ns(struct us_loop_t *loop, long long now_ns, uint32_t *out_idle_sweeps) {
+    struct us_internal_loop_data_t *data = &loop->data;
+    const uint32_t idle_sweeps = us_internal_idle_sweeps(loop);
+    if (out_idle_sweeps) *out_idle_sweeps = idle_sweeps;
+    if (!data->sweep_timer_count || data->sweep_next_tick_ns < 0) {
+        return -1;
+    }
+    if (idle_sweeps && data->sweep_next_tick_ns < now_ns) {
+        data->sweep_next_tick_ns = now_ns;
+    }
+    long long deadline = data->sweep_next_tick_ns + (long long) idle_sweeps * LIBUS_TIMEOUT_GRANULARITY_NS;
+    return deadline > now_ns ? deadline - now_ns : 0;
+}
+
+void us_internal_skip_idle_sweeps(struct us_loop_t *loop, uint32_t idle_sweeps, long long wait_end_ns) {
+    if (!idle_sweeps) return;
+    struct us_internal_loop_data_t *data = &loop->data;
+    if (!data->sweep_timer_count || data->sweep_next_tick_ns < 0) return;
+    const long long now = (long long) us_internal_monotonic_ns();
+    const long long bound = (wait_end_ns >= 0) ? us_internal_sooner_ns(now, wait_end_ns) : now;
+    const long long since_first = bound - data->sweep_next_tick_ns;
+    if (since_first < 0) {
+        return;
+    }
+    long long skipped = since_first / LIBUS_TIMEOUT_GRANULARITY_NS + 1;
+    if (skipped > idle_sweeps) skipped = idle_sweeps;
+    long long last_ns = data->sweep_next_tick_ns + (skipped - 1) * LIBUS_TIMEOUT_GRANULARITY_NS;
+    if (skipped == idle_sweeps && wait_end_ns >= 0 && now - wait_end_ns > 1000000000LL) {
+        last_ns = now;
+    }
+    data->sweep_tick += (uint32_t) skipped;
+    data->sweep_next_tick_ns = last_ns + LIBUS_TIMEOUT_GRANULARITY_NS;
+    uint64_t now_ms = us_internal_coarse_ms();
+    uint64_t lag_ms = (now >= last_ns) ? (uint64_t)(now - last_ns) / 1000000ULL : 0;
+    data->sweep_time_ms = now_ms >= lag_ms ? now_ms - lag_ms : 0;
+}
+
+void us_internal_sweep_if_due(struct us_loop_t *loop, uint32_t idle_sweeps) {
+    (void) idle_sweeps;
+    struct us_internal_loop_data_t *data = &loop->data;
+    if (!data->sweep_timer_count || data->sweep_next_tick_ns < 0) return;
+    long long now = (long long) us_internal_monotonic_ns();
+    if (now >= data->sweep_next_tick_ns) {
+        us_internal_timer_sweep(loop);
+    }
+}
+#endif
+
 /* This functions should never run recursively */
 void us_internal_timer_sweep(struct us_loop_t *loop) {
     struct us_internal_loop_data_t *loop_data = &loop->data;
+    if (loop_data->sweep_timer_count) {
+        us_internal_restart_sweep_timer(loop);
+    }
+    const uint32_t tick = ++loop_data->sweep_tick;
+    uint32_t soonest = LIBUS_NO_TIMEOUT;
     /* For all socket groups in this loop */
     loop_data->iterator = loop_data->head;
     while (loop_data->iterator) {
@@ -254,7 +340,7 @@ void us_internal_timer_sweep(struct us_loop_t *loop) {
 
         /* Update this group's timestamps (this could be moved to loop and done once) */
         group->global_tick++;
-        unsigned char short_ticks = group->timestamp = group->global_tick % 240;
+        group->timestamp = group->global_tick % 240;
         unsigned char long_ticks = group->long_timestamp = (group->global_tick / 15) % 240;
 
         /* Begin at head */
@@ -263,9 +349,10 @@ void us_internal_timer_sweep(struct us_loop_t *loop) {
             /* Seek until end or timeout found (tightest loop) */
             while (1) {
                 /* We only read from 1 random cache line here */
-                if (short_ticks == s->timeout || long_ticks == s->long_timeout) {
+                if (tick >= s->timeout || long_ticks == s->long_timeout) {
                     break;
                 }
+                if (s->timeout < soonest) soonest = s->timeout;
 
                 /* Did we reach the end without a find? */
                 if ((s = s->next) == 0) {
@@ -275,9 +362,10 @@ void us_internal_timer_sweep(struct us_loop_t *loop) {
 
             /* Here we have a timeout to emit (slow path) */
             group->iterator = s;
+            soonest = tick + 1;
 
-            if (short_ticks == s->timeout) {
-                s->timeout = 255;
+            if (tick >= s->timeout) {
+                s->timeout = LIBUS_NO_TIMEOUT;
                 if (s->lingering) {
                     us_internal_socket_close_raw(s, LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN, NULL);
                 } else {
@@ -311,21 +399,21 @@ void us_internal_timer_sweep(struct us_loop_t *loop) {
         loop_data->iterator = group->next;
         outer_continue:;
     }
+    loop_data->sweep_due_tick = soonest;
 
     /* Low-priority sockets are parked on loop_data->low_prio_head instead of
      * group->head_sockets, so sweep them here using low_prio_iterator. */
     static const unsigned char MAX_LOW_PRIO_TICKS = 120 / LIBUS_TIMEOUT_GRANULARITY;
     for (loop_data->low_prio_iterator = loop_data->low_prio_head; loop_data->low_prio_iterator; ) {
         struct us_socket_t *s = loop_data->low_prio_iterator;
-        unsigned char stamp = s->group->timestamp;
         unsigned char long_stamp = s->group->long_timestamp;
         if (s->low_prio_ticks < MAX_LOW_PRIO_TICKS && !bsd_peer_ended(us_poll_fd(&s->p))) {
             s->low_prio_ticks++;
-            if (s->timeout != 255) {
-                s->timeout = (unsigned char)(((unsigned int)s->timeout + 1) % 240);
+            if (s->timeout != LIBUS_NO_TIMEOUT) {
+                s->timeout++;
             }
-        } else if (stamp == s->timeout) {
-            s->timeout = 255;
+        } else if (tick >= s->timeout) {
+            s->timeout = LIBUS_NO_TIMEOUT;
             if (s->lingering) {
                 us_internal_socket_close_raw(s, LIBUS_SOCKET_CLOSE_CODE_CLEAN_SHUTDOWN, NULL);
             } else {
@@ -589,7 +677,7 @@ void us_internal_dispatch_ready_poll(struct us_poll_t *p, int error, int eof, in
                         s->kind = listen_socket->accept_kind;
                         s->ssl = NULL;
                         s->connect_state = NULL;
-                        s->timeout = 255;
+                        s->timeout = LIBUS_NO_TIMEOUT;
                         s->long_timeout = 255;
                         s->low_prio_ticks = 0;
                         s->flags.low_prio_state = 0;

@@ -281,7 +281,7 @@ struct us_socket_flags {
 
 struct us_socket_t {
   alignas(LIBUS_EXT_ALIGNMENT) struct us_poll_t p;
-  unsigned char timeout;
+  uint32_t timeout;
   unsigned char long_timeout;
   unsigned char low_prio_ticks;
   struct us_socket_flags flags;
@@ -353,7 +353,7 @@ struct us_connecting_socket_t {
     int options;
     int socket_ext_size;
     unsigned int closed : 1, shutdown : 1, shutdown_read : 1, pending_resolve_callback : 1, error_is_dns : 1;
-    unsigned char timeout;
+    uint32_t timeout;
     unsigned char long_timeout;
     unsigned char kind;
     uint16_t port;
@@ -463,6 +463,58 @@ struct us_listen_socket_t {
 
 void us_internal_socket_group_link_connecting_socket(us_socket_group_r group, struct us_connecting_socket_t *c);
 void us_internal_socket_group_unlink_connecting_socket(us_socket_group_r group, struct us_connecting_socket_t *c);
+
+#define LIBUS_NO_TIMEOUT UINT32_MAX
+#define LIBUS_TIMEOUT_GRANULARITY_NS ((long long) LIBUS_TIMEOUT_GRANULARITY * 1000000000LL)
+#define LIBUS_COARSE_CLOCK_LAG_MS 10ULL
+
+void us_internal_restart_sweep_timer(struct us_loop_t *loop);
+long long us_internal_sweep_timeout_ns(struct us_loop_t *loop, long long now_ns, uint32_t *out_idle_sweeps);
+void us_internal_skip_idle_sweeps(struct us_loop_t *loop, uint32_t idle_sweeps, long long wait_end_ns);
+void us_internal_sweep_if_due(struct us_loop_t *loop, uint32_t idle_sweeps);
+
+#ifndef WIN32
+#include <time.h>
+static inline uint64_t us_internal_coarse_ms(void) {
+    struct timespec ts;
+#if defined(CLOCK_MONOTONIC_COARSE)
+    clock_gettime(CLOCK_MONOTONIC_COARSE, &ts);
+#elif defined(CLOCK_MONOTONIC_FAST)
+    clock_gettime(CLOCK_MONOTONIC_FAST, &ts);
+#else
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+#endif
+    return (uint64_t) ts.tv_sec * 1000 + (uint64_t) ts.tv_nsec / 1000000;
+}
+#else
+static inline uint64_t us_internal_coarse_ms(void) {
+    return us_internal_monotonic_ns() / 1000000;
+}
+#endif
+
+static inline void us_internal_loop_arm_sweep(struct us_loop_t *loop, uint32_t tick) {
+    if (tick < loop->data.sweep_due_tick) loop->data.sweep_due_tick = tick;
+}
+
+static inline uint32_t us_internal_timeout_tick(struct us_loop_t *loop, unsigned int seconds) {
+    if (!seconds) {
+        return LIBUS_NO_TIMEOUT;
+    }
+    const uint64_t period = LIBUS_TIMEOUT_GRANULARITY * 1000;
+    uint64_t ms = (uint64_t) seconds * 1000;
+    if (loop->data.sweep_timer_count) {
+        if (__builtin_expect(loop->data.iterator || loop->data.low_prio_iterator, 0)) {
+            us_internal_restart_sweep_timer(loop);
+        } else {
+            uint64_t now_ms = us_internal_coarse_ms();
+            uint64_t since_sweep = (now_ms >= loop->data.sweep_time_ms ? now_ms - loop->data.sweep_time_ms : 0) + LIBUS_COARSE_CLOCK_LAG_MS;
+            ms += since_sweep < period ? since_sweep : period;
+        }
+    }
+    const uint32_t tick = loop->data.sweep_tick + (uint32_t) ((ms + period - 1) / period);
+    us_internal_loop_arm_sweep(loop, tick);
+    return tick;
+}
 
 int us_raw_root_certs(struct us_cert_string_t **out);
 

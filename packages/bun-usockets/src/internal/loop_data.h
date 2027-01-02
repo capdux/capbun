@@ -93,6 +93,10 @@ struct us_internal_loop_data_t {
     long long accept_retry_ns;
     struct us_timer_t *connect_timer;
     size_t num_lingering;
+    uint32_t sweep_tick;
+    uint32_t sweep_due_tick;
+    uint64_t sweep_time_ms;
+    long long sweep_next_tick_ns;
 };
 
 #endif // LOOP_DATA_H

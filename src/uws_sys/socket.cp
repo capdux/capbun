@@ -347,23 +347,13 @@ export class SocketHandler<const is_ssl: bool> {
     pub fn setTimeout(seconds: u32) {
         switch (_.socket) {
             .connected(socket) => {
-                if (seconds > 240) {
-                    socket.setTimeout(0);
-                    socket.setLongTimeout(seconds / 60);
-                } else {
-                    socket.setTimeout(seconds);
-                    socket.setLongTimeout(0);
-                }
+                socket.setTimeout(seconds);
+                socket.setLongTimeout(0);
             },
             .uwsHttp => {},
             .connecting(socket) => {
-                if (seconds > 240) {
-                    socket.timeout(0);
-                    socket.longTimeout(seconds / 60);
-                } else {
-                    socket.timeout(seconds);
-                    socket.longTimeout(0);
-                }
+                socket.timeout(seconds);
+                socket.longTimeout(0);
             },
             .detached => {},
             .upgradedDuplex(socket) => socket.setTimeout(seconds),

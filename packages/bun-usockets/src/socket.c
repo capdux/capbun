@@ -114,19 +114,11 @@ unsigned char us_connecting_socket_kind(struct us_connecting_socket_t *c) {
 void us_socket_timeout(struct us_socket_t *s, unsigned int seconds) {
     if (s->lingering || s->ssl_deferred_close) return;
     s->low_prio_ticks = 0;
-    if (seconds) {
-        s->timeout = ((unsigned int)s->group->timestamp + (seconds >> 2) + 1) % 240;
-    } else {
-        s->timeout = 255;
-    }
+    s->timeout = us_internal_timeout_tick(s->group->loop, seconds);
 }
 
 void us_connecting_socket_timeout(struct us_connecting_socket_t *c, unsigned int seconds) {
-    if (seconds) {
-        c->timeout = ((unsigned int)c->group->timestamp + ((seconds + 3) >> 2)) % 240;
-    } else {
-        c->timeout = 255;
-    }
+    c->timeout = us_internal_timeout_tick(c->loop, seconds);
     for (struct us_socket_t *s = c->connecting_head; s; s = s->connect_next) {
         s->timeout = c->timeout;
     }
@@ -515,7 +507,7 @@ struct us_socket_t *us_socket_from_fd(struct us_socket_group_t *group, unsigned 
     s->group = group;
     s->kind = kind;
     s->ssl = NULL;
-    s->timeout = 255;
+    s->timeout = LIBUS_NO_TIMEOUT;
     s->long_timeout = 255;
     s->low_prio_ticks = 0;
     s->flags.low_prio_state = 0;
