@@ -18,7 +18,7 @@ pub fn toThrow(client: *Expect, globalThis: *JSGlobalObject, callFrame: *CallFra
         const value = arguments[0];
         if (!value.isUndefined()) {
             if (value.isUndefinedOrNull() || (!value.isObject() && !value.isString())) {
-                let fmt = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true };
+                let fmt = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole };
                 return globalThis.throw("Expected value must be string or Error: {f}", .{ value.toFmt(&fmt) });
             }
             if (value.isObject()) {
@@ -58,7 +58,7 @@ pub fn toThrow(client: *Expect, globalThis: *JSGlobalObject, callFrame: *CallFra
         if (!did_throw) return JSValue.js_undefined;
 
         const result: JSValue = result_.?;
-        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
 
         if (expected_value == .zero || expected_value.isUndefined()) {
             const signature_no_args = comptime getSignature("toThrow", "", true);
@@ -167,7 +167,7 @@ pub fn toThrow(client: *Expect, globalThis: *JSGlobalObject, callFrame: *CallFra
             }
 
             // error: message from received error does not match expected string
-            let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+            let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
 
             const signature = comptime getSignature("toThrow", "<green>expected<r>", false);
 
@@ -192,7 +192,7 @@ pub fn toThrow(client: *Expect, globalThis: *JSGlobalObject, callFrame: *CallFra
             }
 
             // error: message from received error does not match expected pattern
-            let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+            let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
 
             if (received_message := _received_message) {
                 const expected_value_fmt = expected_value.toFmt(&formatter.val);
@@ -220,7 +220,7 @@ pub fn toThrow(client: *Expect, globalThis: *JSGlobalObject, callFrame: *CallFra
                 return JSValue.js_undefined;
             }
 
-            let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+            let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
             const received_fmt = result.toFmt(&formatter.val);
             const expected_fmt = expected_value.toFmt(&formatter.val);
             return client.throw(globalThis, signature, "\n\nExpected value: <green>{f}<r>\nReceived value: <red>{f}<r>\n", .{ expected_fmt, received_fmt });
@@ -237,7 +237,7 @@ pub fn toThrow(client: *Expect, globalThis: *JSGlobalObject, callFrame: *CallFra
             }
 
             // error: message from received error does not match expected error message.
-            let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+            let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
 
             if (received_message := _received_message) {
                 const expected_fmt = expected_message.toFmt(&formatter.val);
@@ -253,7 +253,7 @@ pub fn toThrow(client: *Expect, globalThis: *JSGlobalObject, callFrame: *CallFra
         if (result.isInstanceOf(globalThis, expected_value)) return JSValue.js_undefined;
 
         // error: received error not instance of received error constructor
-        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
         let expected_class = ZigString.Empty;
         let received_class = ZigString.Empty;
         expected_value.getClassName(globalThis, &expected_class)?;
@@ -284,7 +284,7 @@ pub fn toThrow(client: *Expect, globalThis: *JSGlobalObject, callFrame: *CallFra
 
     // did not throw
     const result = return_value_from_function;
-    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
     const received_line = "Received function did not throw\nReceived value: <red>{f}<r>\n";
 
     if (expected_value == .zero || expected_value.isUndefined()) {
@@ -316,6 +316,7 @@ pub fn toThrow(client: *Expect, globalThis: *JSGlobalObject, callFrame: *CallFra
 }
 
 import bun from "bun";
+import dom_format from "../../runtime/test_runner/dom_format.zig";
 const ZigString = bun.ZigString;
 const assert = bun.assert;
 const strings = bun.strings;

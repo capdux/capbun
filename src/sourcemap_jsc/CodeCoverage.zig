@@ -1016,6 +1016,13 @@ pub fn generateReportFromBlocks(self: *ByteRangeMapping, allocator: std.mem.Allo
                     max_block_end = @max(max_block_end, end_u);
                 }
             }
+            for (cp_iter_slice(function_blocks)) |blk| {
+                _ = &blk;
+                if (((blk.startOffset >= 0) and (blk.endOffset >= 0))) {
+                    const end_u: usize = @intCast(@max(blk.startOffset, blk.endOffset));
+                    max_block_end = @max(max_block_end, end_u);
+                }
+            }
             var covered_bytes: Bitset = try Bitset.initEmpty(allocator, max_block_end);
             _ = &covered_bytes;
             var _guard_covered = DeinitWithAllocGuard(Bitset){ .ptr = (&covered_bytes), .allocator = allocator };
@@ -1032,6 +1039,63 @@ pub fn generateReportFromBlocks(self: *ByteRangeMapping, allocator: std.mem.Allo
                 _ = &line_hits_slice;
                 _ = @memset(line_hits_slice, 0);
                 _guard_line_hits.armed = true;
+                {
+                    var i: usize = 0;
+                    _ = &i;
+                    const __end_16 = function_blocks.len;
+                    while (i < __end_16) : (i += 1) {
+                        const function = function_blocks[@as(usize, @intCast(i))];
+                        if (((function.endOffset < 0) or (function.startOffset < 0))) {
+                            continue;
+                        }
+                        const min: usize = @intCast(@min(function.startOffset, function.endOffset));
+                        const max: usize = @intCast(@max(function.startOffset, function.endOffset));
+                        if (((max - min) <= 1)) {
+                            continue;
+                        }
+                        if (((min < self.class_starts.bit_length) and self.class_starts.isSet(min))) {
+                            continue;
+                        }
+                        const did_fn_execute = ((function.executionCount > 0) or function.hasExecuted);
+                        var min_line: u32 = std.math.maxInt(u32);
+                        _ = &min_line;
+                        var max_line: u32 = 0;
+                        _ = &max_line;
+                        var byte_offset: usize = min;
+                        _ = &byte_offset;
+                        while ((byte_offset < max)) : (byte_offset = (byte_offset + 1)) {
+                            if (((byte_offset < self.all_braces.bit_length) and self.all_braces.isSet(byte_offset))) {
+                                continue;
+                            }
+                            if (((byte_offset < self.skip_offsets.bit_length) and self.skip_offsets.isSet(byte_offset))) {
+                                continue;
+                            }
+                            const start_i32: i32 = @intCast(byte_offset);
+                            const new_line_index = ((LineOffsetTable.findIndex(line_starts, .{ .start = start_i32 })) orelse continue);
+                            const line_start_byte_offset = line_starts[@as(usize, @intCast(new_line_index))];
+                            if ((line_start_byte_offset > byte_offset)) {
+                                continue;
+                            }
+                            const line: u32 = @intCast(new_line_index);
+                            min_line = @min(min_line, line);
+                            max_line = @max(max_line, line);
+                            if ((!did_fn_execute)) {
+                                _ = executable_lines.set(line);
+                                if ((byte_offset < covered_bytes.bit_length)) {
+                                    _ = covered_bytes.set(byte_offset);
+                                }
+                            }
+                        }
+                        if ((((!did_fn_execute) and (min_line == std.math.maxInt(u32))) and (max_line == 0))) {
+                            continue;
+                        }
+                        const fn_idx = functions.items.len;
+                        _ = try functions.append(allocator, .{ .start_line = min_line, .end_line = max_line });
+                        if (did_fn_execute) {
+                            _ = functions_which_have_executed.set(fn_idx);
+                        }
+                    }
+                }
                 var block_lines: Bitset = try Bitset.initEmpty(allocator, line_count);
                 _ = &block_lines;
                 var _guard_block_lines = DeinitWithAllocGuard(Bitset){ .ptr = (&block_lines), .allocator = allocator };
@@ -1060,7 +1124,7 @@ pub fn generateReportFromBlocks(self: *ByteRangeMapping, allocator: std.mem.Allo
                         if (((byte_offset < covered_bytes.bit_length) and covered_bytes.isSet(byte_offset))) {
                             continue;
                         }
-                        if ((((!vm.transpiler.options.code_coverage) and (byte_offset < self.all_braces.bit_length)) and self.all_braces.isSet(byte_offset))) {
+                        if (((byte_offset < self.all_braces.bit_length) and self.all_braces.isSet(byte_offset))) {
                             continue;
                         }
                         if (((byte_offset < self.skip_offsets.bit_length) and self.skip_offsets.isSet(byte_offset))) {
@@ -1095,71 +1159,6 @@ pub fn generateReportFromBlocks(self: *ByteRangeMapping, allocator: std.mem.Allo
                             _ = stmts_which_have_executed.set((if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(usize, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(i)) else cp_cast_int(usize, i)));
                         }
                         _ = try stmts.append(allocator, .{ .start_line = min_line, .end_line = max_line });
-                    }
-                }
-                {
-                    var i: usize = 0;
-                    _ = &i;
-                    const __end_16 = function_blocks.len;
-                    while (i < __end_16) : (i += 1) {
-                        const function = function_blocks[@as(usize, @intCast(i))];
-                        if (((function.endOffset < 0) or (function.startOffset < 0))) {
-                            continue;
-                        }
-                        const min: usize = @intCast(@min(function.startOffset, function.endOffset));
-                        const max: usize = @intCast(@max(function.startOffset, function.endOffset));
-                        if (((max - min) <= 1)) {
-                            continue;
-                        }
-                        if (((min < self.class_starts.bit_length) and self.class_starts.isSet(min))) {
-                            continue;
-                        }
-                        var min_line: u32 = std.math.maxInt(u32);
-                        _ = &min_line;
-                        var max_line: u32 = 0;
-                        _ = &max_line;
-                        _ = block_lines.setRangeValue(.{ .start = 0, .end = line_count }, false);
-                        var byte_offset: usize = min;
-                        _ = &byte_offset;
-                        while ((byte_offset < max)) : (byte_offset = (byte_offset + 1)) {
-                            if (((byte_offset < self.all_braces.bit_length) and self.all_braces.isSet(byte_offset))) {
-                                continue;
-                            }
-                            if (((byte_offset < self.skip_offsets.bit_length) and self.skip_offsets.isSet(byte_offset))) {
-                                continue;
-                            }
-                            const start_i32: i32 = @intCast(byte_offset);
-                            const new_line_index = ((LineOffsetTable.findIndex(line_starts, .{ .start = start_i32 })) orelse continue);
-                            const line_start_byte_offset = line_starts[@as(usize, @intCast(new_line_index))];
-                            if ((line_start_byte_offset > byte_offset)) {
-                                continue;
-                            }
-                            const line: u32 = @intCast(new_line_index);
-                            if ((line < line_count)) {
-                                _ = block_lines.set(line);
-                            }
-                            min_line = @min(min_line, line);
-                            max_line = @max(max_line, line);
-                        }
-                        const did_fn_execute = ((function.executionCount > 0) or function.hasExecuted);
-                        if ((!did_fn_execute)) {
-                            if (((min_line == std.math.maxInt(u32)) and (max_line == 0))) {
-                                continue;
-                            }
-                            var unexec_iter = block_lines.iterator(.{});
-                            _ = &unexec_iter;
-                            while (unexec_iter.next()) |line| {
-                                _ = &line;
-                                _ = executable_lines.set(line);
-                                _ = lines_which_have_executed.unset(line);
-                                line_hits_slice[@as(usize, @intCast(line))] = 0;
-                            }
-                        }
-                        const fn_idx = functions.items.len;
-                        _ = try functions.append(allocator, .{ .start_line = min_line, .end_line = max_line });
-                        if (did_fn_execute) {
-                            _ = functions_which_have_executed.set(fn_idx);
-                        }
                     }
                 }
             } else {
@@ -1206,6 +1205,128 @@ for (cp_iter_slice(list.items(.original))) |orig| {
                     var ___guard_block_lines_moved = false; _ = &___guard_block_lines_moved;
                     defer if (!___guard_block_lines_moved) { ___guard_block_lines_moved = true; cp_drop(_guard_block_lines); };
                     const object_braces = parsed_mapping.objectBraces();
+                    {
+                        var i: usize = 0;
+                        _ = &i;
+                        const __end_20 = function_blocks.len;
+                        while (i < __end_20) : (i += 1) {
+                            const function = function_blocks[@as(usize, @intCast(i))];
+                            if (((function.endOffset < 0) or (function.startOffset < 0))) {
+                                continue;
+                            }
+                            const min: usize = @intCast(@min(function.startOffset, function.endOffset));
+                            const max: usize = @intCast(@max(function.startOffset, function.endOffset));
+                            if (((max - min) <= 1)) {
+                                continue;
+                            }
+                            if (((min < self.class_starts.bit_length) and self.class_starts.isSet(min))) {
+                                continue;
+                            }
+                            const fn_start_i32: i32 = @intCast(min);
+                            const fn_start_line_idx = ((LineOffsetTable.findIndex(line_starts, .{ .start = fn_start_i32 })) orelse continue);
+                            const fn_start_line_offset = line_starts[@as(usize, @intCast(fn_start_line_idx))];
+                            if ((fn_start_line_offset > min)) {
+                                continue;
+                            }
+                            const fn_start_col = (min -| fn_start_line_offset);
+                            if ((parsed_mapping.findMapping(.fromZeroBased(@as(i32, @intCast(fn_start_line_idx))), .fromZeroBased(@as(i32, @intCast(fn_start_col)))) == null)) {
+                                continue;
+                            }
+                            const did_fn_execute = ((function.executionCount > 0) or function.hasExecuted);
+                            var min_line: u32 = std.math.maxInt(u32);
+                            _ = &min_line;
+                            var max_line: u32 = 0;
+                            _ = &max_line;
+                            var byte_offset: usize = min;
+                            _ = &byte_offset;
+                            while ((byte_offset < max)) : (byte_offset = (byte_offset + 1)) {
+                                if (((byte_offset < self.all_braces.bit_length) and self.all_braces.isSet(byte_offset))) {
+                                    continue;
+                                }
+                                if (((byte_offset < self.skip_offsets.bit_length) and self.skip_offsets.isSet(byte_offset))) {
+                                    continue;
+                                }
+                                const start_i32: i32 = @intCast(byte_offset);
+                                const new_line_index = ((LineOffsetTable.findIndex(line_starts, .{ .start = start_i32 })) orelse continue);
+                                const line_start_byte_offset = line_starts[@as(usize, @intCast(new_line_index))];
+                                if ((line_start_byte_offset > byte_offset)) {
+                                    continue;
+                                }
+                                const column_position = (byte_offset -| line_start_byte_offset);
+                                const line_zb: i32 = @intCast(new_line_index);
+                                const col_zb: i32 = @intCast(column_position);
+                                var found: ?Mapping = null;
+                                _ = &found;
+                                if (cur_) |*c| {
+                                    _ = &c;
+                                    found = (c.*).moveTo(.fromZeroBased(line_zb), .fromZeroBased(col_zb));
+                                } else {
+                                    found = parsed_mapping.findMapping(.fromZeroBased(line_zb), .fromZeroBased(col_zb));
+                                }
+                                if (found) |point| {
+                                    _ = &point;
+                                    if ((point.original.lines.zeroBased() < 0)) {
+                                        continue;
+                                    }
+                                    const line: u32 = @intCast(point.original.lines.zeroBased());
+                                    if ((line >= line_count)) {
+                                        continue;
+                                    }
+                                    min_line = @min(min_line, line);
+                                    max_line = @max(max_line, line);
+                                    if ((!did_fn_execute)) {
+                                        _ = executable_lines.set(line);
+                                        if ((byte_offset < covered_bytes.bit_length)) {
+                                            _ = covered_bytes.set(byte_offset);
+                                        }
+                                    }
+                                }
+                            }
+                            if ((!did_fn_execute)) {
+                                for (cp_iter_slice(object_braces)) |brace| {
+                                    _ = &brace;
+                                    const orig_line_i32 = brace.original.lines.zeroBased();
+                                    if ((orig_line_i32 < 0)) {
+                                        continue;
+                                    }
+                                    const gen_line_i32 = brace.generated.lines.zeroBased();
+                                    const gen_col_i32 = brace.generated.columns.zeroBased();
+                                    if (((gen_line_i32 < 0) or (gen_col_i32 < 0))) {
+                                        continue;
+                                    }
+                                    const gen_line: usize = @intCast(gen_line_i32);
+                                    if ((gen_line >= line_starts.len)) {
+                                        continue;
+                                    }
+                                    const gen_offset: usize = ((if (comptime @typeInfo(@TypeOf(line_starts[@as(usize, @intCast(gen_line))])) == .@"enum") cp_cast_int(usize, @intFromEnum(line_starts[@as(usize, @intCast(gen_line))])) else if (comptime @typeInfo(@TypeOf(line_starts[@as(usize, @intCast(gen_line))])) == .pointer and @typeInfo(@TypeOf(line_starts[@as(usize, @intCast(gen_line))])).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(line_starts[@as(usize, @intCast(gen_line))])) else cp_cast_int(usize, line_starts[@as(usize, @intCast(gen_line))])) + @as(usize, @intCast(gen_col_i32)));
+                                    if (((gen_offset < min) or (gen_offset >= max))) {
+                                        continue;
+                                    }
+                                    if (((gen_offset < covered_bytes.bit_length) and covered_bytes.isSet(gen_offset))) {
+                                        continue;
+                                    }
+                                    if ((gen_offset < covered_bytes.bit_length)) {
+                                        _ = covered_bytes.set(gen_offset);
+                                    }
+                                    const orig_line: u32 = @intCast(orig_line_i32);
+                                    if ((orig_line >= line_count)) {
+                                        continue;
+                                    }
+                                    _ = executable_lines.set(orig_line);
+                                    min_line = @min(min_line, orig_line);
+                                    max_line = @max(max_line, orig_line);
+                                }
+                            }
+                            if (((min_line == std.math.maxInt(u32)) and (max_line == 0))) {
+                                continue;
+                            }
+                            const fn_idx = functions.items.len;
+                            _ = try functions.append(allocator, .{ .start_line = min_line, .end_line = max_line });
+                            if (did_fn_execute) {
+                                _ = functions_which_have_executed.set(fn_idx);
+                            }
+                        }
+                    }
                     for (cp_iter_slice(sorted_indices)) |i| {
                         _ = &i;
                         const block = blocks[@as(usize, @intCast(i))];
@@ -1228,7 +1349,7 @@ for (cp_iter_slice(list.items(.original))) |orig| {
                             if (((byte_offset < covered_bytes.bit_length) and covered_bytes.isSet(byte_offset))) {
                                 continue;
                             }
-                            if (((((object_braces.len > 0) or (!vm.transpiler.options.code_coverage)) and (byte_offset < self.all_braces.bit_length)) and self.all_braces.isSet(byte_offset))) {
+                            if (((byte_offset < self.all_braces.bit_length) and self.all_braces.isSet(byte_offset))) {
                                 continue;
                             }
                             if (((byte_offset < self.skip_offsets.bit_length) and self.skip_offsets.isSet(byte_offset))) {
@@ -1319,91 +1440,6 @@ for (cp_iter_slice(list.items(.original))) |orig| {
                             }
                         }
                     }
-                    {
-                        var i: usize = 0;
-                        _ = &i;
-                        const __end_21 = function_blocks.len;
-                        while (i < __end_21) : (i += 1) {
-                            const function = function_blocks[@as(usize, @intCast(i))];
-                            if (((function.endOffset < 0) or (function.startOffset < 0))) {
-                                continue;
-                            }
-                            const min: usize = @intCast(@min(function.startOffset, function.endOffset));
-                            const max: usize = @intCast(@max(function.startOffset, function.endOffset));
-                            if (((max - min) <= 1)) {
-                                continue;
-                            }
-                            if (((min < self.class_starts.bit_length) and self.class_starts.isSet(min))) {
-                                continue;
-                            }
-                            var min_line: u32 = std.math.maxInt(u32);
-                            _ = &min_line;
-                            var max_line: u32 = 0;
-                            _ = &max_line;
-                            _ = block_lines.setRangeValue(.{ .start = 0, .end = line_count }, false);
-                            var byte_offset: usize = min;
-                            _ = &byte_offset;
-                            while ((byte_offset < max)) : (byte_offset = (byte_offset + 1)) {
-                                if (((byte_offset < self.all_braces.bit_length) and self.all_braces.isSet(byte_offset))) {
-                                    continue;
-                                }
-                                if (((byte_offset < self.skip_offsets.bit_length) and self.skip_offsets.isSet(byte_offset))) {
-                                    continue;
-                                }
-                                const start_i32: i32 = @intCast(byte_offset);
-                                const new_line_index = ((LineOffsetTable.findIndex(line_starts, .{ .start = start_i32 })) orelse continue);
-                                const line_start_byte_offset = line_starts[@as(usize, @intCast(new_line_index))];
-                                if ((line_start_byte_offset > byte_offset)) {
-                                    continue;
-                                }
-                                const column_position = (byte_offset -| line_start_byte_offset);
-                                const line_zb: i32 = @intCast(new_line_index);
-                                const col_zb: i32 = @intCast(column_position);
-                                var found: ?Mapping = null;
-                                _ = &found;
-                                if (cur_) |*c| {
-                                    _ = &c;
-                                    found = (c.*).moveTo(.fromZeroBased(line_zb), .fromZeroBased(col_zb));
-                                } else {
-                                    found = parsed_mapping.findMapping(.fromZeroBased(line_zb), .fromZeroBased(col_zb));
-                                }
-                                if (found) |point| {
-                                    _ = &point;
-                                    if ((point.original.lines.zeroBased() < 0)) {
-                                        continue;
-                                    }
-                                    const line: u32 = @intCast(point.original.lines.zeroBased());
-                                    if ((line < line_count)) {
-                                        _ = block_lines.set(line);
-                                    }
-                                    min_line = @min(min_line, line);
-                                    max_line = @max(max_line, line);
-                                }
-                            }
-                            if (((min_line == std.math.maxInt(u32)) and (max_line == 0))) {
-                                continue;
-                            }
-                            const did_fn_execute = ((function.executionCount > 0) or function.hasExecuted);
-                            if ((!did_fn_execute)) {
-                                if (((min_line == std.math.maxInt(u32)) and (max_line == 0))) {
-                                    continue;
-                                }
-                                var unexec_iter = block_lines.iterator(.{});
-                                _ = &unexec_iter;
-                                while (unexec_iter.next()) |line| {
-                                    _ = &line;
-                                    _ = executable_lines.set(line);
-                                    _ = lines_which_have_executed.unset(line);
-                                    line_hits_slice[@as(usize, @intCast(line))] = 0;
-                                }
-                            }
-                            const fn_idx = functions.items.len;
-                            _ = try functions.append(allocator, .{ .start_line = min_line, .end_line = max_line });
-                            if (did_fn_execute) {
-                                _ = functions_which_have_executed.set(fn_idx);
-                            }
-                        }
-                    }
                 } else {
                     _ = unreachable;
                 }
@@ -1418,60 +1454,27 @@ for (cp_iter_slice(list.items(.original))) |orig| {
             return Report{ .source_url = source_url, .functions = functions, .executable_lines = executable_lines, .lines_which_have_executed = lines_which_have_executed, .line_hits = line_hits, .total_lines = line_count, .stmts = stmts, .functions_which_have_executed = functions_which_have_executed, .stmts_which_have_executed = stmts_which_have_executed };
     }
     
-pub fn findExecutedLines(globalThis: *bun.jsc.JSGlobalObject, source_url: bun.String, blocks_ptr: [*]const BasicBlockRange, blocks_len: usize, function_start_offset: usize, ignore_sourcemap: bool) callconv(.c) bun.jsc.JSValue {
+pub fn findExecutedLines(globalThis: *bun.jsc.JSGlobalObject, source_url_ptr: *const bun.String, ignore_sourcemap: bool) callconv(.c) bun.jsc.JSValue {
+            const source_url = (blk_u_24: {
+            break :blk_u_24 source_url_ptr.*;
+
+});
             const mapping_opt = ByteRangeMapping.find(source_url);
             if ((mapping_opt == null)) {
                 return bun.jsc.JSValue.@"null";
             }
             var mapping = mapping_opt.?;
             _ = &mapping;
-            const end = blocks_len;
-            const blocks = (blk_u_22: {
-            break :blk_u_22 blocks_ptr[0..function_start_offset];
-
-});
-            const function_blocks = (blk_u_23: {
-            break :blk_u_23 blocks_ptr[function_start_offset..end];
-
-});
-            var url_slice = source_url.toUTF8(bun.default_allocator);
-            _ = &url_slice;
-            var _guard_url_slice = DeinitGuard(bun.jsc.ZigString.Slice){ .ptr = (&url_slice) };
-            _ = &_guard_url_slice;
-            var ___guard_url_slice_moved = false; _ = &___guard_url_slice_moved;
-            defer if (!___guard_url_slice_moved) { ___guard_url_slice_moved = true; cp_drop(_guard_url_slice); };
-            var report: Report = (blk_catch_4: { break :blk_catch_4 ((mapping.generateReportFromBlocks(bun.default_allocator, url_slice, blocks, function_blocks, ignore_sourcemap)) catch |__ce_4| { _ = &__ce_4; return globalThis.throwOutOfMemoryValue(); }); });
+            const report_opt = Report.generate(globalThis, bun.default_allocator, mapping, ignore_sourcemap);
+            if ((report_opt == null)) {
+                return bun.jsc.JSValue.js_undefined;
+            }
+            var report = report_opt.?;
             _ = &report;
             var _guard_report = DeinitWithAllocGuard(Report){ .ptr = (&report), .allocator = bun.default_allocator };
             _ = &_guard_report;
             var ___guard_report_moved = false; _ = &___guard_report_moved;
             defer if (!___guard_report_moved) { ___guard_report_moved = true; cp_drop(_guard_report); };
-            if ((mapping.source_ids.items.len > 1)) {
-                const vm: *bun.jsc.VirtualMachine = bun.jsc.VirtualMachine.get();
-                var extra_result: ?Report = null;
-                _ = &extra_result;
-                var generator = Generator{ .result = (blk_u_24: {
-                break :blk_u_24 @as(*?Report, @ptrCast(@alignCast(&(extra_result))));
-
-}), .allocator = bun.default_allocator, .byte_range_mapping = mapping };
-                _ = &generator;
-                for (mapping.source_ids.items) |sid| {
-                    _ = &sid;
-                    if ((sid == mapping.source_id)) {
-                        continue;
-                    }
-                    _ = (blk_u_26: {
-                    break :blk_u_26 CodeCoverage__withBlocksAndFunctions(vm.jsc_vm, sid, @as(*Generator, @ptrCast(@alignCast(&(generator)))), ignore_sourcemap, (&Generator.do));
-
-});
-                }
-                if ((extra_result != null)) {
-                    var extra = extra_result.?;
-                    _ = &extra;
-                    _ = report.merge(bun.default_allocator, (&extra));
-                    _ = extra.deinit(bun.default_allocator);
-                }
-            }
             var coverage_fraction: Fraction = Fraction{  };
             _ = &coverage_fraction;
             var allocating_writer: AllocatingWriter = AllocatingWriter.init(bun.default_allocator);
@@ -1481,9 +1484,9 @@ pub fn findExecutedLines(globalThis: *bun.jsc.JSGlobalObject, source_url: bun.St
             var ___guard_writer_moved = false; _ = &___guard_writer_moved;
             defer if (!___guard_writer_moved) { ___guard_writer_moved = true; cp_drop(_guard_writer); };
             const buffered_writer = (&allocating_writer.writer);
-            _ = (blk_catch_5: { break :blk_catch_5 ((Report.Text.writeFormat((&report), source_url.utf8ByteLength(), (&coverage_fraction), "", buffered_writer, false)) catch |__ce_5| { _ = &__ce_5; return globalThis.throwOutOfMemoryValue(); }); });
-            _ = (blk_catch_6: { break :blk_catch_6 ((buffered_writer.flush()) catch |__ce_6| { _ = &__ce_6; return globalThis.throwOutOfMemoryValue(); }); });
-            return (blk_catch_7: { break :blk_catch_7 ((bun.String.createUTF8ForJS(globalThis, allocating_writer.written())) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 bun.jsc.JSValue.zero; }); });
+            _ = (blk_catch_4: { break :blk_catch_4 ((Report.Text.writeFormat((&report), source_url.utf8ByteLength(), (&coverage_fraction), "", buffered_writer, false)) catch |__ce_4| { _ = &__ce_4; return globalThis.throwOutOfMemoryValue(); }); });
+            _ = (blk_catch_5: { break :blk_catch_5 ((buffered_writer.flush()) catch |__ce_5| { _ = &__ce_5; return globalThis.throwOutOfMemoryValue(); }); });
+            return (blk_catch_6: { break :blk_catch_6 ((bun.String.createUTF8ForJS(globalThis, allocating_writer.written())) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 bun.jsc.JSValue.zero; }); });
     }
     
 pub fn compute(source_contents: []const u8, source_id: i32, source_url: bun.jsc.ZigString.Slice, content_hash: u64, content_len: usize) ByteRangeMapping {

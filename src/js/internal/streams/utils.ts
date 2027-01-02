@@ -86,7 +86,7 @@ function isWebStream(obj) {
   return isReadableStream(obj) || isWritableStream(obj) || isTransformStream(obj);
 }
 
-function isIterable(obj, isAsync) {
+function isIterable(obj, isAsync?) {
   if (obj == null) return false;
   if (isAsync === true) return typeof obj[SymbolAsyncIterator] === "function";
   if (isAsync === false) return typeof obj[SymbolIterator] === "function";
@@ -121,16 +121,6 @@ function isWritableFinished(stream, strict) {
   return !!(wState.finished || (strict === false && wState.ended === true && wState.length === 0));
 }
 
-// Have been push(null):d.
-function isReadableEnded(stream) {
-  if (!isReadableNodeStream(stream)) return null;
-  if (stream.readableEnded === true) return true;
-  const rState = stream._readableState;
-  if (!rState || rState.errored) return false;
-  if (typeof rState?.ended !== "boolean") return null;
-  return rState.ended;
-}
-
 // Have emitted 'end'.
 function isReadableFinished(stream, strict?) {
   if (!isReadableNodeStream(stream)) return null;
@@ -140,16 +130,8 @@ function isReadableFinished(stream, strict?) {
   return !!(rState.endEmitted || (strict === false && rState.ended === true && rState.length === 0));
 }
 
-const getReadableStreamState = $newCppFunction("ReadableStream.cpp", "jsFunctionReadableStreamState", 1);
-const isReadableStreamDisturbed = $newCppFunction("ReadableStream.cpp", "jsFunctionReadableStreamIsDisturbed", 1);
-const getWritableStreamState = $newCppFunction("ReadableStream.cpp", "jsFunctionWritableStreamState", 1);
-const getInternalWritableStream = $newCppFunction("ReadableStream.cpp", "jsFunctionWritableStreamInternal", 1);
-
 function isReadable(stream) {
   if (stream && stream[kIsReadable] != null) return stream[kIsReadable];
-  if (isReadableStream(stream)) {
-    return getReadableStreamState(stream) === $streamReadable;
-  }
   if (typeof stream?.readable !== "boolean") return null;
   if (isDestroyed(stream)) return false;
   return isReadableNodeStream(stream) && stream.readable && !isReadableFinished(stream);
@@ -157,9 +139,6 @@ function isReadable(stream) {
 
 function isWritable(stream) {
   if (stream && stream[kIsWritable] != null) return stream[kIsWritable];
-  if (isWritableStream(stream)) {
-    return getWritableStreamState(stream) === "writable";
-  }
   if (typeof stream?.writable !== "boolean") return null;
   if (isDestroyed(stream)) return false;
   return isWritableNodeStream(stream) && stream.writable && !isWritableEnded(stream);
@@ -186,11 +165,6 @@ function isFinished(stream, opts?) {
 }
 
 function isWritableErrored(stream) {
-  if (isWritableStream(stream)) {
-    const state = getWritableStreamState(stream);
-    return state === "errored" || state === "erroring";
-  }
-
   if (!isNodeStream(stream)) {
     return null;
   }
@@ -273,29 +247,19 @@ function willEmitClose(stream) {
 }
 
 function isDisturbed(stream) {
-  if (!stream) return false;
-  if (stream[kIsDisturbed] != null) return !!stream[kIsDisturbed];
-  if (isReadableStream(stream)) return isReadableStreamDisturbed(stream);
-  return !!(stream.readableDidRead || stream.readableAborted);
+  return !!(stream && (stream[kIsDisturbed] ?? (stream.readableDidRead || stream.readableAborted)));
 }
 
 function isErrored(stream) {
-  if (!stream) return false;
-  if (stream[kIsErrored] != null) return !!stream[kIsErrored];
-  if (isReadableStream(stream)) {
-    return getReadableStreamState(stream) === $streamErrored;
-  }
-  if (isWritableStream(stream)) {
-    const state = getWritableStreamState(stream);
-    return state === "errored" || state === "erroring";
-  }
   return !!(
-    stream.readableErrored ??
-    stream.writableErrored ??
-    stream._readableState?.errorEmitted ??
-    stream._writableState?.errorEmitted ??
-    stream._readableState?.errored ??
-    stream._writableState?.errored
+    stream &&
+    (stream[kIsErrored] ??
+      stream.readableErrored ??
+      stream.writableErrored ??
+      stream._readableState?.errorEmitted ??
+      stream._writableState?.errorEmitted ??
+      stream._readableState?.errored ??
+      stream._writableState?.errored)
   );
 }
 
@@ -304,21 +268,16 @@ export default {
   isDestroyed,
   kIsDestroyed,
   isDisturbed,
-  kIsDisturbed,
   isErrored,
-  kIsErrored,
   isReadable,
-  kIsReadable,
   kIsClosedPromise,
   kControllerErrorFunction,
-  kIsWritable,
   isClosed,
   isDuplexNodeStream,
   isFinished,
   isIterable,
   isReadableNodeStream,
   isReadableStream,
-  isReadableEnded,
   isReadableFinished,
   isReadableErrored,
   isNodeStream,
@@ -329,9 +288,7 @@ export default {
   isWritableEnded,
   isWritableFinished,
   isWritableErrored,
-  getInternalWritableStream,
   isServerRequest,
-  isServerResponse,
   willEmitClose,
   isTransformStream,
   kState,
@@ -345,4 +302,4 @@ export default {
   kCloseEmitted,
   kErrored,
   kConstructed,
-};
+} as const;

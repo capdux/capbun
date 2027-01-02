@@ -849,6 +849,67 @@ export class All {
             imm.internals.cancel(vm);
         }
     }
+
+    pub fn endHotRun(*_, vm: *VirtualMachine, cancel: VirtualMachine.CancelHotRunTimers) {
+        _.assertJSThread();
+        if (cancel == .none) return;
+        const cancel_all = cancel == .all;
+        const run_counter = vm.hot_reload_counter;
+        let to_keep = std.array_list.Managed(@TypeOf(@as(EventLoopTimerPtrHolder, undefined).p)).init(bun.default_allocator);
+        defer to_keep.deinit();
+        while (timer := _.timers.deleteMin()) {
+            if (All.isProgramTimerTag(timer.tag)) {
+                _.program_timer_count -|= 1;
+            }
+            let cancelled = false;
+            switch (timer.tag) {
+                .TimeoutObject => {
+                    const container: *TimeoutObject = unsafe { @alignCast(@fieldParentPtr("event_loop_timer", timer)) };
+                    if (container.internals.hot_reload_counter == run_counter && (cancel_all || container.internals.flags.kind == .setInterval)) {
+                        timer.in_heap = .none;
+                        timer.state = .CANCELLED;
+                        container.internals.setEnableKeepingEventLoopAlive(vm, false);
+                        container.internals.flags.has_cleared_timer = true;
+                        container.internals.this_value.downgrade();
+                        container.internals.deref();
+                        cancelled = true;
+                    }
+                },
+                .ImmediateObject => {
+                    const container: *ImmediateObject = unsafe { @alignCast(@fieldParentPtr("event_loop_timer", timer)) };
+                    if (cancel_all && container.internals.hot_reload_counter == run_counter) {
+                        timer.in_heap = .none;
+                        timer.state = .CANCELLED;
+                        container.internals.setEnableKeepingEventLoopAlive(vm, false);
+                        container.internals.flags.has_cleared_timer = true;
+                        container.internals.this_value.downgrade();
+                        container.internals.deref();
+                        cancelled = true;
+                    }
+                },
+                else => {},
+            }
+            if (!cancelled) bun.handleOom(to_keep.append(timer));
+        }
+        for (kept of to_keep.items) {
+            _.timers.insert(kept);
+            if (All.isProgramTimerTag(kept.tag)) {
+                _.program_timer_count += 1;
+            }
+        }
+        if (cancel_all) {
+            for (task of vm.event_loop.immediate_tasks.items) {
+                if (task.internals.hot_reload_counter == run_counter) {
+                    task.internals.cancel(vm);
+                }
+            }
+            for (task of vm.event_loop.next_immediate_tasks.items) {
+                if (task.internals.hot_reload_counter == run_counter) {
+                    task.internals.cancel(vm);
+                }
+            }
+        }
+    }
 }
 
 @export @c fn Bun__internal_drainTimers(vm: *VirtualMachine) {

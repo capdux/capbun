@@ -100,6 +100,7 @@ pub const prune_command_mod = @import("./prune_command.zig");
 pub const fuzzilli_command_mod = @import("./fuzzilli_command.zig");
 pub const repl_command_mod = @import("./repl_command.zig");
 pub const Arguments = @import("./Arguments.zig");
+pub const script_or_command = @import("./script_or_command.zig");
 pub const aot_embed = @import("../aot/embed.zig");
 pub const AddCompletions = @import("./add_completions.zig");
 pub const FilterRun = @import("./filter_run.zig");
@@ -273,7 +274,7 @@ pub fn execWithReason(_: std.mem.Allocator, comptime reason: Reason) void {
             "svelte",
             "elysia",
         };
-    pub const cli_helptext_fmt = "<b>Usage:<r> <b>bun \\<command\\> <cyan>[...flags]<r> <b>[...args]<r>\n\n<b>Commands:<r>\n  <b><magenta>run<r>       <d>./my-script.ts<r>       Execute a file with Bun\n            <d>lint<r>                 Run a package.json script\n  <b><magenta>test<r>                           Run unit tests with Bun\n  <b><magenta>x<r>         <d>{s:<16}<r>     Execute a package binary (CLI), installing if needed <d>(bunx)<r>\n  <b><magenta>repl<r>                           Start a REPL session with Bun\n  <b><magenta>exec<r>                           Run a shell script directly with Bun\n\n  <b><blue>install<r>                        Install dependencies for a package.json <d>(bun i)<r>\n  <b><blue>add<r>       <d>{s:<16}<r>     Add a dependency to package.json <d>(bun a)<r>\n  <b><blue>remove<r>    <d>{s:<16}<r>     Remove a dependency from package.json <d>(bun rm)<r>\n  <b><blue>update<r>    <d>{s:<16}<r>     Update outdated dependencies\n  <b><blue>audit<r>                          Check installed packages for vulnerabilities\n  <b><blue>outdated<r>                       Display latest versions of outdated dependencies\n  <b><blue>dedupe<r>                         Remove duplicate versions from the lockfile\n  <b><blue>prune<r>                          Remove packages that are not in the lockfile from node_modules\n  <b><blue>link<r>      <d>[\\<package\\>]<r>          Register or link a local npm package\n  <b><blue>unlink<r>                         Unregister a local npm package\n  <b><blue>publish<r>                        Publish a package to the npm registry\n  <b><blue>patch <d>\\<pkg\\><r>                    Prepare a package for patching\n  <b><blue>pm <d>\\<subcommand\\><r>                Additional package management utilities\n  <b><blue>info<r>      <d>{s:<16}<r>     Display package metadata from the registry\n  <b><blue>why<r>       <d>{s:<16}<r>     Explain why a package is installed\n\n  <b><yellow>build<r>     <d>./a.ts ./b.jsx<r>       Bundle TypeScript & JavaScript into a single file\n\n  <b><cyan>init<r>                           Start an empty Bun project from a built-in template\n  <b><cyan>create<r>    <d>{s:<16}<r>     Create a new project from a template <d>(bun c)<r>\n  <b><cyan>upgrade<r>                        Upgrade to latest version of Bun.\n  <b><cyan>feedback<r>  <d>./file1 ./file2<r>      Provide feedback to the Bun team.\n\n  <d>\\<command\\><r> <b><cyan>--help<r>               Print help text for command.\n";
+    pub const cli_helptext_fmt = "<b>Usage:<r> <b>bun \\<command\\> <cyan>[...flags]<r> <b>[...args]<r>\n\n<b>Commands:<r>\n  <b><magenta>run<r>       <d>./my-script.ts<r>       Execute a file with Bun\n            <d>lint<r>                 Run a package.json script\n  <b><magenta>test<r>                           Run unit tests with Bun\n  <b><magenta>check<r>                          Type check a TypeScript project\n  <b><magenta>lint<r>                           Lint JavaScript and TypeScript, like ESLint\n  <b><magenta>fmt<r>                            Format JavaScript and TypeScript, like Prettier\n  <b><magenta>x<r>         <d>{s:<16}<r>     Execute a package binary (CLI), installing if needed <d>(bunx)<r>\n  <b><magenta>repl<r>                           Start a REPL session with Bun\n  <b><magenta>exec<r>                           Run a shell script directly with Bun\n\n  <b><blue>install<r>                        Install dependencies for a package.json <d>(bun i)<r>\n  <b><blue>add<r>       <d>{s:<16}<r>     Add a dependency to package.json <d>(bun a)<r>\n  <b><blue>remove<r>    <d>{s:<16}<r>     Remove a dependency from package.json <d>(bun rm)<r>\n  <b><blue>update<r>    <d>{s:<16}<r>     Update outdated dependencies\n  <b><blue>audit<r>                          Check installed packages for vulnerabilities\n  <b><blue>outdated<r>                       Display latest versions of outdated dependencies\n  <b><blue>dedupe<r>                         Remove duplicate versions from the lockfile\n  <b><blue>prune<r>                          Remove packages that are not in the lockfile from node_modules\n  <b><blue>link<r>      <d>[\\<package\\>]<r>          Register or link a local npm package\n  <b><blue>unlink<r>                         Unregister a local npm package\n  <b><blue>publish<r>                        Publish a package to the npm registry\n  <b><blue>patch <d>\\<pkg\\><r>                    Prepare a package for patching\n  <b><blue>pm <d>\\<subcommand\\><r>                Additional package management utilities\n  <b><blue>info<r>      <d>{s:<16}<r>     Display package metadata from the registry\n  <b><blue>why<r>       <d>{s:<16}<r>     Explain why a package is installed\n\n  <b><yellow>build<r>     <d>./a.ts ./b.jsx<r>       Bundle TypeScript & JavaScript into a single file\n\n  <b><cyan>init<r>                           Start an empty Bun project from a built-in template\n  <b><cyan>create<r>    <d>{s:<16}<r>     Create a new project from a template <d>(bun c)<r>\n  <b><cyan>upgrade<r>                        Upgrade to latest version of Bun.\n  <b><cyan>feedback<r>  <d>./file1 ./file2<r>      Provide feedback to the Bun team.\n\n  <d>\\<command\\><r> <b><cyan>--help<r>               Print help text for command.\n";
     const cli_helptext_footer = "\nLearn more about Bun:            <magenta>https://bun.com/docs<r>\nJoin our Discord community:      <blue>https://bun.com/discord<r>\n";
 };
 
@@ -281,15 +282,20 @@ pub const ReservedCommand = struct {
     
 pub fn exec(_: std.mem.Allocator) !void {
             @branchHint(.cold);
-            var command_name = bun.argv[1];
+            var command_name: []const u8 = bun.argv[1];
             _ = &command_name;
-            for (cp_iter_slice(bun.argv[1..])) |arg| {
-                _ = &arg;
-                if (((arg.len > 1) and (arg[0] == 45))) {
-                    continue;
+            if (script_or_command.name_after_flags) |found| {
+                _ = &found;
+                command_name = found;
+            } else {
+                for (cp_iter_slice(bun.argv[1..])) |arg| {
+                    _ = &arg;
+                    if (((arg.len > 1) and (arg[0] == 45))) {
+                        continue;
+                    }
+                    command_name = arg;
+                    break;
                 }
-                command_name = arg;
-                break;
             }
             _ = Output.prettyError("<r><red>Uh-oh<r>. <b><yellow>bun {s}<r> is a subcommand reserved for future use by Bun.\n\nIf you were trying to run a package.json script called {s}, use <b><magenta>bun run {s}<r>.\n", .{ command_name, command_name, command_name });
             _ = Output.flush();
@@ -373,129 +379,29 @@ pub fn which() Tag {
                 }
                 next_arg = n_opt.?;
             }
-            const first_arg_name = next_arg;
-            const RootCommandMatcher = strings.ExactSizeMatcher(12);
-            const cmd_m = RootCommandMatcher.match(first_arg_name);
-            if ((cmd_m == RootCommandMatcher.case("init"))) {
-                return .InitCommand;
-            }
-            if ((((cmd_m == RootCommandMatcher.case("build")) or (cmd_m == RootCommandMatcher.case("bun"))) or (cmd_m == RootCommandMatcher.case("compile")))) {
-                return .BuildCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("check"))) {
-                return .CheckCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("discord"))) {
-                return .DiscordCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("upgrade"))) {
-                return .UpgradeCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("completions"))) {
-                return .InstallCompletionsCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("getcompletes"))) {
-                return .GetCompletionsCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("link"))) {
-                return .LinkCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("unlink"))) {
-                return .UnlinkCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("x"))) {
-                return .BunxCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("repl"))) {
-                return .ReplCommand;
-            }
-            if (((cmd_m == RootCommandMatcher.case("i")) or (cmd_m == RootCommandMatcher.case("install")))) {
-                for (cp_iter_slice(args_iter.buf)) |arg| {
-                    _ = &arg;
-                    if (((arg.len > 0) and (strings.eqlComptime(arg, "-g") or strings.eqlComptime(arg, "--global")))) {
-                        return .AddCommand;
-                    }
+            var first_arg_name: []const u8 = next_arg;
+            _ = &first_arg_name;
+            const starts_with_flag = (((bun.argv.len > 1) and (bun.argv[1].len > 0)) and (bun.argv[1][0] == 45));
+            if (starts_with_flag) {
+                if (script_or_command.commandAfterFlags(first_arg_name)) |found| {
+                    _ = &found;
+                    script_or_command.name_after_flags = found;
+                    first_arg_name = found;
+                } else {
+                    return .AutoCommand;
                 }
-                return .InstallCommand;
             }
-            if ((cmd_m == RootCommandMatcher.case("ci"))) {
-                return .InstallCommand;
+            const cmd_tag = script_or_command.commandNamed(first_arg_name);
+            if (((cmd_tag == .BuildCommand) and starts_with_flag)) {
+                return script_or_command.commandThatReadsLikeBuild();
             }
-            if (((cmd_m == RootCommandMatcher.case("c")) or (cmd_m == RootCommandMatcher.case("create")))) {
-                return .CreateCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("test"))) {
-                return .TestCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("pm"))) {
-                return .PackageManagerCommand;
-            }
-            if (((cmd_m == RootCommandMatcher.case("add")) or (cmd_m == RootCommandMatcher.case("a")))) {
-                return .AddCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("update"))) {
-                return .UpdateCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("patch"))) {
-                return .PatchCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("patch-commit"))) {
-                return .PatchCommitCommand;
-            }
-            if (((((cmd_m == RootCommandMatcher.case("r")) or (cmd_m == RootCommandMatcher.case("remove"))) or (cmd_m == RootCommandMatcher.case("rm"))) or (cmd_m == RootCommandMatcher.case("uninstall")))) {
-                return .RemoveCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("run"))) {
-                return .RunCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("help"))) {
-                return .HelpCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("exec"))) {
-                return .ExecCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("outdated"))) {
-                return .OutdatedCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("publish"))) {
-                return .PublishCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("audit"))) {
-                return .AuditCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("info"))) {
-                return .InfoCommand;
-            }
-            if ((((((((cmd_m == RootCommandMatcher.case("deploy")) or (cmd_m == RootCommandMatcher.case("cloud"))) or (cmd_m == RootCommandMatcher.case("config"))) or (cmd_m == RootCommandMatcher.case("use"))) or (cmd_m == RootCommandMatcher.case("auth"))) or (cmd_m == RootCommandMatcher.case("login"))) or (cmd_m == RootCommandMatcher.case("logout")))) {
-                return .ReservedCommand;
-            }
-            if (((cmd_m == RootCommandMatcher.case("whoami")) or (cmd_m == RootCommandMatcher.case("list")))) {
-                return .PackageManagerCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("why"))) {
-                return .WhyCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("dedupe"))) {
-                return .DedupeCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("prune"))) {
-                return .PruneCommand;
-            }
-            if ((cmd_m == RootCommandMatcher.case("fuzzilli"))) {
-                return (if (bun.Environment.enable_fuzzilli) .FuzzilliCommand else .AutoCommand);
-            }
-            return .AutoCommand;
+            return cmd_tag;
     }
     
 pub fn isCompileCommand() bool {
-            var i: usize = 1;
-            _ = &i;
-            while ((i < bun.argv.len)) : (i = (i + 1)) {
-                const arg = bun.asByteSlice(bun.argv[@as(usize, @intCast(i))]);
-                if ((((arg.len > 0) and (arg[0] == 45)) and (!((arg.len > 1) and (arg[1] == 101))))) {
-                    continue;
-                }
-                return strings.eqlComptime(arg, "compile");
+            if (script_or_command.placeOfFirstWord(bun.argv)) |at| {
+                _ = &at;
+                return strings.eqlComptime(bun.argv[@as(usize, @intCast(at))], "compile");
             }
             return false;
     }
@@ -522,8 +428,8 @@ pub fn start(allocator: std.mem.Allocator, log: *logger.Log) !void {
                     if (activated) {
                         if ((graph.files.count() == 0)) {
                             context_data = .{ .args = api.TransformOptions.empty(), .log = log, .start_time = start_time, .allocator = bun.default_allocator, .passthrough = bun.argv[@min(1, bun.argv.len)..] };
-                            global_cli_ctx = (blk_u_3: {
-                            break :blk_u_3 @ptrCast((&context_data));
+                            global_cli_ctx = (blk_u_2: {
+                            break :blk_u_2 @ptrCast((&context_data));
 
 });
                             _ = bun.ast.Expr.Data.Store.create();
@@ -534,8 +440,8 @@ pub fn start(allocator: std.mem.Allocator, log: *logger.Log) !void {
                             _ = &vm;
                             vm.argv = context_data.passthrough;
                             vm.main = (if ((bun.argv.len > 0)) bun.argv[0] else "/$bunfs/root/main");
-                            const ok = aot_embed.evaluateEntryModule((blk_u_4: {
-                            break :blk_u_4 @ptrCast(vm.global);
+                            const ok = aot_embed.evaluateEntryModule((blk_u_3: {
+                            break :blk_u_3 @ptrCast(vm.global);
 
 }), 0);
                             if (ok) {
@@ -583,8 +489,8 @@ pub fn start(allocator: std.mem.Allocator, log: *logger.Log) !void {
                         break :brk result;
                     }
                     context_data = .{ .args = api.TransformOptions.empty(), .log = log, .start_time = start_time, .allocator = bun.default_allocator };
-                    global_cli_ctx = (blk_u_5: {
-                    break :blk_u_5 @ptrCast((&context_data));
+                    global_cli_ctx = (blk_u_4: {
+                    break :blk_u_4 @ptrCast((&context_data));
 
 });
                     offset_for_passthrough = @min(1, bun.argv.len);

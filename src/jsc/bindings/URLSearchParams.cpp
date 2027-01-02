@@ -243,20 +243,20 @@ void URLSearchParams::sort()
 
 ExceptionOr<void> URLSearchParams::set(const String& name, const String& value)
 {
-    for (auto& pair : m_pairs) {
-        if (pair.key != name)
+    for (size_t i = 0; i < m_pairs.size(); ++i) {
+        if (m_pairs[i].key != name)
             continue;
-        if (pair.value != value)
-            pair.value = value;
-        bool skippedFirstMatch = false;
-        m_pairs.removeAllMatching([&](const auto& pair) {
+        Vector<KeyValuePair<String, String>> removed;
+        if (m_pairs[i].value != value)
+            removed.append({ String(), std::exchange(m_pairs[i].value, value) });
+        m_pairs.removeAllMatching([&](auto& pair) {
             if (pair.key == name) {
-                if (skippedFirstMatch)
-                    return true;
-                skippedFirstMatch = true;
+                removed.append(WTF::move(pair));
+                return true;
             }
             return false;
-        });
+        },
+            i + 1);
         updateURL();
         needsSorting = true;
         return {};
@@ -295,8 +295,13 @@ Vector<String> URLSearchParams::getAll(const StringView name) const
 
 void URLSearchParams::remove(const StringView name, const String& value)
 {
-    m_pairs.removeAllMatching([&](const auto& pair) {
-        return pair.key == name && (value.isNull() || pair.value == value);
+    Vector<KeyValuePair<String, String>> removed;
+    m_pairs.removeAllMatching([&](auto& pair) {
+        if (pair.key == name && (value.isNull() || pair.value == value)) {
+            removed.append(WTF::move(pair));
+            return true;
+        }
+        return false;
     });
     updateURL();
     needsSorting = true;
@@ -316,12 +321,11 @@ void URLSearchParams::updateURL()
 ExceptionOr<void> URLSearchParams::updateFromAssociatedURL()
 {
     ASSERT(m_associatedURL);
-    m_pairs.clear();
     String search = m_associatedURL->search();
     auto parsed = tryParseURLEncodedForm(search.startsWith('?') ? StringView(search).substring(1) : StringView(search));
     if (parsed.hasException())
         return parsed.releaseException();
-    m_pairs = parsed.releaseReturnValue();
+    auto oldPairs = std::exchange(m_pairs, parsed.releaseReturnValue());
     return {};
 }
 

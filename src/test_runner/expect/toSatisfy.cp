@@ -33,7 +33,7 @@ pub fn toSatisfy(client: *Expect, globalThis: *JSGlobalObject, callFrame: *CallF
         return JSValue.js_undefined;
     }
 
-    let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true };
+    let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole };
     const _formatter_guard = DeinitGuard<jsc.ConsoleObject.Formatter>{ ptr: unsafe { &formatter } };
 
     if (not) {
@@ -50,6 +50,7 @@ pub fn toSatisfy(client: *Expect, globalThis: *JSGlobalObject, callFrame: *CallF
 }
 
 import bun from "bun";
+import dom_format from "../../runtime/test_runner/dom_format.zig";
 const ZigString = bun.ZigString;
 
 const jsc = bun.jsc;

@@ -11,7 +11,7 @@ pub fn toBeObject(client: *Expect, globalThis: *JSGlobalObject, callFrame: *Call
 
     if (pass) return thisValue;
 
-    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
     const received = value.toFmt(&formatter.val);
 
     if (not) {
@@ -24,6 +24,7 @@ pub fn toBeObject(client: *Expect, globalThis: *JSGlobalObject, callFrame: *Call
 }
 
 import bun from "bun";
+import dom_format from "../../runtime/test_runner/dom_format.zig";
 
 const jsc = bun.jsc;
 const CallFrame = bun.jsc.CallFrame;

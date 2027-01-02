@@ -1012,7 +1012,10 @@ _ = try e.addToLogger((&temp_log), source, allocator);
         ast.import_records = import_records;
         return ast;
 },
-.dataurl, .base64, .bunsh, .empty => {
+.empty => {
+return try getEmptyAST(log, transpiler, opts, allocator, source, E.Object);
+},
+.dataurl, .base64, .bunsh => {
 return try getEmptyAST(log, transpiler, opts, allocator, source, E.String);
 },
 .file, .wasm, .copy => {

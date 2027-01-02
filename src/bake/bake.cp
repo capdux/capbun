@@ -655,7 +655,14 @@ pub struct Framework {
         out.options.env.disable_default_env_files = bundler_options.disable_default_env_files;
         out.options.force_node_env = if (mode == .development) .development else .production;
         out.options.css_target = bundler_options.css_target;
+        const cli_args = bun.cli.Command.get().args;
+        if (cli_args.tsconfig_override == null) {
+            if (cli_jsx := cli_args.jsx) {
+                out.options.jsx = bun.options.JSX.Pragma.fromApi(cli_jsx, arena)?;
+            }
+        }
         out.options.jsx.development = mode == .development;
+        out.options.jsx.stated.development = true;
         out.resolver.opts = out.options;
 
         out.configureLinker();

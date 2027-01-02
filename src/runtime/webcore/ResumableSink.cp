@@ -261,7 +261,7 @@ pub fn ResumableSink(
             return JSValue.jsBoolean(_.status != .paused);
         }
 
-        pub fn jsEnd(*_, _: *JSGlobalObject, callframe: *jsc.CallFrame): JSError!JSValue {
+        pub fn jsEnd(*_, globalThis: *JSGlobalObject, callframe: *jsc.CallFrame): JSError!JSValue {
             jsc.markBinding(@src());
             const args = callframe.arguments();
             if (_.isDetached()) {
@@ -279,7 +279,26 @@ pub fn ResumableSink(
             log("jsEnd {}", .{args.len});
             _.status = .done;
 
+            _.ref();
+            defer _.deref();
             onEnd(_.context, if (args.len > 0) args[0] else null);
+            if (comptime @hasDecl(Context, "writeLateEnd")) {
+                if (args.len == 0 && !_.context_cleared) {
+                    const resolved_p = jsc.JSPromise.resolvedPromise(globalThis, .js_undefined).toJS();
+                    const then_opt = resolved_p.get(globalThis, "then") catch null;
+                    if (exc := globalThis.tryTakeException()) {
+                        Context.writeLateEnd(_.context, exc);
+                    } else if (then_val := then_opt) {
+                        if (then_val.isCallable()) {
+                            const then_args: [2]JSValue = [ .js_undefined, .js_undefined ];
+                            * = then_val.call(globalThis, resolved_p, then_args[0..]) catch .js_undefined;
+                            if (exc := globalThis.tryTakeException()) {
+                                Context.writeLateEnd(_.context, exc);
+                            }
+                        }
+                    }
+                }
+            }
             return JSValue.js_undefined;
         }
 

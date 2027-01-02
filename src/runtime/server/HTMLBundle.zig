@@ -525,6 +525,37 @@ pub fn onPluginsResolved(self: *Route, plugins: ?*jsc.API.JSBundler.Plugin) !voi
                     }
                 }
             }
+            const cli_args = bun.cli.Command.get().args;
+            if ((cli_args.tsconfig_override == null)) {
+                if (cli_args.jsx) |cli_jsx| {
+                    _ = &cli_jsx;
+                    config.jsx.runtime = cli_jsx.runtime;
+                    config.jsx.development = cli_jsx.development;
+                    config.jsx.development_origin = cli_jsx.development_origin;
+                    if ((cli_jsx.factory.len > 0)) {
+                        config.jsx.factory = bun.handleOom((blk_u_3: {
+                        break :blk_u_3 bun.default_allocator.dupe(u8, cli_jsx.factory);
+
+}));
+                    }
+                    if ((cli_jsx.fragment.len > 0)) {
+                        config.jsx.fragment = bun.handleOom((blk_u_4: {
+                        break :blk_u_4 bun.default_allocator.dupe(u8, cli_jsx.fragment);
+
+}));
+                    }
+                    if ((cli_jsx.import_source.len > 0)) {
+                        config.jsx.import_source = bun.handleOom((blk_u_5: {
+                        break :blk_u_5 bun.default_allocator.dupe(u8, cli_jsx.import_source);
+
+}));
+                    }
+                } else {
+                    config.jsx.runtime = ._none;
+                }
+            } else {
+                config.jsx.runtime = ._none;
+            }
             if ((!is_development)) {
                 config.force_node_env = .production;
                 _ = bun.handleOom(config.define.put("process.env.NODE_ENV", "\"production\""));
@@ -532,6 +563,7 @@ pub fn onPluginsResolved(self: *Route, plugins: ?*jsc.API.JSBundler.Plugin) !voi
                     _ = bun.handleOom(config.define.put("process.env.BUN_ENV", "\"production\""));
                 }
                 config.jsx.development = false;
+                config.jsx.development_origin = .stated;
             } else {
                 config.force_node_env = .development;
                 if ((config.define.get("process.env.NODE_ENV") == null)) {
@@ -541,6 +573,7 @@ pub fn onPluginsResolved(self: *Route, plugins: ?*jsc.API.JSBundler.Plugin) !voi
                     _ = bun.handleOom(config.define.put("process.env.BUN_ENV", "\"development\""));
                 }
                 config.jsx.development = true;
+                config.jsx.development_origin = .stated;
             }
             config.source_map = (if (bun.cli.Command.get().args.serve_sourcemap) |mode| bun.options.SourceMapOption.fromApi(mode) else (if (is_development) .linked else .none));
             config.omit_css_sourcemaps = (bun.cli.Command.get().args.serve_sourcemap == null);
@@ -621,8 +654,8 @@ if (bun.Environment.enable_logs) {
             {
                 var idx: usize = 0;
                 _ = &idx;
-                const __end_5 = output_files.len;
-                while (idx < __end_5) : (idx += 1) {
+                const __end_8 = output_files.len;
+                while (idx < __end_8) : (idx += 1) {
                     if (((output_files[@as(usize, @intCast(idx))].output_kind == .@"entry-point") and (output_files[@as(usize, @intCast(idx))].loader == .html))) {
                         html_index = @as(usize, @intCast(idx));
                         break;
@@ -637,8 +670,8 @@ if (bun.Environment.enable_logs) {
                 {
                     var i: usize = 0;
                     _ = &i;
-                    const __end_6 = output_files.len;
-                    while (i < __end_6) : (i += 1) {
+                    const __end_9 = output_files.len;
+                    while (i < __end_9) : (i += 1) {
                         const output_file = (&output_files[@as(usize, @intCast(i))]);
                         const blob = jsc.WebCore.Blob.Any{ .Blob = bun.handleOom(output_file.toBlob(bun.default_allocator, globalThis)) };
                         var headers = bun.http.Headers{ .allocator = bun.default_allocator };
@@ -652,7 +685,7 @@ if (bun.Environment.enable_logs) {
                         const hash: u64 = (if ((output_file.hash != 0)) output_file.hash else std.hash.XxHash64.hash(0, blob.Blob.sharedView()));
                         var hashbuf: [64]u8 = undefined;
                         _ = &hashbuf;
-                        const etag_str = (blk_catch_4: { break :blk_catch_4 ((std.fmt.bufPrint((&hashbuf), "\"{f}\"", .{ bun.fmt.hexIntLower(hash) })) catch |e| { _ = &e; break :blk_catch_4 (__sw_blk_7: { const __disc_7 = e; _ = &__disc_7; if ((!cp_has_ok_val(__disc_7) and !cp_is_null_val(__disc_7))) { const __err_v_7 = cp_unwrap_err_val(__disc_7); _ = &__err_v_7; if (cp_match_tag(__err_v_7, .NoSpaceLeft)) {  break :__sw_blk_7 cp_val(unreachable); } }  unreachable; }); }); });
+                        const etag_str = (blk_catch_4: { break :blk_catch_4 ((std.fmt.bufPrint((&hashbuf), "\"{f}\"", .{ bun.fmt.hexIntLower(hash) })) catch |e| { _ = &e; break :blk_catch_4 (__sw_blk_10: { const __disc_10 = e; _ = &__disc_10; if ((!cp_has_ok_val(__disc_10) and !cp_is_null_val(__disc_10))) { const __err_v_10 = cp_unwrap_err_val(__disc_10); _ = &__err_v_10; if (cp_match_tag(__err_v_10, .NoSpaceLeft)) {  break :__sw_blk_10 cp_val(unreachable); } }  unreachable; }); }); });
                         _ = bun.handleOom(headers.append("ETag", etag_str));
                         if ((!server.config().isDevelopment())) {
                             _ = bun.handleOom(headers.append("Cache-Control", (if (is_html) "no-cache" else "public, max-age=31536000, immutable")));
@@ -696,8 +729,8 @@ _ = unreachable;
 pub fn resumePendingResponses(self: *Route) void {
             var pending = self.pending_responses;
             _ = &pending;
-            var _pending_guard = PendingListGuard{ .list = (blk_u_8: {
-            break :blk_u_8 (&pending);
+            var _pending_guard = PendingListGuard{ .list = (blk_u_11: {
+            break :blk_u_11 (&pending);
 
 }) };
             _ = &_pending_guard;

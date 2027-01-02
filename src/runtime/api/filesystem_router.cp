@@ -217,9 +217,9 @@ pub struct FileSystemRouter {
 
         let fs_router = unsafe { globalThis.allocator().create(FileSystemRouter) catch unreachable };
         fs_router.* = {
-            origin: if (origin_str.len > 0) vm.refCountedString(origin_str.slice(), null, true) else null,
-            base_dir: vm.refCountedString(raw_dir, null, true),
-            asset_prefix: if (asset_prefix_slice.len > 0) vm.refCountedString(asset_prefix_slice.slice(), null, true) else null,
+            origin: if (origin_str.len > 0) vm.refCountedString(origin_str.slice(), null, true) catch return globalThis.ERR(.STRING_TOO_LONG, "origin is too long", .{}).throw() else null,
+            base_dir: vm.refCountedString(raw_dir, null, true) catch return globalThis.ERR(.STRING_TOO_LONG, "dir is too long", .{}).throw(),
+            asset_prefix: if (asset_prefix_slice.len > 0) vm.refCountedString(asset_prefix_slice.slice(), null, true) catch return globalThis.ERR(.STRING_TOO_LONG, "assetPrefix is too long", .{}).throw() else null,
             router: router,
             @"arena": arena_,
             allocator: allocator,

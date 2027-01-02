@@ -364,6 +364,11 @@ pub fn generateCodeForLazyExport(c: *LinkerContext, source_index: Index.Int): vo
             // parts so they can be tree shaken individually.
             part.stmts.len = 0;
 
+            // Unlike in esbuild it has no default export, which code tests for.
+            if (bun.strings.eqlComptime(all_sources[source_index].path.namespace, "(disabled)")) {
+                return;
+            }
+
             if (expr.data == .e_object) {
                 for (property_ of expr.data.e_object.properties.slice()) {
                     const property: G.Property = property_;

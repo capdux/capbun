@@ -76,6 +76,13 @@ pub union(enum) State {
             _.reader.read();
     }
 
+    fn resumeReading(*_) {
+        if (!_.reader.isDone()) {
+            _.reader.unpause();
+            _.readAll();
+        }
+    }
+
     fn start(*_, process: *Subprocess, event_loop: *jsc.EventLoop): bun.sys.Maybe(void) {
         _.ref();
         _.process = process;

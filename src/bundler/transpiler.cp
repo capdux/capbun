@@ -2,6 +2,7 @@
 import options from "./options.zig";
 import EntryPoints from "./entry_points.zig";
 import PluginRunnerModule from "../bundler_jsc/PluginRunner.zig";
+import inline_runtime from "./inline_runtime.zig";
 
 const ArrayListUnmanaged = unsafe { std.ArrayListUnmanaged };
 
@@ -364,7 +365,16 @@ pub struct Transpiler {
             if (root_dir := transpiler.resolver.readDirInfo(transpiler.fs.top_level_dir) catch null) {
                 if (tsconfig := root_dir.tsconfig_json) {
                     // If we don't explicitly pass JSX, try to get it from the root tsconfig
-                    transpiler.options.jsx = tsconfig.mergeJSXIfUnstated(transpiler.options.jsx);
+                    if (transpiler.resolver.opts.tsconfig_override != null || transpiler.resolver.opts.tsconfig_raw != null) {
+                        transpiler.options.jsx = tsconfig.mergeJSX(transpiler.options.jsx);
+                    } else {
+                        transpiler.options.jsx = tsconfig.mergeJSXIfUnstated(transpiler.options.jsx);
+                    }
+                    if (transpiler.options.force_node_env == .production) {
+                        transpiler.options.jsx.development = false;
+                    } else if (transpiler.options.force_node_env == .development) {
+                        transpiler.options.jsx.development = true;
+                    }
                     transpiler.options.emit_decorator_metadata = tsconfig.emit_decorator_metadata;
                     transpiler.options.experimental_decorators = tsconfig.experimental_decorators;
                     if (v := tsconfig.use_define_for_class_fields) {
@@ -389,7 +399,12 @@ pub struct Transpiler {
         else
             null;
         if (tsconfig := tsconfig_opt) {
-            task.jsx = tsconfig.mergeJSXIfUnstated(task.jsx);
+            task.jsx = tsconfig.mergeJSX(task.jsx);
+            if (_.options.force_node_env == .production) {
+                task.jsx.development = false;
+            } else if (_.options.force_node_env == .development) {
+                task.jsx.development = true;
+            }
             task.emit_decorator_metadata = task.emit_decorator_metadata || tsconfig.emit_decorator_metadata;
             task.experimental_decorators = task.experimental_decorators || tsconfig.experimental_decorators;
             if (v := tsconfig.use_define_for_class_fields) {
@@ -422,7 +437,11 @@ pub struct Transpiler {
                 const dir_info = dir_info_opt.?;
 
                 if (tsconfig := dir_info.tsconfig_json) {
-                    _.options.jsx = tsconfig.mergeJSXIfUnstated(_.options.jsx);
+                    if (_.resolver.opts.tsconfig_override != null || _.resolver.opts.tsconfig_raw != null) {
+                        _.options.jsx = tsconfig.mergeJSX(_.options.jsx);
+                    } else {
+                        _.options.jsx = tsconfig.mergeJSXIfUnstated(_.options.jsx);
+                    }
                 }
 
                 // Snapshot the directory listing under entries_mutex so concurrent
@@ -472,7 +491,10 @@ pub struct Transpiler {
 
         _.runEnvLoader(_.options.env.disable_default_env_files)?;
 
-        let is_production = _.env.isProduction();
+        let mode: options.BundleOptions.ForceNodeEnv = switch (_.options.env.node_env) {
+            .unspecified => if (_.env.isProduction()) .production else .unspecified,
+            else => _.options.env.node_env,
+        };
 
         js_ast.Expr.Data.Store.create();
         js_ast.Stmt.Data.Store.create();
@@ -480,11 +502,11 @@ pub struct Transpiler {
         const _store_guard = JsAstStoreResetGuard{};
         * = _store_guard;
 
-        let had_explicit_node_env = (_.env.get("BUN_ENV") ?? _.env.get("NODE_ENV")) != null;
+        let had_explicit_node_env = (_.env.get("BUN_ENV") ?? _.env.get("NODE_ENV")) != null || _.options.env.node_env != .unspecified;
         if (!had_explicit_node_env) {
             if (m := _.options.transform_options.define) {
                 for (k of m.keys) {
-                    if (strings.eqlComptime(k, "process.env.NODE_ENV")) {
+                    if (options.defines.isNodeEnvKey(k)) {
                         had_explicit_node_env = true;
                         break;
                     }
@@ -494,33 +516,36 @@ pub struct Transpiler {
 
         _.options.loadDefines(_.allocator, _.env, &_.options.env)?;
 
-        let is_development = false;
         if (had_explicit_node_env) {
             if (NODE_ENV := _.options.define.dots.get("NODE_ENV")) {
                 if (NODE_ENV.len > 0 && NODE_ENV[0].data.value == .e_string) {
                     if (NODE_ENV[0].data.value.e_string.eqlComptime("production")) {
-                        is_production = true;
+                        mode = .production;
                     } else if (NODE_ENV[0].data.value.e_string.eqlComptime("development")) {
-                        is_development = true;
+                        mode = .development;
                     }
                 }
             }
         }
 
-        if (is_development) {
-            _.options.setProduction(false);
-            _.resolver.opts.setProduction(false);
-            _.options.force_node_env = .development;
-            _.resolver.opts.force_node_env = .development;
-        } else if (is_production) {
-            _.options.setProduction(true);
-            _.resolver.opts.setProduction(true);
-            if (_.options.force_node_env == .unspecified) {
-                _.options.force_node_env = .production;
-            }
-            if (_.resolver.opts.force_node_env == .unspecified) {
-                _.resolver.opts.force_node_env = .production;
-            }
+        switch (mode) {
+            .development => {
+                _.options.setProduction(false);
+                _.resolver.opts.setProduction(false);
+                _.options.force_node_env = .development;
+                _.resolver.opts.force_node_env = .development;
+            },
+            .production => {
+                _.options.setProduction(true);
+                _.resolver.opts.setProduction(true);
+                if (_.options.force_node_env == .unspecified) {
+                    _.options.force_node_env = .production;
+                }
+                if (_.resolver.opts.force_node_env == .unspecified) {
+                    _.resolver.opts.force_node_env = .production;
+                }
+            },
+            .unspecified => {},
         }
     }
 
@@ -579,6 +604,12 @@ pub struct Transpiler {
 
         switch (loader) {
             .jsx, .tsx, .js, .ts, .json, .jsonc, .toml, .yaml, .json5, .xml, .text, .md => {
+                let parse_jsx = resolve_result.jsx;
+                if (transpiler.options.force_node_env == .production || transpiler.options.env.node_env == .production) {
+                    parse_jsx.development = false;
+                } else if (transpiler.options.force_node_env == .unspecified) {
+                    parse_jsx.development = parse_jsx.development && transpiler.options.jsx.development;
+                }
                 const parse_opts: _ParseOptions = {
                     allocator: transpiler.allocator,
                     path: file_path,
@@ -587,7 +618,7 @@ pub struct Transpiler {
                     file_descriptor: null,
                     file_hash: null,
                     macro_remappings: transpiler.options.macro_remap,
-                    jsx: resolve_result.jsx,
+                    jsx: parse_jsx,
                     emit_decorator_metadata: resolve_result.flags.emit_decorator_metadata,
                     experimental_decorators: resolve_result.flags.experimental_decorators,
                     use_define_for_class_fields: resolve_result.flags.use_define_for_class_fields,
@@ -619,6 +650,12 @@ pub struct Transpiler {
                 const buffer_writer = js_printer.BufferWriter.init(transpiler.allocator);
                 let writer = js_printer.BufferPrinter.init(buffer_writer);
 
+                const pending_runtime = inline_runtime.prepareRuntimeImport(
+                    transpiler.allocator,
+                    &transpiler.options,
+                    &result.ast,
+                )?;
+
                 * = switch (transpiler.options.target) {
                     .browser, .node => transpiler.print(
                         result,
@@ -633,11 +670,30 @@ pub struct Transpiler {
                         .esm_ascii,
                     )?,
                 };
-                output_file.size = writer.ctx.written.len;
+
+                let final_bytes = writer.ctx.written;
+                if (pending := pending_runtime) {
+                    let rt_cache = inline_runtime.AstRuntimeCache{};
+                    const helpers_code = inline_runtime.emitRuntimeHelpers(
+                        transpiler.allocator,
+                        &transpiler.options,
+                        &rt_cache,
+                        &result.ast,
+                        pending,
+                    )?;
+                    if (helpers_code.len > 0) {
+                        let combined = unsafe { transpiler.allocator.alloc(u8, final_bytes.len + helpers_code.len)? };
+                        bun.copy(u8, combined[0..final_bytes.len], final_bytes);
+                        bun.copy(u8, combined[final_bytes.len..], helpers_code);
+                        final_bytes = combined;
+                    }
+                }
+
+                output_file.size = final_bytes.len;
                 output_file.value = .{
                     buffer: .{
                         allocator: transpiler.allocator,
-                        bytes: writer.ctx.written,
+                        bytes: final_bytes,
                     },
                 };
             },
@@ -1516,19 +1572,51 @@ pub struct Transpiler {
         return entry_point_i;
     }
 
+    fn definedNodeEnv(): string? {
+        const define_map = _.options.transform_options.define ?? return null;
+        let best_key: string = "";
+        let best_val: string? = null;
+        const len = @min(define_map.keys.len, define_map.values.len);
+        let i: usize = 0;
+        while (i < len) : (i += 1) {
+            const k = define_map.keys[i];
+            if (options.defines.isNodeEnvKey(k)) {
+                if (best_val == null || std.mem.order(u8, k, best_key) != .lt) {
+                    best_key = k;
+                    best_val = define_map.values[i];
+                }
+            }
+        }
+        const raw = best_val ?? return null;
+        if (strings.eqlComptime(raw, "\"development\"") || strings.eqlComptime(raw, "'development'") || strings.eqlComptime(raw, "\\\"development\\\"")) {
+            return "development";
+        }
+        if (strings.eqlComptime(raw, "\"production\"") || strings.eqlComptime(raw, "'production'") || strings.eqlComptime(raw, "\\\"production\\\"")) {
+            return "production";
+        }
+        return null;
+    }
+
     fn setNodeEnv(*_, requested: RequestedNodeEnv) {
         _.options.env.node_env = switch (requested) {
             .unspecified => .unspecified,
             .development => .development,
             .production => .production,
-            .production_by_default => .production,
+            .production_by_default => brk: {
+                if (defined := _.definedNodeEnv()) {
+                    if (strings.eqlComptime(defined, "development")) {
+                        break :brk .development;
+                    }
+                }
+                break :brk .production;
+            },
         };
     }
 
-    fn setNodeEnvOfProcess(*_, requested: RequestedNodeEnv) {
+    fn setNodeEnvOfProcess(*_, requested: RequestedNodeEnv)! {
         _.setNodeEnv(requested);
-        if (_.options.env.node_env == .production) {
-            _.options.production = true;
+        if (val := _.options.env.node_env.value()) {
+            _.env.setNodeEnv(val)?;
         }
     }
 

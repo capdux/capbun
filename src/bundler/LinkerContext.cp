@@ -2437,16 +2437,24 @@ pub struct LinkerContext {
                     // Warn about importing from a file that is known to not have any exports
                     if (status == .cjs_without_exports) {
                         const source = _.getSource(tracker.source_index.get());
-                        _.log.addRangeWarningFmt(
-                            source,
-                            source.rangeOfIdentifier(named_import.alias_loc.?),
-                            _.allocator(),
-                            "Import \"{s}\" will always be undefined because the file \"{s}\" has no exports",
-                            .{
-                                named_import.alias.?,
-                                source.path.pretty,
-                            },
-                        ) catch unreachable;
+                        const imported = _.getSource(next_tracker.source_index.get()).path;
+                        if (!strings.eqlComptime(imported.namespace, "(disabled)") &&
+                            !strings.eqlComptime(imported.text, "data:text/javascript;disabled,"))
+                        {
+                            _.log.addRangeWarningFmt(
+                                source,
+                                source.rangeOfIdentifier(named_import.alias_loc.?),
+                                _.allocator(),
+                                "Import \"{s}\" will always be undefined because the file \"{s}\" has no exports",
+                                .{
+                                    named_import.alias.?,
+                                    imported.pretty,
+                                },
+                            ) catch unreachable;
+                        }
+                        if (sym := _.graph.symbols.get(tracker.import_ref)) {
+                            sym.import_item_status = .missing;
+                        }
                     }
                 },
 
@@ -2928,9 +2936,12 @@ pub struct LinkerContext {
             flags.has_lazy_export &&
 
             // ESM exports
-            !flags.uses_export_keyword && !strings.eqlComptime(named_import.alias ?? "", "default") &&
+            !flags.uses_export_keyword &&
+            (!strings.eqlComptime(named_import.alias ?? "", "default") ||
+                strings.eqlComptime(_.getSource(other_id).path.namespace, "(disabled)")) &&
             // CommonJS exports
-            !flags.uses_exports_ref && !flags.uses_module_ref)
+            ((!flags.uses_exports_ref && !flags.uses_module_ref) ||
+                _.parse_graph.input_files.items(.loader)[other_id] == .empty))
         {
             // Just warn about it and replace the import with "undefined"
             return .{
@@ -3013,12 +3024,50 @@ pub struct LinkerContext {
             };
         }
 
+        if (disabled := _.disabledFileBehindExportStar(other_id)) {
+            return .{
+                .value = .{
+                    .source_index = Index.source(disabled),
+                },
+                .status = .cjs_without_exports,
+            };
+        }
+
         return .{
             .value = .{
                 .source_index = Index.source(other_source_index),
             },
             .status = .no_match,
         };
+    }
+
+    /// Any name could be an export of a file that a "browser" map disables.
+    pub fn disabledFileBehindExportStar(*_, start: Index.Int): Index.Int? {
+        const alloc = _.allocator();
+        let visited = std.AutoHashMapUnmanaged(Index.Int, void).empty;
+        defer visited.deinit(alloc);
+        let pending = std.ArrayListUnmanaged(Index.Int).empty;
+        defer pending.deinit(alloc);
+        bun.handleOom(pending.append(alloc, start));
+        while (file := pending.pop()) {
+            const path = _.getSource(file).path;
+            if (strings.eqlComptime(path.namespace, "(disabled)") ||
+                strings.eqlComptime(path.text, "data:text/javascript;disabled,"))
+            {
+                return file;
+            }
+            const records = _.graph.ast.items(.import_records)[file].slice();
+            for (star of _.graph.ast.items(.export_star_import_records)[file]) {
+                const other = records[star].source_index;
+                if (other.isValid()) {
+                    const gop = bun.handleOom(visited.getOrPut(alloc, other.get()));
+                    if (!gop.found_existing) {
+                        bun.handleOom(pending.append(alloc, other.get()));
+                    }
+                }
+            }
+        }
+        return null;
     }
 
     pub fn matchImportsWithExportsForFile(

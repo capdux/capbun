@@ -338,8 +338,8 @@ bool isCrossThreadShareable(const WTF::String& string)
 
     const auto* impl = string.impl();
 
-    // 1) Never share AtomStringImpl/symbols - they have special thread-unsafe behavior
-    if (impl->isAtom() || impl->isSymbol())
+    // 1) Never share AtomStringImpl/symbols/external strings - they have special thread-unsafe behavior
+    if (impl->isAtom() || impl->isSymbol() || impl->isExternal())
         return false;
 
     // 2) Don't share slices
@@ -351,7 +351,7 @@ bool isCrossThreadShareable(const WTF::String& string)
 
 Ref<WTF::StringImpl> toCrossThreadShareable(Ref<WTF::StringImpl> impl)
 {
-    if (impl->isAtom() || impl->isSymbol())
+    if (impl->isAtom() || impl->isSymbol() || impl->isExternal())
         return impl->isolatedCopy();
 
     if (impl->bufferOwnership() == StringImpl::BufferSubstring)
@@ -375,8 +375,8 @@ WTF::String toCrossThreadShareable(const WTF::String& string)
 
     auto* impl = string.impl();
 
-    // 1) Never share AtomStringImpl/symbols - they have special thread-unsafe behavior
-    if (impl->isAtom() || impl->isSymbol())
+    // 1) Never share AtomStringImpl/symbols/external strings - they have special thread-unsafe behavior
+    if (impl->isAtom() || impl->isSymbol() || impl->isExternal())
         return string.isolatedCopy();
 
     // 2) Don't share slices

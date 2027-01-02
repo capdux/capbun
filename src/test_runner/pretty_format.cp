@@ -1,6 +1,7 @@
 import expect from "./expect.zig";
 import bun from "bun";
 import pool from "../collections/pool.zig";
+import dom_format from "../runtime/test_runner/dom_format.zig";
 
 const JSLexer = bun.js_lexer;
 const Output = bun.Output;
@@ -15,6 +16,159 @@ const JSValue = jsc.JSValue;
 const ZigString = jsc.ZigString;
 const empty_jsvalues: [0]JSValue = undefined;
 @tls let formatter_name_buf: [512]u8 = undefined;
+
+pub struct SnapshotSerializerEntry {
+    plugin: jsc.Strong.Optional = .empty,
+    is_of_file: bool = false,
+    file_id: u32 = 0,
+}
+
+@tls let snapshot_serializers_list: std.ArrayListUnmanaged(SnapshotSerializerEntry) = .empty;
+@tls let snapshot_serializers_last_file_id: u32 = std.math.maxInt(u32);
+
+fn currentSnapshotTestFileId(): u32? {
+    if (buntest_strong_opt := jsc.Jest.bun_test.cloneActiveStrong()) {
+        let buntest_strong = DeinitGuard<jsc.Jest.bun_test.BunTestPtr>{ val: buntest_strong_opt };
+        return buntest_strong.val.get().file_id;
+    }
+    return null;
+}
+
+fn pruneStaleSnapshotSerializers() {
+    if (cur_file := currentSnapshotTestFileId()) {
+        if (cur_file != snapshot_serializers_last_file_id) {
+            snapshot_serializers_last_file_id = cur_file;
+            let idx: usize = snapshot_serializers_list.items.len;
+            while (idx > 0) {
+                idx -= 1;
+                const entry = &snapshot_serializers_list.items[idx];
+                if (entry.is_of_file && entry.file_id != cur_file) {
+                    entry.plugin.deinit();
+                    * = snapshot_serializers_list.orderedRemove(idx);
+                }
+            }
+        }
+    }
+}
+
+fn hasActiveSnapshotSerializers(): bool {
+    pruneStaleSnapshotSerializers();
+    return snapshot_serializers_list.items.len > 0;
+}
+
+fn indentLinesInto(out: *std.array_list.Managed(u8), text: []const u8, indentation: []const u8): !void {
+    let rest = text;
+    while (nl := std.mem.indexOfScalar(u8, rest, '\n')) {
+        out.appendSlice(rest[0 .. nl + 1])?;
+        out.appendSlice(indentation)?;
+        rest = rest[nl + 1 ..];
+    }
+    out.appendSlice(rest)?;
+}
+
+fn printForSerializer(
+    globalThis: *JSGlobalObject,
+    value: JSValue,
+    config: JSValue,
+    indentation_val: JSValue,
+    refs_val: JSValue,
+): bun.JSError!JSValue {
+    * = refs_val;
+    let indent_str_z: ZigString = ZigString.Empty;
+    if (indentation_val.isString()) {
+        indentation_val.toZigString(&indent_str_z, globalThis)?;
+    }
+    let indent_owned = DeinitGuard<ZigString.Slice>{ val: indent_str_z.toSlice(default_allocator) };
+    const indent_bytes = indent_owned.val.slice();
+
+    let is_levels = (indent_bytes.len % 2 == 0);
+    if (is_levels) {
+        for (b of indent_bytes) {
+            if (b != ' ') {
+                is_levels = false;
+                break;
+            }
+        }
+    }
+
+    let fmt = PrettyFormatter{
+        remaining_values: [],
+        globalThis: globalThis,
+        quote_strings: true,
+        indent: if (is_levels) @as(u32, @intCast(indent_bytes.len / 2)) else 0,
+        use_serializers: false,
+        serializer_config: JSValue.zero,
+        serializer_plugins: JSValue.zero,
+    };
+    const fmt_guard = FormatterMapGuard<PrettyFormatter>{ fmt: unsafe { &fmt } };
+    * = fmt_guard;
+
+    if (config.isObject()) {
+        if (plugins_opt := config.get(globalThis, "plugins")?) {
+            if (plugins_opt.isArray()) {
+                fmt.use_serializers = true;
+                fmt.serializer_plugins = plugins_opt;
+                fmt.serializer_config = config;
+            }
+        }
+    }
+
+    let out_alloc = DeinitGuard<std.Io.Writer.Allocating>{ val: std.Io.Writer.Allocating.init(default_allocator) };
+    const tag = PrettyFormatter.Tag.get(value, globalThis)?;
+    fmt.format(tag, *std.Io.Writer, &out_alloc.val.writer, value, globalThis, false)?;
+    const printed = out_alloc.val.written();
+
+    if (!is_levels && indent_bytes.len > 0) {
+        let indented = DeinitGuard<std.array_list.Managed(u8)>{ val: std.array_list.Managed(u8).init(default_allocator) };
+        indentLinesInto(&indented.val, printed, indent_bytes) catch return globalThis.throwOutOfMemory();
+        return bun.String.createUTF8ForJS(globalThis, indented.val.items);
+    }
+    return bun.String.createUTF8ForJS(globalThis, printed);
+}
+
+fn serializerPrinterFn(globalThis: *JSGlobalObject, callFrame: *jsc.CallFrame): bun.JSError!JSValue {
+    const args_ = callFrame.arguments_old(6);
+    const args = args_.slice();
+    const value: JSValue = if (args.len >= 1) args[0] else JSValue.js_undefined;
+    const config: JSValue = if (args.len >= 2) args[1] else JSValue.js_undefined;
+    const indentation: JSValue = if (args.len >= 3) args[2] else JSValue.js_undefined;
+    const refs: JSValue = if (args.len >= 5) args[4] else JSValue.js_undefined;
+    return printForSerializer(globalThis, value, config, indentation, refs);
+}
+
+fn serializerPrintChildFn(globalThis: *JSGlobalObject, callFrame: *jsc.CallFrame): bun.JSError!JSValue {
+    const args_ = callFrame.arguments_old(4);
+    const args = args_.slice();
+    const config: JSValue = if (args.len >= 1) args[0] else JSValue.js_undefined;
+    const indentation: JSValue = if (args.len >= 2) args[1] else JSValue.js_undefined;
+    const refs: JSValue = if (args.len >= 3) args[2] else JSValue.js_undefined;
+    const value: JSValue = if (args.len >= 4) args[3] else JSValue.js_undefined;
+    return printForSerializer(globalThis, value, config, indentation, refs);
+}
+
+fn serializerIndentFn(globalThis: *JSGlobalObject, callFrame: *jsc.CallFrame): bun.JSError!JSValue {
+    const args_ = callFrame.arguments_old(2);
+    const args = args_.slice();
+    const indentation_val: JSValue = if (args.len >= 1) args[0] else JSValue.js_undefined;
+    const text_val: JSValue = if (args.len >= 2) args[1] else JSValue.js_undefined;
+
+    let indent_z: ZigString = ZigString.Empty;
+    if (indentation_val.isString()) {
+        indentation_val.toZigString(&indent_z, globalThis)?;
+    }
+    let indent_owned = DeinitGuard<ZigString.Slice>{ val: indent_z.toSlice(default_allocator) };
+    const indent_bytes = indent_owned.val.slice();
+
+    let text_z: ZigString = ZigString.Empty;
+    text_val.toZigString(&text_z, globalThis)?;
+    let text_owned = DeinitGuard<ZigString.Slice>{ val: text_z.toSlice(default_allocator) };
+    const text_bytes = text_owned.val.slice();
+
+    let out = DeinitGuard<std.array_list.Managed(u8)>{ val: std.array_list.Managed(u8).init(default_allocator) };
+    out.val.appendSlice(indent_bytes) catch return globalThis.throwOutOfMemory();
+    indentLinesInto(&out.val, text_bytes, indent_bytes) catch return globalThis.throwOutOfMemory();
+    return bun.String.createUTF8ForJS(globalThis, out.val.items);
+}
 
 pub struct VisitedInit {
     static fn init(allocator: std.mem.Allocator): anyerror!std.AutoHashMap(JSValue, void) {
@@ -138,6 +292,55 @@ pub struct JestPrettyFormat {
     pub const MessageType = _MessageType;
     pub const FormatOptions = _FormatOptions;
 
+    static fn addSnapshotSerializer(global: *JSGlobalObject, plugin: JSValue): bun.JSError!void {
+        let valid = plugin.isObject();
+        if (valid) {
+            const test_prop = plugin.get(global, "test")?;
+            let has_test = false;
+            if (t := test_prop) { has_test = t.isCallable(); }
+            const ser_prop = plugin.get(global, "serialize")?;
+            let has_ser = false;
+            if (s := ser_prop) { has_ser = s.isCallable(); }
+            const print_prop = plugin.get(global, "print")?;
+            let has_print = false;
+            if (p := print_prop) { has_print = p.isCallable(); }
+            valid = has_test && (has_ser || has_print);
+        }
+        if (!valid) {
+            return global.throwInvalidArgumentTypeValue(
+                "serializer",
+                "object with a test() and a serialize() or print() function",
+                plugin,
+            );
+        }
+
+        pruneStaleSnapshotSerializers();
+        const cur_file = currentSnapshotTestFileId();
+        const is_of_file = cur_file != null;
+        let fid: u32 = 0;
+        if (f := cur_file) { fid = f; }
+
+        if (!is_of_file) {
+            for (entry of snapshot_serializers_list.items) {
+                if (!entry.is_of_file) {
+                    if (existing := entry.plugin.get()) {
+                        if (existing == plugin) return;
+                    }
+                }
+            }
+        }
+
+        let strong = jsc.Strong.Optional.create(plugin, global);
+        snapshot_serializers_list.append(default_allocator, SnapshotSerializerEntry{
+            plugin: strong,
+            is_of_file: is_of_file,
+            file_id: fid,
+        }) catch {
+            strong.deinit();
+            return global.throwOutOfMemory();
+        };
+    }
+
     static fn format(
         level: MessageLevel,
         global: *JSGlobalObject,
@@ -156,6 +359,7 @@ pub struct JestPrettyFormat {
                 remaining_values: [],
                 globalThis: global,
                 quote_strings: options.quote_strings,
+                use_serializers: hasActiveSnapshotSerializers(),
             };
             const first_val = unsafe { vals[0] };
             const tag = Formatter.Tag.get(first_val, global)?;
@@ -227,6 +431,7 @@ pub struct JestPrettyFormat {
             remaining_values: unsafe { vals[0..len] }[1..],
             globalThis: global,
             quote_strings: options.quote_strings,
+            use_serializers: hasActiveSnapshotSerializers(),
         };
         let tag: Formatter.Tag.Result = undefined;
 
@@ -723,6 +928,9 @@ pub struct PrettyFormatter {
     estimated_line_length: usize = 0,
     always_newline_scope: bool = false,
     stack_check: bun.StackCheck? = null,
+    use_serializers: bool = false,
+    serializer_config: JSValue = JSValue.zero,
+    serializer_plugins: JSValue = JSValue.zero,
 
     fn goodTimeForANewLine(*_): bool {
         if (_.estimated_line_length > 80) {
@@ -2253,6 +2461,158 @@ pub struct PrettyFormatter {
         }
     }
 
+    fn buildSerializerConfig(*_, globalThis: *JSGlobalObject): bun.JSError!JSValue {
+        if (_.serializer_config != JSValue.zero) {
+            return _.serializer_config;
+        }
+        let plugins_arr = _.serializer_plugins;
+        if (plugins_arr == JSValue.zero || !plugins_arr.isArray()) {
+            plugins_arr = JSValue.createEmptyArray(globalThis, 0)?;
+            let idx: usize = snapshot_serializers_list.items.len;
+            while (idx > 0) {
+                idx -= 1;
+                if (p := snapshot_serializers_list.items[idx].plugin.get()) {
+                    plugins_arr.push(globalThis, p)?;
+                }
+            }
+            _.serializer_plugins = plugins_arr;
+        }
+
+        const empty_js = bun.String.createUTF8ForJS(globalThis, "")?;
+        const no_color = JSValue.createEmptyObject(globalThis, 2);
+        no_color.put(globalThis, ZigString.static("close"), empty_js);
+        no_color.put(globalThis, ZigString.static("open"), empty_js);
+
+        const colors = JSValue.createEmptyObject(globalThis, 5);
+        colors.put(globalThis, ZigString.static("comment"), no_color);
+        colors.put(globalThis, ZigString.static("content"), no_color);
+        colors.put(globalThis, ZigString.static("prop"), no_color);
+        colors.put(globalThis, ZigString.static("tag"), no_color);
+        colors.put(globalThis, ZigString.static("value"), no_color);
+
+        const indent_js = bun.String.createUTF8ForJS(globalThis, "  ")?;
+        const newline_js = bun.String.createUTF8ForJS(globalThis, "\n")?;
+        const inf_js = JSValue.jsNumber(std.math.inf(f64));
+
+        const config = JSValue.createEmptyObject(globalThis, 14);
+        config.put(globalThis, ZigString.static("callToJSON"), JSValue.true);
+        config.put(globalThis, ZigString.static("colors"), colors);
+        config.put(globalThis, ZigString.static("compareKeys"), JSValue.js_undefined);
+        config.put(globalThis, ZigString.static("escapeRegex"), JSValue.true);
+        config.put(globalThis, ZigString.static("escapeString"), JSValue.false);
+        config.put(globalThis, ZigString.static("indent"), indent_js);
+        config.put(globalThis, ZigString.static("maxDepth"), inf_js);
+        config.put(globalThis, ZigString.static("maxWidth"), inf_js);
+        config.put(globalThis, ZigString.static("min"), JSValue.false);
+        config.put(globalThis, ZigString.static("plugins"), plugins_arr);
+        config.put(globalThis, ZigString.static("printBasicPrototype"), JSValue.false);
+        config.put(globalThis, ZigString.static("printFunctionName"), JSValue.false);
+        config.put(globalThis, ZigString.static("spacingInner"), newline_js);
+        config.put(globalThis, ZigString.static("spacingOuter"), newline_js);
+
+        _.serializer_config = config;
+        return config;
+    }
+
+    fn callSerializer(*_, globalThis: *JSGlobalObject, plugin: JSValue, value: JSValue): bun.JSError!JSValue {
+        const config = _.buildSerializerConfig(globalThis)?;
+
+        let spaces_list = DeinitGuard<std.array_list.Managed(u8)>{ val: std.array_list.Managed(u8).init(default_allocator) };
+        const space_count: usize = @as(usize, _.indent) * 2;
+        if (space_count > 0) {
+            spaces_list.val.appendNTimes(' ', space_count) catch return globalThis.throwOutOfMemory();
+        }
+        const indentation = bun.String.createUTF8ForJS(globalThis, spaces_list.val.items)?;
+        const refs = JSValue.createEmptyArray(globalThis, 0)?;
+
+        if (ser_opt := plugin.get(globalThis, "serialize")?) {
+            if (ser_opt.isCallable()) {
+                const depth = JSValue.jsNumber(@as(f64, @floatFromInt(_.indent)));
+                const printer = jsc.JSFunction.create(globalThis, "printer", jsc.toJSHostFn(serializerPrinterFn), 6, .{});
+                const args: [6]JSValue = [ value, config, indentation, depth, refs, printer ];
+                return ser_opt.call(globalThis, plugin, &args);
+            }
+        }
+
+        if (print_opt := plugin.get(globalThis, "print")?) {
+            if (print_opt.isCallable()) {
+                const raw_print = jsc.JSFunction.create(globalThis, "print", jsc.toJSHostFn(serializerPrintChildFn), 4, .{});
+                let bind_args: [3]JSValue = [ config, indentation, refs ];
+                const print_name = bun.String.static("print");
+                const print_child = raw_print.bind(globalThis, JSValue.js_undefined, &print_name, 1.0, &bind_args)?;
+
+                const raw_indent = jsc.JSFunction.create(globalThis, "indent", jsc.toJSHostFn(serializerIndentFn), 2, .{});
+                let indent_bind_args: [1]JSValue = [ indentation ];
+                const indent_name = bun.String.static("indent");
+                const indent_fn = raw_indent.bind(globalThis, JSValue.js_undefined, &indent_name, 1.0, &indent_bind_args)?;
+
+                const newline_js = bun.String.createUTF8ForJS(globalThis, "\n")?;
+                const opts = JSValue.createEmptyObject(globalThis, 3);
+                opts.put(globalThis, ZigString.static("edgeSpacing"), newline_js);
+                opts.put(globalThis, ZigString.static("min"), JSValue.false);
+                opts.put(globalThis, ZigString.static("spacing"), newline_js);
+
+                const colors_opt = config.get(globalThis, "colors")?;
+                let colors: JSValue = JSValue.js_undefined;
+                if (c := colors_opt) { colors = c; }
+
+                const print_args: [5]JSValue = [ value, print_child, indent_fn, opts, colors ];
+                return print_opt.call(globalThis, plugin, &print_args);
+            }
+        }
+
+        return JSValue.js_undefined;
+    }
+
+    fn tryPlugin(*_, writer: *std.Io.Writer, globalThis: *JSGlobalObject, plugin: JSValue, value: JSValue): bun.JSError!bool {
+        if (!plugin.isObject()) return false;
+        const test_opt = plugin.get(globalThis, "test")?;
+        if (test_opt == null) return false;
+        const test_fn = test_opt.?;
+        if (!test_fn.isCallable()) return false;
+
+        const test_args: [1]JSValue = [ value ];
+        const test_res = test_fn.call(globalThis, plugin, &test_args)?;
+        if (!test_res.toBoolean()) {
+            return false;
+        }
+
+        const printed = _.callSerializer(globalThis, plugin, value)?;
+        if (!printed.isString()) {
+            return globalThis.throw("A snapshot serializer must return a string", .{});
+        }
+
+        let printed_z: ZigString = ZigString.Empty;
+        printed.toZigString(&printed_z, globalThis)?;
+        let printed_owned = DeinitGuard<ZigString.Slice>{ val: printed_z.toSlice(default_allocator) };
+        writer.writeAll(printed_owned.val.slice()) catch {};
+        return true;
+    }
+
+    fn printWithSerializer(*_, writer: *std.Io.Writer, value: JSValue, globalThis: *JSGlobalObject): bun.JSError!bool {
+        if (_.serializer_plugins != JSValue.zero && _.serializer_plugins.isArray()) {
+            let iter = _.serializer_plugins.arrayIterator(globalThis)?;
+            while (plugin := iter.next()?) {
+                if (_.tryPlugin(writer, globalThis, plugin, value)?) {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        pruneStaleSnapshotSerializers();
+        let idx: usize = snapshot_serializers_list.items.len;
+        while (idx > 0) {
+            idx -= 1;
+            if (plugin := snapshot_serializers_list.items[idx].plugin.get()) {
+                if (_.tryPlugin(writer, globalThis, plugin, value)?) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     fn format(*_, result: Tag.Result, comptime Writer: type, writer: *std.Io.Writer, value: JSValue, globalThis: *JSGlobalObject, comptime enable_ansi_colors: bool): bun.JSError!void {
         const is_primitive = switch (result.tag) {
             .Undefined, .Null, .Boolean, .Integer, .Double, .BigInt, .Symbol, .String, .StringPossiblyFormatted => true,
@@ -2269,6 +2629,17 @@ pub struct PrettyFormatter {
         const prevGlobalThis = _.globalThis;
         defer _.globalThis = prevGlobalThis;
         _.globalThis = globalThis;
+
+        if (_.use_serializers && _.printWithSerializer(writer, value, globalThis)?) {
+            return;
+        }
+
+        if (result.tag == .Object || result.tag == .Array || result.tag == .JSON) {
+            let sink = dom_format.WriterSink.fromIoWriter(writer);
+            if (dom_format.printInSnapshotForPretty(_, &sink, value)?) {
+                return;
+            }
+        }
 
         // This looks incredibly redundant. We make the JestPrettyFormat.Formatter.Tag a
         // comptime var so we have to repeat it here. The rationale there is

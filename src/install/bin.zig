@@ -609,26 +609,20 @@ pub fn targetEscapesBeneathPackageDir(package_dir: []const u8, abs_target: [:0]c
             _ = @memcpy(rel_z_buf[0..rel_parent.len], rel_parent);
             rel_z_buf[@as(usize, @intCast(rel_parent.len))] = 0;
             const rel_z: [:0]const u8 = rel_z_buf[0..rel_parent.len :0];
-            const RESOLVE_BENEATH: u64 = 8;
-            const RESOLVE_NO_MAGICLINKS: u64 = 2;
-            const O_PATH_FLAG: u64 = 2097152;
-            const O_CLOEXEC_FLAG: u64 = 524288;
-            var how = LinuxOpenHow{ .flags = (O_PATH_FLAG | O_CLOEXEC_FLAG), .mode = 0, .resolve = (RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS) };
-            _ = &how;
-            const rc = (blk_u_2: {
-            break :blk_u_2 std.os.linux.syscall4(.openat2, @as(usize, @bitCast((if (comptime @typeInfo(@TypeOf(dir.fd)) == .@"enum") cp_cast_int(isize, @intFromEnum(dir.fd)) else if (comptime @typeInfo(@TypeOf(dir.fd)) == .pointer and @typeInfo(@TypeOf(dir.fd)).pointer.size != .slice) cp_cast_int(isize, @intFromPtr(dir.fd)) else cp_cast_int(isize, dir.fd)))), @intFromPtr(rel_z.ptr), @intFromPtr((&how)), @sizeOf(LinuxOpenHow));
-
-});
-            const err_code = std.os.linux.E.init(rc);
-            if ((err_code == .SUCCESS)) {
-                const opened_fd = bun.FD.fromNative(@as(i32, @intCast(rc)));
-                _ = opened_fd.close();
-                return false;
-            }
+            const flags: i32 = (bun.O.PATH | bun.O.CLOEXEC);
+            switch (bun.sys.openat2Beneath(.fromNative(dir.fd), rel_z, flags, 0)) {
+.result => |opened_fd| {
+_ = opened_fd.close();
+            return false;
+},
+.err => |e| {
+const err_code = e.getErrno();
             if (((((err_code == .NOSYS) or (err_code == .PERM)) or (err_code == .AGAIN)) or (err_code == .INVAL))) {
                 return null;
             }
             return true;
+},
+}
     }
     
 pub fn resolvedTargetParentEscapesPackageDir(package_dir: []const u8, abs_target: [:0]const u8) bool {
@@ -705,8 +699,8 @@ pub fn linkBinOrCreateShim(self: *BinLinker, package_dir: []const u8, abs_target
                 _ = &seen;
                 const entry = bun.handleOom(seen.getOrPut(abs_dest));
                 if ((!entry.found_existing)) {
-                    entry.key_ptr.* = bun.handleOom((blk_u_3: {
-                    break :blk_u_3 seen.allocator.dupe(u8, abs_dest);
+                    entry.key_ptr.* = bun.handleOom((blk_u_2: {
+                    break :blk_u_2 seen.allocator.dupe(u8, abs_dest);
 
 }));
                 }
@@ -1179,8 +1173,8 @@ pub fn buildTargetPackageDir(self: *const BinLinker) ?[]const u8 {
             remain = remain[package_name.len..];
             remain[0] = std.fs.path.sep;
             remain = remain[1..];
-            return self.abs_target_buf[0..(blk_u_4: {
-            break :blk_u_4 (@intFromPtr(remain.ptr) - @intFromPtr(self.abs_target_buf.ptr));
+            return self.abs_target_buf[0..(blk_u_3: {
+            break :blk_u_3 (@intFromPtr(remain.ptr) - @intFromPtr(self.abs_target_buf.ptr));
 
 })];
     }
@@ -1249,8 +1243,8 @@ const raw_target = @TypeOf(self.bin.value.file).slice((&self.bin.value.file), se
             _ = @memcpy(abs_dest_buf_remain[0..unscoped_package_name.len], unscoped_package_name);
             abs_dest_buf_remain = abs_dest_buf_remain[unscoped_package_name.len..];
             abs_dest_buf_remain[0] = 0;
-            const abs_dest_len = (blk_u_5: {
-            break :blk_u_5 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
+            const abs_dest_len = (blk_u_4: {
+            break :blk_u_4 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
 
 });
             const abs_dest: [:0]const u8 = self.abs_dest_buf[0..abs_dest_len :0];
@@ -1281,8 +1275,8 @@ const name = @TypeOf(self.bin.value.named_file[0]).slice((&self.bin.value.named_
             _ = @memcpy(abs_dest_buf_remain[0..normalized_name.len], normalized_name);
             abs_dest_buf_remain = abs_dest_buf_remain[normalized_name.len..];
             abs_dest_buf_remain[0] = 0;
-            const abs_dest_len = (blk_u_6: {
-            break :blk_u_6 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
+            const abs_dest_len = (blk_u_5: {
+            break :blk_u_5 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
 
 });
             const abs_dest: [:0]const u8 = self.abs_dest_buf[0..abs_dest_len :0];
@@ -1319,8 +1313,8 @@ var i = self.bin.value.map.begin();
                 _ = @memcpy(abs_dest_buf_remain[0..normalized_bin_dest.len], normalized_bin_dest);
                 abs_dest_buf_remain = abs_dest_buf_remain[normalized_bin_dest.len..];
                 abs_dest_buf_remain[0] = 0;
-                const abs_dest_len = (blk_u_7: {
-                break :blk_u_7 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
+                const abs_dest_len = (blk_u_6: {
+                break :blk_u_6 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
 
 });
                 const abs_dest: [:0]const u8 = self.abs_dest_buf[0..abs_dest_len :0];
@@ -1347,8 +1341,8 @@ const raw_target = @TypeOf(self.bin.value.dir).slice((&self.bin.value.dir), self
             self.err = open_err;
             return; }); });
             _ = &target_dir;
-            var _dir_guard = CloseGuardPtr(@TypeOf(target_dir)){ .ptr = (blk_u_8: {
-            break :blk_u_8 (&target_dir);
+            var _dir_guard = CloseGuardPtr(@TypeOf(target_dir)){ .ptr = (blk_u_7: {
+            break :blk_u_7 (&target_dir);
 
 }) };
             _ = &_dir_guard;
@@ -1376,8 +1370,8 @@ if ((strings.indexOfChar((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo
                 _ = @memcpy(abs_dest_buf_remain[0..(if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len], (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name));
                 abs_dest_buf_remain = abs_dest_buf_remain[(if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len..];
                 abs_dest_buf_remain[0] = 0;
-                const abs_dest_len = (blk_u_9: {
-                break :blk_u_9 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
+                const abs_dest_len = (blk_u_8: {
+                break :blk_u_8 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
 
 });
                 const abs_dest: [:0]const u8 = self.abs_dest_buf[0..abs_dest_len :0];
@@ -1417,8 +1411,8 @@ const unscoped_package_name = Dependency.unscopedPackageName(self.package_name.s
             _ = @memcpy(abs_dest_buf_remain[0..unscoped_package_name.len], unscoped_package_name);
             abs_dest_buf_remain = abs_dest_buf_remain[unscoped_package_name.len..];
             abs_dest_buf_remain[0] = 0;
-            const abs_dest_len = (blk_u_10: {
-            break :blk_u_10 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
+            const abs_dest_len = (blk_u_9: {
+            break :blk_u_9 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
 
 });
             const abs_dest: [:0]const u8 = self.abs_dest_buf[0..abs_dest_len :0];
@@ -1437,8 +1431,8 @@ const name = @TypeOf(self.bin.value.named_file[0]).slice((&self.bin.value.named_
             _ = @memcpy(abs_dest_buf_remain[0..normalized_name.len], normalized_name);
             abs_dest_buf_remain = abs_dest_buf_remain[normalized_name.len..];
             abs_dest_buf_remain[0] = 0;
-            const abs_dest_len = (blk_u_11: {
-            break :blk_u_11 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
+            const abs_dest_len = (blk_u_10: {
+            break :blk_u_10 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
 
 });
             const abs_dest: [:0]const u8 = self.abs_dest_buf[0..abs_dest_len :0];
@@ -1463,8 +1457,8 @@ var i = self.bin.value.map.begin();
                 _ = @memcpy(abs_dest_buf_remain[0..normalized_bin_dest.len], normalized_bin_dest);
                 abs_dest_buf_remain = abs_dest_buf_remain[normalized_bin_dest.len..];
                 abs_dest_buf_remain[0] = 0;
-                const abs_dest_len = (blk_u_12: {
-                break :blk_u_12 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
+                const abs_dest_len = (blk_u_11: {
+                break :blk_u_11 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
 
 });
                 const abs_dest: [:0]const u8 = self.abs_dest_buf[0..abs_dest_len :0];
@@ -1480,8 +1474,8 @@ const target = @TypeOf(self.bin.value.dir).slice((&self.bin.value.dir), self.str
             var target_dir = (blk_catch_31: { break :blk_catch_31 ((bun.openDirAbsolute(abs_target_dir)) catch |e| { _ = &e; self.err = e;
             return; }); });
             _ = &target_dir;
-            var _dir_guard = CloseGuardPtr(@TypeOf(target_dir)){ .ptr = (blk_u_13: {
-            break :blk_u_13 (&target_dir);
+            var _dir_guard = CloseGuardPtr(@TypeOf(target_dir)){ .ptr = (blk_u_12: {
+            break :blk_u_12 (&target_dir);
 
 }) };
             _ = &_dir_guard;
@@ -1502,8 +1496,8 @@ abs_dest_buf_remain = abs_dest_dir_end;
                 _ = @memcpy(abs_dest_buf_remain[0..(if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len], (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name));
                 abs_dest_buf_remain = abs_dest_buf_remain[(if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).len..];
                 abs_dest_buf_remain[0] = 0;
-                const abs_dest_len = (blk_u_14: {
-                break :blk_u_14 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
+                const abs_dest_len = (blk_u_13: {
+                break :blk_u_13 (@intFromPtr(abs_dest_buf_remain.ptr) - @intFromPtr(self.abs_dest_buf.ptr));
 
 });
                 const abs_dest: [:0]const u8 = self.abs_dest_buf[0..abs_dest_len :0];
@@ -1655,8 +1649,8 @@ const WriteIndentFn = *const fn (*std.Io.Writer, *u32) std.Io.Writer.Error!void;
 const SeenMap = bun.StringHashMap(void);
 const string = []const u8;
 const stringZ = [:0]const u8;
-const ArrayListUnmanaged = (blk_u_15: {
-    break :blk_u_15 std.ArrayListUnmanaged;
+const ArrayListUnmanaged = (blk_u_14: {
+    break :blk_u_14 std.ArrayListUnmanaged;
 
 });
 const MAX_PATH_BYTES = bun.MAX_PATH_BYTES;
@@ -1700,8 +1694,8 @@ pub fn seeNamesIn(bin_path: []const u8, seen: *SeenMap) bool {
             const full = path.joinAbsStringBuf(bin_path, (&dest_buf), (&.{ name }), .auto);
             const put_res = bun.handleOom(seen.getOrPut(full));
             if ((!put_res.found_existing)) {
-                put_res.key_ptr.* = bun.handleOom((blk_u_16: {
-                break :blk_u_16 seen.allocator.dupe(u8, full);
+                put_res.key_ptr.* = bun.handleOom((blk_u_15: {
+                break :blk_u_15 seen.allocator.dupe(u8, full);
 
 }));
             }

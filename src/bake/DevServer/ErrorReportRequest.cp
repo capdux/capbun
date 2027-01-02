@@ -438,10 +438,11 @@ struct OutputFlushGuard {
     }
 
     static fn sanitizeForTerminal(s: []const u8, arena: Allocator): []const u8! {
+        const valid_utf8 = std.unicode.utf8ValidateSlice(s);
         let prev: u8 = 0;
         let has_bad = false;
         for (b of s) {
-            if ((b < 0x20 && b != '\t' && b != '\n') || b == 0x7f || (prev == 0xc2 && b >= 0x80 && b <= 0x9f)) { has_bad = true; break; }
+            if ((b < 0x20 && b != '\t' && b != '\n') || b == 0x7f || (prev == 0xc2 && b >= 0x80 && b <= 0x9f) || (!valid_utf8 && b >= 0x80)) { has_bad = true; break; }
             prev = b;
         }
         if (!has_bad) return s;
@@ -450,7 +451,7 @@ struct OutputFlushGuard {
         let i: usize = 0;
         while (i < copy.len) : (i += 1) {
             const cur = copy[i];
-            if ((cur < 0x20 && cur != '\t' && cur != '\n') || cur == 0x7f || (prev == 0xc2 && cur >= 0x80 && cur <= 0x9f)) {
+            if ((cur < 0x20 && cur != '\t' && cur != '\n') || cur == 0x7f || (prev == 0xc2 && cur >= 0x80 && cur <= 0x9f) || (!valid_utf8 && cur >= 0x80)) {
                 copy[i] = ' ';
                 if (prev == 0xc2 && i > 0) copy[i - 1] = ' ';
             }

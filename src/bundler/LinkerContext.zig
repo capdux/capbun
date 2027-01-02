@@ -2017,7 +2017,14 @@ if (((status == .external) and self.options.output_format.keepES6ImportExportSyn
                 }
                 if ((status == .cjs_without_exports)) {
                     const source = self.getSource(tracker.source_index.get());
-                    _ = ((self.log.addRangeWarningFmt(source, source.rangeOfIdentifier(named_import.alias_loc.?), self.allocator(), "Import \"{s}\" will always be undefined because the file \"{s}\" has no exports", .{ named_import.alias.?, source.path.pretty })) catch unreachable);
+                    const imported = self.getSource(next_tracker.source_index.get()).path;
+                    if (((!strings.eqlComptime(imported.namespace, "(disabled)")) and (!strings.eqlComptime(imported.text, "data:text/javascript;disabled,")))) {
+                        _ = ((self.log.addRangeWarningFmt(source, source.rangeOfIdentifier(named_import.alias_loc.?), self.allocator(), "Import \"{s}\" will always be undefined because the file \"{s}\" has no exports", .{ named_import.alias.?, imported.pretty })) catch unreachable);
+                    }
+                    if (self.graph.symbols.get(tracker.import_ref)) |sym| {
+                        _ = &sym;
+                        sym.import_item_status = .missing;
+                    }
                 }
 },
 .dynamic_fallback_interop_default => {
@@ -2268,7 +2275,7 @@ pub fn advanceImportTracker(self: *LinkerContext, tracker: *const ImportTracker)
                 return .{ .value = .{ .source_index = record.source_index }, .status = .disabled };
             }
             const flags = ast_flags[@as(usize, @intCast(other_id))];
-            if (((((((!named_import.alias_is_star) and flags.has_lazy_export) and (!flags.uses_export_keyword)) and (!strings.eqlComptime(((named_import.alias) orelse (@as([]const u8, ""))), "default"))) and (!flags.uses_exports_ref)) and (!flags.uses_module_ref))) {
+            if ((((((!named_import.alias_is_star) and flags.has_lazy_export) and (!flags.uses_export_keyword)) and ((!strings.eqlComptime(((named_import.alias) orelse (@as([]const u8, ""))), "default")) or strings.eqlComptime(self.getSource(other_id).path.namespace, "(disabled)"))) and (((!flags.uses_exports_ref) and (!flags.uses_module_ref)) or (self.parse_graph.input_files.items(.loader)[@as(usize, @intCast(other_id))] == .empty)))) {
                 return .{ .value = .{ .source_index = Index.source(other_source_index), .import_ref = Ref.None }, .status = .cjs_without_exports };
             }
             const other_kind = exports_kind[@as(usize, @intCast(other_id))];
@@ -2295,7 +2302,45 @@ pub fn advanceImportTracker(self: *LinkerContext, tracker: *const ImportTracker)
             if (((named_import.is_exported or not_used_as_value) and other_loader.isTypeScript())) {
                 return .{ .value = .{}, .status = .probably_typescript_type };
             }
+            if (self.disabledFileBehindExportStar(other_id)) |disabled| {
+                _ = &disabled;
+                return .{ .value = .{ .source_index = Index.source(disabled) }, .status = .cjs_without_exports };
+            }
             return .{ .value = .{ .source_index = Index.source(other_source_index) }, .status = .no_match };
+    }
+    
+pub fn disabledFileBehindExportStar(self: *LinkerContext, start: Index.Int) ?Index.Int {
+            const alloc = self.allocator();
+            var visited = std.AutoHashMapUnmanaged(Index.Int, void).empty;
+            _ = &visited;
+            defer {
+            _ = visited.deinit(alloc);
+            }
+            var pending = std.ArrayListUnmanaged(Index.Int).empty;
+            _ = &pending;
+            defer {
+            _ = pending.deinit(alloc);
+            }
+            _ = bun.handleOom(pending.append(alloc, start));
+            while (pending.pop()) |file| {
+                _ = &file;
+                const path = self.getSource(file).path;
+                if ((strings.eqlComptime(path.namespace, "(disabled)") or strings.eqlComptime(path.text, "data:text/javascript;disabled,"))) {
+                    return file;
+                }
+                const records = self.graph.ast.items(.import_records)[@as(usize, @intCast(file))].slice();
+                for (cp_iter_slice(self.graph.ast.items(.export_star_import_records)[@as(usize, @intCast(file))])) |star| {
+                    _ = &star;
+                    const other = records[@as(usize, @intCast(star))].source_index;
+                    if (other.isValid()) {
+                        const gop = bun.handleOom(visited.getOrPut(alloc, other.get()));
+                        if ((!gop.found_existing)) {
+                            _ = bun.handleOom(pending.append(alloc, other.get()));
+                        }
+                    }
+                }
+            }
+            return null;
     }
     
 pub fn matchImportsWithExportsForFile(self: *LinkerContext, named_imports_ptr: *JSAst.NamedImports, imports_to_bind: *RefImportData, source_index: Index.Int) void {
@@ -2358,8 +2403,8 @@ const source = (&self.parse_graph.input_files.items(.source)[@as(usize, @intCast
 pub fn breakOutputIntoPieces(self: *LinkerContext, alloc: std.mem.Allocator, j: *StringJoiner, count: u32) !Chunk.IntermediateOutput {
             var trace = bun.perf.trace("Bundler.breakOutputIntoPieces");
             _ = &trace;
-            var _trace_guard = TraceGuard(@TypeOf(trace)){ .ptr = (blk_u_64: {
-            break :blk_u_64 (&trace);
+            var _trace_guard = TraceGuard(@TypeOf(trace)){ .ptr = (blk_u_65: {
+            break :blk_u_65 (&trace);
 
 }) };
             _ = &_trace_guard;
@@ -2370,8 +2415,8 @@ pub fn breakOutputIntoPieces(self: *LinkerContext, alloc: std.mem.Allocator, j: 
                 return .{ .joiner = j.* };
             }
             var pieces = brk: {
-            var _j_err_guard = ErrDeinitGuard(StringJoiner){ .ptr = (blk_u_65: {
-            break :blk_u_65 @as(*StringJoiner, @ptrCast(@alignCast(j)));
+            var _j_err_guard = ErrDeinitGuard(StringJoiner){ .ptr = (blk_u_66: {
+            break :blk_u_66 @as(*StringJoiner, @ptrCast(@alignCast(j)));
 
 }) };
             _ = &_j_err_guard;
@@ -2380,8 +2425,8 @@ pub fn breakOutputIntoPieces(self: *LinkerContext, alloc: std.mem.Allocator, j: 
             break :brk try std.array_list.Managed(OutputPiece).initCapacity(alloc, count);
 };
             _ = &pieces;
-            var _pieces_err_guard = ErrDeinitGuard(@TypeOf(pieces)){ .ptr = (blk_u_66: {
-            break :blk_u_66 (&pieces);
+            var _pieces_err_guard = ErrDeinitGuard(@TypeOf(pieces)){ .ptr = (blk_u_67: {
+            break :blk_u_67 (&pieces);
 
 }) };
             _ = &_pieces_err_guard;
@@ -2508,12 +2553,12 @@ _ = unreachable;
 const string = []const u8;
 const _debug = Output.scoped(.LinkerCtx, .visible);
 const debug = _debug;
-const ArrayListUnmanaged = (blk_u_68: {
-    break :blk_u_68 std.ArrayListUnmanaged;
+const ArrayListUnmanaged = (blk_u_69: {
+    break :blk_u_69 std.ArrayListUnmanaged;
 
 });
-const AutoHashMapUnmanaged = (blk_u_69: {
-    break :blk_u_69 std.AutoHashMapUnmanaged;
+const AutoHashMapUnmanaged = (blk_u_70: {
+    break :blk_u_70 std.AutoHashMapUnmanaged;
 
 });
 pub const Ref = bun.ast.Ref;

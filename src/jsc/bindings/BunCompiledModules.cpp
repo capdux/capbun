@@ -226,11 +226,6 @@ JSC_DECLARE_HOST_FUNCTION(functionImportMeta__resolve);
 namespace Bun {
 using namespace JSC;
 
-// Default stubs for module export helpers not yet wired in this branch.
-static void didStartDynamicImport(Zig::GlobalObject*, JSC::JSPromise*, const String&) {}
-static JSC::JSObject* appendInternalModuleExports(Zig::GlobalObject*, JSC::JSObject*, Vector<JSC::Identifier, 4>&, JSC::MarkedArgumentBuffer&) { return nullptr; }
-static JSC::JSObject* appendNativeModuleExports(Zig::GlobalObject*, uint32_t, Vector<JSC::Identifier, 4>&, JSC::MarkedArgumentBuffer&) { return nullptr; }
-
 #if OS(WINDOWS)
 static constexpr bool hostHasTwoSeparators = true;
 #else

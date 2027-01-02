@@ -21,7 +21,7 @@ pub fn toHaveNthReturnedWith(client: *Expect, globalThis: *JSGlobalObject, callf
     client.incrementExpectCallCounter();
     const returns = bun.cpp.JSMockFunction__getReturns(globalThis, value)?;
     if (!returns.jsType().isArray()) {
-        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
         return globalThis.throw("Expected value must be a mock function: {f}", .{ value.toFmt(&formatter.val) });
     }
 
@@ -67,7 +67,7 @@ pub fn toHaveNthReturnedWith(client: *Expect, globalThis: *JSGlobalObject, callf
     }
 
     // Handle failure
-    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
 
     const signature = comptime getSignature("toHaveNthReturnedWith", "<green>n<r>, <green>expected<r>", false);
 
@@ -93,6 +93,7 @@ pub fn toHaveNthReturnedWith(client: *Expect, globalThis: *JSGlobalObject, callf
 }
 
 import bun from "bun";
+import dom_format from "../../runtime/test_runner/dom_format.zig";
 import diff_format_mod from "../diff_format.zig";
 const DiffFormatter = diff_format_mod.DiffFormatter;
 

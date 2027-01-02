@@ -83,6 +83,7 @@ pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__c
 pub const options = @import("./options.zig");
 pub const EntryPoints = @import("./entry_points.zig");
 pub const PluginRunnerModule = @import("../bundler_jsc/PluginRunner.zig");
+pub const inline_runtime = @import("./inline_runtime.zig");
 pub const DotEnv = @import("../dotenv/env_loader.zig");
 pub const Fs = @import("../resolver/fs.zig");
 pub const MimeType = @import("../http_types/MimeType.zig");
@@ -379,7 +380,18 @@ pub fn configureLinkerWithAutoJSX(transpiler: *Transpiler, auto_jsx: bool) void 
                     _ = &root_dir;
                     if (root_dir.tsconfig_json) |tsconfig| {
                         _ = &tsconfig;
-                        transpiler.options.jsx = tsconfig.mergeJSXIfUnstated(transpiler.options.jsx);
+                        if (((transpiler.resolver.opts.tsconfig_override != null) or (transpiler.resolver.opts.tsconfig_raw != null))) {
+                            transpiler.options.jsx = tsconfig.mergeJSX(transpiler.options.jsx);
+                        } else {
+                            transpiler.options.jsx = tsconfig.mergeJSXIfUnstated(transpiler.options.jsx);
+                        }
+                        if ((transpiler.options.force_node_env == .production)) {
+                            transpiler.options.jsx.development = false;
+                        } else {
+                            if ((transpiler.options.force_node_env == .development)) {
+                                transpiler.options.jsx.development = true;
+                            }
+                        }
                         transpiler.options.emit_decorator_metadata = tsconfig.emit_decorator_metadata;
                         transpiler.options.experimental_decorators = tsconfig.experimental_decorators;
                         if (tsconfig.use_define_for_class_fields) |v| {
@@ -402,7 +414,14 @@ pub fn configureVirtualParseTask(self: *Transpiler, task: *bun.bundle_v2.ParseTa
             const tsconfig_opt = (if (self.resolver.opts.tsconfig_raw) |raw| ((self.resolver.parseTSConfigFromString(self.fs.top_level_dir, raw)) catch null) else (if (self.resolver.opts.tsconfig_override) |override_path| ((self.resolver.parseTSConfig(override_path, bun.invalid_fd)) catch null) else null));
             if (tsconfig_opt) |tsconfig| {
                 _ = &tsconfig;
-                task.jsx = tsconfig.mergeJSXIfUnstated(task.jsx);
+                task.jsx = tsconfig.mergeJSX(task.jsx);
+                if ((self.options.force_node_env == .production)) {
+                    task.jsx.development = false;
+                } else {
+                    if ((self.options.force_node_env == .development)) {
+                        task.jsx.development = true;
+                    }
+                }
                 task.emit_decorator_metadata = (task.emit_decorator_metadata or tsconfig.emit_decorator_metadata);
                 task.experimental_decorators = (task.experimental_decorators or tsconfig.experimental_decorators);
                 if (tsconfig.use_define_for_class_fields) |v| {
@@ -429,7 +448,11 @@ const was_production = self.options.production;
             const dir_info = dir_info_opt.?;
             if (dir_info.tsconfig_json) |tsconfig| {
                 _ = &tsconfig;
-                self.options.jsx = tsconfig.mergeJSXIfUnstated(self.options.jsx);
+                if (((self.resolver.opts.tsconfig_override != null) or (self.resolver.opts.tsconfig_raw != null))) {
+                    self.options.jsx = tsconfig.mergeJSX(self.options.jsx);
+                } else {
+                    self.options.jsx = tsconfig.mergeJSXIfUnstated(self.options.jsx);
+                }
             }
             const dir = brk: {
             _ = self.fs.fs.entries_mutex.lock();
@@ -477,8 +500,11 @@ pub fn configureDefines(self: *Transpiler) !void {
                 self.options.env.prefix = "BUN_";
             }
             _ = try self.runEnvLoader(self.options.env.disable_default_env_files);
-            var is_production = self.env.isProduction();
-            _ = &is_production;
+            var mode: options.BundleOptions.ForceNodeEnv = (switch (self.options.env.node_env) {
+.unspecified => (if (self.env.isProduction()) .production else .unspecified),
+else => self.options.env.node_env,
+});
+            _ = &mode;
             _ = js_ast.Expr.Data.Store.create();
             _ = js_ast.Stmt.Data.Store.create();
             var _store_guard = JsAstStoreResetGuard{  };
@@ -486,14 +512,14 @@ pub fn configureDefines(self: *Transpiler) !void {
             var ___store_guard_moved = false; _ = &___store_guard_moved;
             defer if (!___store_guard_moved) { ___store_guard_moved = true; cp_drop(_store_guard); };
             _ = &_store_guard;
-            var had_explicit_node_env = (((self.env.get("BUN_ENV")) orelse (self.env.get("NODE_ENV"))) != null);
+            var had_explicit_node_env = ((((self.env.get("BUN_ENV")) orelse (self.env.get("NODE_ENV"))) != null) or (self.options.env.node_env != .unspecified));
             _ = &had_explicit_node_env;
             if ((!had_explicit_node_env)) {
                 if (self.options.transform_options.define) |m| {
                     _ = &m;
                     for (cp_iter_slice(m.keys)) |k| {
                         _ = &k;
-                        if (strings.eqlComptime(k, "process.env.NODE_ENV")) {
+                        if (options.defines.isNodeEnvKey(k)) {
                             had_explicit_node_env = true;
                             break;
                         }
@@ -501,39 +527,41 @@ pub fn configureDefines(self: *Transpiler) !void {
                 }
             }
             _ = try self.options.loadDefines(self.allocator, self.env, (&self.options.env));
-            var is_development = false;
-            _ = &is_development;
             if (had_explicit_node_env) {
                 if (self.options.define.dots.get("NODE_ENV")) |NODE_ENV| {
                     _ = &NODE_ENV;
                     if (((NODE_ENV.len > 0) and ((if (@typeInfo(@TypeOf(NODE_ENV[0].data)) == .@"enum") @intFromEnum(NODE_ENV[0].data) else NODE_ENV[0].data.value) == .e_string))) {
                         if ((if (@typeInfo(@TypeOf(NODE_ENV[0].data)) == .@"enum") @intFromEnum(NODE_ENV[0].data) else NODE_ENV[0].data.value).e_string.eqlComptime("production")) {
-                            is_production = true;
+                            mode = .production;
                         } else {
                             if ((if (@typeInfo(@TypeOf(NODE_ENV[0].data)) == .@"enum") @intFromEnum(NODE_ENV[0].data) else NODE_ENV[0].data.value).e_string.eqlComptime("development")) {
-                                is_development = true;
+                                mode = .development;
                             }
                         }
                     }
                 }
             }
-            if (is_development) {
-                _ = self.options.setProduction(false);
-                _ = self.resolver.opts.setProduction(false);
-                self.options.force_node_env = .development;
-                self.resolver.opts.force_node_env = .development;
-            } else {
-                if (is_production) {
-                    _ = self.options.setProduction(true);
-                    _ = self.resolver.opts.setProduction(true);
-                    if ((self.options.force_node_env == .unspecified)) {
-                        self.options.force_node_env = .production;
-                    }
-                    if ((self.resolver.opts.force_node_env == .unspecified)) {
-                        self.resolver.opts.force_node_env = .production;
-                    }
-                }
+            switch (mode) {
+.development => {
+_ = self.options.setProduction(false);
+            _ = self.resolver.opts.setProduction(false);
+            self.options.force_node_env = .development;
+            self.resolver.opts.force_node_env = .development;
+},
+.production => {
+_ = self.options.setProduction(true);
+            _ = self.resolver.opts.setProduction(true);
+            if ((self.options.force_node_env == .unspecified)) {
+                self.options.force_node_env = .production;
             }
+            if ((self.resolver.opts.force_node_env == .unspecified)) {
+                self.resolver.opts.force_node_env = .production;
+            }
+},
+.unspecified => {
+
+},
+}
     }
     
 pub fn resetStore(self: Transpiler) void {
@@ -573,7 +601,16 @@ pub fn buildWithResolveResultEager(transpiler: *Transpiler, resolve_result: _res
             _ = &output_file;
             switch (loader) {
 .jsx, .tsx, .js, .ts, .json, .jsonc, .toml, .yaml, .json5, .xml, .text, .md => {
-const parse_opts: _ParseOptions = .{ .allocator = transpiler.allocator, .path = file_path, .loader = loader, .dirname_fd = resolve_result.dirname_fd, .file_descriptor = null, .file_hash = null, .macro_remappings = transpiler.options.macro_remap, .jsx = resolve_result.jsx, .emit_decorator_metadata = resolve_result.flags.emit_decorator_metadata, .experimental_decorators = resolve_result.flags.experimental_decorators, .use_define_for_class_fields = resolve_result.flags.use_define_for_class_fields };
+var parse_jsx = resolve_result.jsx;
+            _ = &parse_jsx;
+            if (((transpiler.options.force_node_env == .production) or (transpiler.options.env.node_env == .production))) {
+                parse_jsx.development = false;
+            } else {
+                if ((transpiler.options.force_node_env == .unspecified)) {
+                    parse_jsx.development = (parse_jsx.development and transpiler.options.jsx.development);
+                }
+            }
+            const parse_opts: _ParseOptions = .{ .allocator = transpiler.allocator, .path = file_path, .loader = loader, .dirname_fd = resolve_result.dirname_fd, .file_descriptor = null, .file_hash = null, .macro_remappings = transpiler.options.macro_remap, .jsx = parse_jsx, .emit_decorator_metadata = resolve_result.flags.emit_decorator_metadata, .experimental_decorators = resolve_result.flags.experimental_decorators, .use_define_for_class_fields = resolve_result.flags.use_define_for_class_fields };
             const result_opt = transpiler.parse(parse_opts, client_entry_point_);
             if ((result_opt == null)) {
                 return null;
@@ -590,12 +627,31 @@ const parse_opts: _ParseOptions = .{ .allocator = transpiler.allocator, .path = 
             const buffer_writer = js_printer.BufferWriter.init(transpiler.allocator);
             var writer = js_printer.BufferPrinter.init(buffer_writer);
             _ = &writer;
+            const pending_runtime = try inline_runtime.prepareRuntimeImport(transpiler.allocator, (&transpiler.options), (&result.ast));
             _ = (switch (transpiler.options.target) {
 .browser, .node => try transpiler.print(result, *js_printer.BufferPrinter, (&writer), .esm),
 .bun, .bun_macro, .bake_server_components_ssr => try transpiler.print(result, *js_printer.BufferPrinter, (&writer), .esm_ascii),
 });
-            output_file.size = writer.ctx.written.len;
-            output_file.value = .{ .buffer = .{ .allocator = transpiler.allocator, .bytes = writer.ctx.written } };
+            var final_bytes = writer.ctx.written;
+            _ = &final_bytes;
+            if (pending_runtime) |pending| {
+                _ = &pending;
+                var rt_cache = inline_runtime.AstRuntimeCache{  };
+                _ = &rt_cache;
+                const helpers_code = try inline_runtime.emitRuntimeHelpers(transpiler.allocator, (&transpiler.options), (&rt_cache), (&result.ast), pending);
+                if ((helpers_code.len > 0)) {
+                    var combined = (blk_u_4: {
+                    break :blk_u_4 try transpiler.allocator.alloc(u8, (final_bytes.len + helpers_code.len));
+
+});
+                    _ = &combined;
+                    _ = bun.copy(u8, combined[0..final_bytes.len], final_bytes);
+                    _ = bun.copy(u8, combined[final_bytes.len..], helpers_code);
+                    final_bytes = combined;
+                }
+            }
+            output_file.size = final_bytes.len;
+            output_file.value = .{ .buffer = .{ .allocator = transpiler.allocator, .bytes = final_bytes } };
 },
 .dataurl, .base64 => {
 const ldr: options.Loader = loader;
@@ -648,8 +704,8 @@ _ = bun.handleOom(transpiler.log.addErrorFmt(null, logger.Loc.Empty, transpiler.
 },
 .html, .bunsh, .sqlite_embedded, .sqlite, .wasm, .file, .copy, .empty, .napi => {
 const hashed_name = try transpiler.linker.getHashedFilename(file_path, null);
-            var pathname = (blk_u_4: {
-            break :blk_u_4 try transpiler.allocator.alloc(u8, (hashed_name.len + (if (@typeInfo(@TypeOf(file_path)) == .@"enum" or @typeInfo(@TypeOf(file_path)) == .@"union") @tagName(file_path) else if (@typeInfo(@TypeOf(file_path)) == .pointer and @typeInfo(@TypeOf(file_path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(file_path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(file_path)).pointer.child) == .@"union")) @tagName(file_path.*) else file_path.name).ext.len));
+            var pathname = (blk_u_5: {
+            break :blk_u_5 try transpiler.allocator.alloc(u8, (hashed_name.len + (if (@typeInfo(@TypeOf(file_path)) == .@"enum" or @typeInfo(@TypeOf(file_path)) == .@"union") @tagName(file_path) else if (@typeInfo(@TypeOf(file_path)) == .pointer and @typeInfo(@TypeOf(file_path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(file_path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(file_path)).pointer.child) == .@"union")) @tagName(file_path.*) else file_path.name).ext.len));
 
 });
             _ = &pathname;
@@ -881,11 +937,11 @@ if (source.isWebAssembly()) {
                     }
                     break :brk default_value;
                 }
-                break :brk (if ((already_bundled == .bytecode_cjs)) .{ .bytecode_cjs = (blk_u_5: {
-                break :blk_u_5 @constCast(bytecode.contents);
-
-}) } else .{ .bytecode = (blk_u_6: {
+                break :brk (if ((already_bundled == .bytecode_cjs)) .{ .bytecode_cjs = (blk_u_6: {
                 break :blk_u_6 @constCast(bytecode.contents);
+
+}) } else .{ .bytecode = (blk_u_7: {
+                break :blk_u_7 @constCast(bytecode.contents);
 
 }) });
             }
@@ -911,14 +967,14 @@ else => null,
             _ = &symbols;
             const parts = brk: {
             if (this_parse.keep_json_and_toml_as_one_statement) {
-                var stmts = (blk_u_7: {
-                break :blk_u_7 ((allocator.alloc(js_ast.Stmt, 1)) catch unreachable);
+                var stmts = (blk_u_8: {
+                break :blk_u_8 ((allocator.alloc(js_ast.Stmt, 1)) catch unreachable);
 
 });
                 _ = &stmts;
                 stmts[0] = js_ast.Stmt.allocate(allocator, js_ast.S.SExpr, js_ast.S.SExpr{ .value = expr }, logger.Loc{ .start = 0 });
-                var parts_ = (blk_u_8: {
-                break :blk_u_8 ((allocator.alloc(js_ast.Part, 1)) catch unreachable);
+                var parts_ = (blk_u_9: {
+                break :blk_u_9 ((allocator.alloc(js_ast.Part, 1)) catch unreachable);
 
 });
                 _ = &parts_;
@@ -928,27 +984,27 @@ else => null,
             if ((expr.data == .e_object)) {
                 const properties: []js_ast.G.Property = expr.data.e_object.properties.slice();
                 if ((properties.len > 0)) {
-                    var stmts = (blk_u_9: {
-                    break :blk_u_9 (blk_catch_33: { break :blk_catch_33 ((allocator.alloc(js_ast.Stmt, 3)) catch |__ce_33| { _ = &__ce_33; return null; }); });
+                    var stmts = (blk_u_10: {
+                    break :blk_u_10 (blk_catch_33: { break :blk_catch_33 ((allocator.alloc(js_ast.Stmt, 3)) catch |__ce_33| { _ = &__ce_33; return null; }); });
 
 });
                     _ = &stmts;
                     var decls = (blk_catch_34: { break :blk_catch_34 ((ArrayListUnmanaged(js_ast.G.Decl).initCapacity(allocator, properties.len)) catch |e| { _ = &e; break :blk_catch_34 bun.handleOom(e); }); });
                     _ = &decls;
                     _ = decls.expandToCapacity();
-                    symbols = (blk_u_10: {
-                    break :blk_u_10 (blk_catch_35: { break :blk_catch_35 ((allocator.alloc(js_ast.Symbol, properties.len)) catch |__ce_35| { _ = &__ce_35; return null; }); });
+                    symbols = (blk_u_11: {
+                    break :blk_u_11 (blk_catch_35: { break :blk_catch_35 ((allocator.alloc(js_ast.Symbol, properties.len)) catch |__ce_35| { _ = &__ce_35; return null; }); });
 
 });
-                    var export_clauses = (blk_u_11: {
-                    break :blk_u_11 (blk_catch_36: { break :blk_catch_36 ((allocator.alloc(js_ast.ClauseItem, properties.len)) catch |__ce_36| { _ = &__ce_36; return null; }); });
+                    var export_clauses = (blk_u_12: {
+                    break :blk_u_12 (blk_catch_36: { break :blk_catch_36 ((allocator.alloc(js_ast.ClauseItem, properties.len)) catch |__ce_36| { _ = &__ce_36; return null; }); });
 
 });
                     _ = &export_clauses;
                     var duplicate_key_checker = bun.StringHashMap(u32).init(allocator);
                     _ = &duplicate_key_checker;
-                    var _dup_guard = DeinitGuard(@TypeOf(duplicate_key_checker)){ .ptr = (blk_u_12: {
-                    break :blk_u_12 (&duplicate_key_checker);
+                    var _dup_guard = DeinitGuard(@TypeOf(duplicate_key_checker)){ .ptr = (blk_u_13: {
+                    break :blk_u_13 (&duplicate_key_checker);
 
 }) };
                     _ = &_dup_guard;
@@ -991,8 +1047,8 @@ else => null,
                     stmts[0] = js_ast.Stmt.alloc(js_ast.S.Local, js_ast.S.Local{ .decls = js_ast.G.Decl.List.moveFromList((&decls)), .kind = .k_var }, logger.Loc{ .start = 0 });
                     stmts[1] = js_ast.Stmt.alloc(js_ast.S.ExportClause, js_ast.S.ExportClause{ .items = export_clauses[0..count], .is_single_line = false }, logger.Loc{ .start = 0 });
                     stmts[2] = js_ast.Stmt.alloc(js_ast.S.ExportDefault, js_ast.S.ExportDefault{ .value = js_ast.StmtOrExpr{ .expr = expr }, .default_name = js_ast.LocRef{ .loc = logger.Loc{  }, .@"ref" = Ref.None } }, logger.Loc{ .start = 0 });
-                    var parts_ = (blk_u_13: {
-                    break :blk_u_13 ((allocator.alloc(js_ast.Part, 1)) catch unreachable);
+                    var parts_ = (blk_u_14: {
+                    break :blk_u_14 ((allocator.alloc(js_ast.Part, 1)) catch unreachable);
 
 });
                     _ = &parts_;
@@ -1001,14 +1057,14 @@ else => null,
                 }
             }
             {
-                var stmts = (blk_u_14: {
-                break :blk_u_14 ((allocator.alloc(js_ast.Stmt, 1)) catch unreachable);
+                var stmts = (blk_u_15: {
+                break :blk_u_15 ((allocator.alloc(js_ast.Stmt, 1)) catch unreachable);
 
 });
                 _ = &stmts;
                 stmts[0] = js_ast.Stmt.alloc(js_ast.S.ExportDefault, js_ast.S.ExportDefault{ .value = js_ast.StmtOrExpr{ .expr = expr }, .default_name = js_ast.LocRef{ .loc = logger.Loc{  }, .@"ref" = Ref.None } }, logger.Loc{ .start = 0 });
-                var parts_ = (blk_u_15: {
-                break :blk_u_15 ((allocator.alloc(js_ast.Part, 1)) catch unreachable);
+                var parts_ = (blk_u_16: {
+                break :blk_u_16 ((allocator.alloc(js_ast.Part, 1)) catch unreachable);
 
 });
                 _ = &parts_;
@@ -1024,14 +1080,14 @@ else => null,
 .text => {
 const expr = js_ast.Expr.init(js_ast.E.String, js_ast.E.String{ .data = source.contents }, logger.Loc.Empty);
             const stmt = js_ast.Stmt.alloc(js_ast.S.ExportDefault, js_ast.S.ExportDefault{ .value = js_ast.StmtOrExpr{ .expr = expr }, .default_name = js_ast.LocRef{ .loc = logger.Loc{  }, .@"ref" = Ref.None } }, logger.Loc{ .start = 0 });
-            var stmts = (blk_u_16: {
-            break :blk_u_16 ((allocator.alloc(js_ast.Stmt, 1)) catch unreachable);
+            var stmts = (blk_u_17: {
+            break :blk_u_17 ((allocator.alloc(js_ast.Stmt, 1)) catch unreachable);
 
 });
             _ = &stmts;
             stmts[0] = stmt;
-            var parts = (blk_u_17: {
-            break :blk_u_17 ((allocator.alloc(js_ast.Part, 1)) catch unreachable);
+            var parts = (blk_u_18: {
+            break :blk_u_18 ((allocator.alloc(js_ast.Part, 1)) catch unreachable);
 
 });
             _ = &parts;
@@ -1043,14 +1099,14 @@ const html = (blk_catch_44: { break :blk_catch_44 ((bun.md.renderToHtml(source.c
             return null; }); });
             const expr = js_ast.Expr.init(js_ast.E.String, js_ast.E.String{ .data = html }, logger.Loc.Empty);
             const stmt = js_ast.Stmt.alloc(js_ast.S.ExportDefault, js_ast.S.ExportDefault{ .value = js_ast.StmtOrExpr{ .expr = expr }, .default_name = js_ast.LocRef{ .loc = logger.Loc{  }, .@"ref" = Ref.None } }, logger.Loc{ .start = 0 });
-            var stmts = (blk_u_18: {
-            break :blk_u_18 ((allocator.alloc(js_ast.Stmt, 1)) catch unreachable);
+            var stmts = (blk_u_19: {
+            break :blk_u_19 ((allocator.alloc(js_ast.Stmt, 1)) catch unreachable);
 
 });
             _ = &stmts;
             stmts[0] = stmt;
-            var parts = (blk_u_19: {
-            break :blk_u_19 ((allocator.alloc(js_ast.Part, 1)) catch unreachable);
+            var parts = (blk_u_20: {
+            break :blk_u_20 ((allocator.alloc(js_ast.Part, 1)) catch unreachable);
 
 });
             _ = &parts;
@@ -1084,8 +1140,8 @@ pub fn normalizeEntryPointPath(transpiler: *Transpiler, _entry: []const u8) []co
             _ = (blk_catch_49: { break :blk_catch_49 ((std.fs.accessAbsolute(entry, .{})) catch |__ce_49| { _ = &__ce_49; return _entry; }); });
             entry = transpiler.fs.relativeTo(entry);
             if ((!strings.startsWith(entry, "./"))) {
-                var __entry = (blk_u_20: {
-                break :blk_u_20 ((transpiler.allocator.alloc(u8, ("./".len + entry.len))) catch unreachable);
+                var __entry = (blk_u_21: {
+                break :blk_u_21 ((transpiler.allocator.alloc(u8, ("./".len + entry.len))) catch unreachable);
 
 });
                 _ = &__entry;
@@ -1122,19 +1178,56 @@ pub fn enqueueEntryPoints(transpiler: *Transpiler, entry_points: []_resolver.Res
             return entry_point_i;
     }
     
+pub fn definedNodeEnv(self: *const Transpiler) ?[]const u8 {
+            const define_map = ((self.options.transform_options.define) orelse { return null; });
+            var best_key: []const u8 = "";
+            _ = &best_key;
+            var best_val: ?[]const u8 = null;
+            _ = &best_val;
+            const len = @min(define_map.keys.len, define_map.values.len);
+            var i: usize = 0;
+            _ = &i;
+            while ((i < len)) : (i = (i + 1)) {
+                const k = define_map.keys[@as(usize, @intCast(i))];
+                if (options.defines.isNodeEnvKey(k)) {
+                    if (((best_val == null) or (std.mem.order(u8, k, best_key) != .lt))) {
+                        best_key = k;
+                        best_val = define_map.values[@as(usize, @intCast(i))];
+                    }
+                }
+            }
+            const raw = ((best_val) orelse { return null; });
+            if (((strings.eqlComptime(raw, "\"development\"") or strings.eqlComptime(raw, "'development'")) or strings.eqlComptime(raw, "\\\"development\\\""))) {
+                return "development";
+            }
+            if (((strings.eqlComptime(raw, "\"production\"") or strings.eqlComptime(raw, "'production'")) or strings.eqlComptime(raw, "\\\"production\\\""))) {
+                return "production";
+            }
+            return null;
+    }
+    
 pub fn setNodeEnv(self: *Transpiler, requested: RequestedNodeEnv) void {
             self.options.env.node_env = (switch (requested) {
 .unspecified => .unspecified,
 .development => .development,
 .production => .production,
-.production_by_default => .production,
+.production_by_default => brk: {
+            if (self.definedNodeEnv()) |defined| {
+                _ = &defined;
+                if (strings.eqlComptime(defined, "development")) {
+                    break :brk .development;
+                }
+            }
+            break :brk .production;
+},
 });
     }
     
-pub fn setNodeEnvOfProcess(self: *Transpiler, requested: RequestedNodeEnv) void {
+pub fn setNodeEnvOfProcess(self: *Transpiler, requested: RequestedNodeEnv) !void {
             _ = self.setNodeEnv(requested);
-            if ((self.options.env.node_env == .production)) {
-                self.options.production = true;
+            if (self.options.env.node_env.value()) |val| {
+                _ = &val;
+                _ = try self.env.setNodeEnv(val);
             }
     }
     
@@ -1144,8 +1237,8 @@ pub fn buildsForProduction(self: Transpiler) bool {
     
 pub fn transform(transpiler: *Transpiler, allocator: std.mem.Allocator, log: *logger.Log, opts: api.TransformOptions) !options.TransformResult {
             _ = &opts;
-            var entry_points = (blk_u_22: {
-            break :blk_u_22 try allocator.alloc(_resolver.Result, transpiler.options.entry_points.len);
+            var entry_points = (blk_u_23: {
+            break :blk_u_23 try allocator.alloc(_resolver.Result, transpiler.options.entry_points.len);
 
 });
             _ = &entry_points;
@@ -1238,8 +1331,8 @@ _ = try transpiler.processResolveQueue(.absolute_path, false, std.fs.Dir, output
                     _ = try log.addMsg(.{ .kind = .note, .data = .{ .text = try std.fmt.allocPrint(allocator, "entry naming is '{s}', consider adding '[hash]' to make filenames unique", .{ naming_str }) } });
                 }
             }
-            var final_result = try options.TransformResult.init((blk_u_24: {
-            break :blk_u_24 try allocator.dupe(u8, transpiler.result.outbase);
+            var final_result = try options.TransformResult.init((blk_u_25: {
+            break :blk_u_25 try allocator.dupe(u8, transpiler.result.outbase);
 
 }), try transpiler.output_files.toOwnedSlice(), log, allocator);
             _ = &final_result;
@@ -1256,8 +1349,8 @@ pub fn processResolveQueue(transpiler: *Transpiler, comptime import_path_format:
                     const path = ((item.pathConst()) orelse unreachable);
                     const loader = transpiler.options.loader((if (@typeInfo(@TypeOf(path)) == .@"enum" or @typeInfo(@TypeOf(path)) == .@"union") @tagName(path) else if (@typeInfo(@TypeOf(path)) == .pointer and @typeInfo(@TypeOf(path)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(path)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(path)).pointer.child) == .@"union")) @tagName(path.*) else path.name).ext);
                     if (((item.import_kind == .entry_point) and loader.supportsClientEntryPoint())) {
-                        var client_entry_point = (blk_u_25: {
-                        break :blk_u_25 try transpiler.allocator.create(EntryPoints.ClientEntryPoint);
+                        var client_entry_point = (blk_u_26: {
+                        break :blk_u_26 try transpiler.allocator.create(EntryPoints.ClientEntryPoint);
 
 });
                         _ = &client_entry_point;
@@ -1295,8 +1388,8 @@ pub const ServeResult = struct {
     mime_type: MimeType,
 };
 
-const ArrayListUnmanaged = (blk_u_26: {
-    break :blk_u_26 std.ArrayListUnmanaged;
+const ArrayListUnmanaged = (blk_u_27: {
+    break :blk_u_27 std.ArrayListUnmanaged;
 
 });
 pub const FILES_PER_ARENA_RESET: usize = 64;

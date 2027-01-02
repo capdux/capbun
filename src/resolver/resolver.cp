@@ -1473,7 +1473,10 @@ pub struct Resolver {
                 break :brk found_in.enclosing_tsconfig_json;
             };
             if (tsconfig := resolved_tsconfig) {
-                result.jsx = tsconfig.mergeJSXIfUnstated(result.jsx);
+                result.jsx = if (ThisResolver.isProjectTSConfig(r, tsconfig))
+                    tsconfig.mergeJSXIfUnstated(result.jsx)
+                else
+                    tsconfig.mergeJSX(result.jsx);
                 result.flags.emit_decorator_metadata = result.flags.emit_decorator_metadata || tsconfig.emit_decorator_metadata;
                 result.flags.experimental_decorators = result.flags.experimental_decorators || tsconfig.experimental_decorators;
                 if (v := tsconfig.use_define_for_class_fields) {
@@ -1497,6 +1500,18 @@ pub struct Resolver {
         }
 
         result.module_type = module_type;
+    }
+
+    static fn isProjectTSConfig(r: *ThisResolver, tsconfig: *const TSConfigJSON): bool {
+        if (r.opts.tsconfig_override != null || r.opts.tsconfig_raw != null) {
+            return false;
+        }
+        if (root_dir := (r.readDirInfo(r.fs.top_level_dir) catch null)) {
+            if (root_tsconfig := root_dir.enclosing_tsconfig_json) {
+                return root_tsconfig == tsconfig || strings.eqlLong(root_tsconfig.abs_path, tsconfig.abs_path, true);
+            }
+        }
+        return false;
     }
 
     static fn resolveWithoutSymlinks(
@@ -1569,7 +1584,10 @@ pub struct Resolver {
                                     package_json: res.package_json,
                                     dirname_fd: res.dirname_fd,
                                     file_fd: res.file_fd,
-                                    jsx: tsconfig.mergeJSXIfUnstated(result.jsx),
+                                    jsx: if (ThisResolver.isProjectTSConfig(r, tsconfig))
+                                        tsconfig.mergeJSXIfUnstated(result.jsx)
+                                    else
+                                        tsconfig.mergeJSX(result.jsx),
                                 },
                             };
                         }
@@ -2645,6 +2663,7 @@ pub struct Resolver {
                     }
                 }
 
+                let saved_abs_buf: bun.PathBuffer = undefined;
                 if (r.care_about_browser_field) {
                     if (remapped := r.checkBrowserMap(browser_dir_info, abs_path, .AbsolutePath)) {
                         if (!(r.in_browser_remap && isPackagePath(remapped))) {
@@ -2660,13 +2679,16 @@ pub struct Resolver {
                                     },
                                 };
                             } else {
+                                const saved_len = abs_path.len;
+                                bun.copy(u8, saved_abs_buf[0..saved_len], abs_path);
+                                abs_path = @as(string, saved_abs_buf[0..saved_len]);
                                 const prev_in_browser_remap = r.in_browser_remap;
                                 r.in_browser_remap = true;
                                 defer r.in_browser_remap = prev_in_browser_remap;
                                 let remapped_union = r.resolveWithoutRemapping(browser_dir_info, remapped, kind, global_cache);
                                 if (remapped_union == .success) {
                                     remapped_union.success.is_node_module = true;
-                                    remapped_union.success.is_remapped = true;
+                                    remapped_union.success.is_remapped = remapped_union.success.is_remapped || !isPackagePath(remapped);
                                     return remapped_union;
                                 }
                             }
@@ -2737,10 +2759,11 @@ pub struct Resolver {
                 }
                 const abs_path_opt = r.fs.absBufChecked(&[path, import_path], bufs(.node_modules_check));
                 if (abs_path_opt == null) continue;
-                const abs_path = abs_path_opt.?;
+                let abs_path = abs_path_opt.?;
                 if (*debug := r.debug_logs) {
                     debug.addNoteFmt("Checking for a package in the NODE_PATH directory \"{s}\"", .{abs_path});
                 }
+                let saved_node_path_abs_buf: bun.PathBuffer = undefined;
                 if (r.care_about_browser_field) {
                     if (remapped := r.checkBrowserMap(node_path_browser_dir, abs_path, .AbsolutePath)) {
                         if (!(r.in_browser_remap && isPackagePath(remapped))) {
@@ -2756,13 +2779,16 @@ pub struct Resolver {
                                     },
                                 };
                             } else {
+                                const saved_len = abs_path.len;
+                                bun.copy(u8, saved_node_path_abs_buf[0..saved_len], abs_path);
+                                abs_path = @as(string, saved_node_path_abs_buf[0..saved_len]);
                                 const prev_in_browser_remap = r.in_browser_remap;
                                 r.in_browser_remap = true;
                                 defer r.in_browser_remap = prev_in_browser_remap;
                                 let remapped_union = r.resolveWithoutRemapping(node_path_browser_dir, remapped, kind, global_cache);
                                 if (remapped_union == .success) {
                                     remapped_union.success.is_node_module = true;
-                                    remapped_union.success.is_remapped = true;
+                                    remapped_union.success.is_remapped = remapped_union.success.is_remapped || !isPackagePath(remapped);
                                     return remapped_union;
                                 }
                             }
@@ -3322,11 +3348,12 @@ pub struct Resolver {
                         const abs_parts: [2]string = [ pkg_dir_info.abs_path, esm.subpath ];
                         const abs_path_opt = ResolvePath.joinAbsStringBufChecked(r.fs.top_level_dir, bufs(.node_modules_check), abs_parts[0..2], .auto);
                         if (abs_path_opt == null) return .not_found;
-                        const abs_path = abs_path_opt.?;
+                        let abs_path = abs_path_opt.?;
                         if (*debug := r.debug_logs) {
                             debug.addNoteFmt("Checking for a package in the directory \"{s}\"", .{abs_path});
                         }
 
+                        let saved_abs_buf: bun.PathBuffer = undefined;
                         if (r.care_about_browser_field && !strings.eqlComptime(esm.subpath, ".") && pkg_dir_info.package_json != null && pkg_dir_info.package_json.?.browser_map.count() > 0) {
                             if (remapped := r.checkBrowserMap(pkg_dir_info, esm.subpath, .PackagePath)) {
                                 if (remapped.len == 0) {
@@ -3342,6 +3369,9 @@ pub struct Resolver {
                                         },
                                     };
                                 } else {
+                                    const saved_len = abs_path.len;
+                                    bun.copy(u8, saved_abs_buf[0..saved_len], abs_path);
+                                    abs_path = saved_abs_buf[0..saved_len];
                                     let remapped_union = r.resolveWithoutRemapping(pkg_dir_info, remapped, kind, global_cache);
                                     if (remapped_union == .success) {
                                         remapped_union.success.is_node_module = true;
@@ -4707,9 +4737,12 @@ pub struct Resolver {
                         while (rel_dir.len > 0 && (rel_dir[0] == std.fs.path.sep || rel_dir[0] == '/')) {
                             rel_dir = rel_dir[1..];
                         }
+                        while (rel_dir.len > 0 && (rel_dir[rel_dir.len - 1] == std.fs.path.sep || rel_dir[rel_dir.len - 1] == '/')) {
+                            rel_dir = rel_dir[0 .. rel_dir.len - 1];
+                        }
                     }
                     let has_node_modules = false;
-                    let it = std.mem.splitScalar(u8, rel_dir, '/');
+                    let it = std.mem.splitAny(u8, rel_dir, "/\\");
                     while (seg := it.next()) {
                         if (strings.eqlComptime(seg, "node_modules")) {
                             has_node_modules = true;
@@ -4722,7 +4755,10 @@ pub struct Resolver {
                         if (total_len <= abs_to_rel.len) {
                             bun.copy(u8, abs_to_rel[0..2], "./");
                             if (rel_dir.len > 0) {
-                                bun.copy(u8, abs_to_rel[2..][0..rel_dir.len], rel_dir);
+                                let ri: usize = 0;
+                                while (ri < rel_dir.len) : (ri += 1) {
+                                    abs_to_rel[2 + ri] = if (rel_dir[ri] == '\\') '/' else rel_dir[ri];
+                                }
                                 abs_to_rel[2 + rel_dir.len] = '/';
                             }
                             bun.copy(u8, abs_to_rel[2 + rel_dir.len + need_slash ..][0..checker.input_path.len], checker.input_path);

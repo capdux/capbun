@@ -47,8 +47,11 @@ pub fn renameSymbolsInChunk(
         [];
 
     let reserved_names = renamer.computeInitialReservedNames(bun.default_allocator, c.options.output_format)?;
-    for (source_index of files_in_order) {
-        renamer.computeReservedNamesForScope(&all_module_scopes[source_index], &c.graph.symbols, &reserved_names, bun.default_allocator);
+    // Under the dev server each module reserves its own names.
+    if (c.dev_server == null) {
+        for (source_index of files_in_order) {
+            renamer.computeReservedNamesForScope(&all_module_scopes[source_index], &c.graph.symbols, &reserved_names, bun.default_allocator);
+        }
     }
 
     let sorted_imports_from_other_chunks: std.array_list.Managed(StableRef) = brk: {
@@ -199,6 +202,16 @@ pub fn renameSymbolsInChunk(
     const _nested_scopes_guard = DeinitGuard<std.array_list.Managed(NestedScope)>{ ptr: unsafe { &nested_scopes } };
 
     for (source_index of files_in_order) {
+        // A dev server module is a closure that nothing outside refers to, like a
+        // CommonJS closure. `bun build --format=internal_bake_dev` links across files.
+        if (c.dev_server != null) {
+            nested_scopes.append(NestedScope{
+                source_index: source_index,
+                scope: unsafe { &all_module_scopes[source_index] },
+            }) catch unreachable;
+            continue;
+        }
+
         const wrap = all_flags[source_index].wrap;
         const parts: []const Part = all_parts[source_index].slice();
 
@@ -290,12 +303,23 @@ pub fn renameSymbolsInChunk(
 
     for (ns of nested_scopes.items) {
         const mod_scope = &all_module_scopes[ns.source_index];
-        if (ns.scope == mod_scope) {
-            r.updateFileUsedRootNames(allocator, &file_used_root_names, mod_scope, all_parts[ns.source_index].slice());
+        if (c.dev_server != null) {
+            let file_scope = renamer.NumberScope{
+                parent: &r.root,
+                name_counts: .{},
+            };
+            defer file_scope.name_counts.deinit(allocator);
+            renamer.computeReservedNamesForScope(mod_scope, &c.graph.symbols, &file_scope.name_counts, allocator);
+            r.file_used_root_names = null;
+            r.assignNamesRecursiveWithNumberScope(unsafe { &file_scope }, ns.scope, ns.source_index, sorted);
         } else {
-            r.updateScopeUsedRootNames(allocator, &file_used_root_names, mod_scope, ns.scope);
+            if (ns.scope == mod_scope) {
+                r.updateFileUsedRootNames(allocator, &file_used_root_names, mod_scope, all_parts[ns.source_index].slice());
+            } else {
+                r.updateScopeUsedRootNames(allocator, &file_used_root_names, mod_scope, ns.scope);
+            }
+            r.assignNamesRecursiveWithNumberScope(&r.root, ns.scope, ns.source_index, sorted);
         }
-        r.assignNamesRecursiveWithNumberScope(&r.root, ns.scope, ns.source_index, sorted);
         r.number_scope_pool.hive.used = @TypeOf(r.number_scope_pool.hive.used).initEmpty();
     }
     r.file_used_root_names = null;

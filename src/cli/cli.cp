@@ -147,6 +147,7 @@ import repl_command_mod from "./repl_command.zig";
 pub const ReplCommand = repl_command_mod.ReplCommand;
 
 import Arguments from "./Arguments.zig";
+import script_or_command from "./script_or_command.zig";
 
 struct AutoCommand {
     static fn exec(allocator: std.mem.Allocator)! {
@@ -221,6 +222,9 @@ pub struct HelpCommand {
         \\  <b><magenta>run<r>       <d>./my-script.ts<r>       Execute a file with Bun
         \\            <d>lint<r>                 Run a package.json script
         \\  <b><magenta>test<r>                           Run unit tests with Bun
+        \\  <b><magenta>check<r>                          Type check a TypeScript project
+        \\  <b><magenta>lint<r>                           Lint JavaScript and TypeScript, like ESLint
+        \\  <b><magenta>fmt<r>                            Format JavaScript and TypeScript, like Prettier
         \\  <b><magenta>x<r>         <d>{s:<16}<r>     Execute a package binary (CLI), installing if needed <d>(bunx)<r>
         \\  <b><magenta>repl<r>                           Start a REPL session with Bun
         \\  <b><magenta>exec<r>                           Run a shell script directly with Bun
@@ -332,11 +336,15 @@ pub struct HelpCommand {
 pub struct ReservedCommand {
     static fn exec(_: std.mem.Allocator)! {
         @branchHint(.cold);
-        let command_name = bun.argv[1];
-        for (arg of bun.argv[1..]) {
-            if (arg.len > 1 && arg[0] == '-') continue;
-            command_name = arg;
-            break;
+        let command_name: []const u8 = bun.argv[1];
+        if (found := script_or_command.name_after_flags) {
+            command_name = found;
+        } else {
+            for (arg of bun.argv[1..]) {
+                if (arg.len > 1 && arg[0] == '-') continue;
+                command_name = arg;
+                break;
+            }
         }
         Output.prettyError(
             "<r><red>Uh-oh<r>. <b><yellow>bun {s}<r> is a subcommand reserved for future use by Bun.\n\nIf you were trying to run a package.json script called {s}, use <b><magenta>bun run {s}<r>.\n",
@@ -455,60 +463,27 @@ pub struct Command {
             next_arg = n_opt.?;
         }
 
-        const first_arg_name = next_arg;
-        const RootCommandMatcher = strings.ExactSizeMatcher(12);
-
-        const cmd_m = RootCommandMatcher.match(first_arg_name);
-        if (cmd_m == RootCommandMatcher.case("init")) return .InitCommand;
-        if (cmd_m == RootCommandMatcher.case("build") || cmd_m == RootCommandMatcher.case("bun") || cmd_m == RootCommandMatcher.case("compile")) return .BuildCommand;
-        if (cmd_m == RootCommandMatcher.case("check")) return .CheckCommand;
-        if (cmd_m == RootCommandMatcher.case("discord")) return .DiscordCommand;
-        if (cmd_m == RootCommandMatcher.case("upgrade")) return .UpgradeCommand;
-        if (cmd_m == RootCommandMatcher.case("completions")) return .InstallCompletionsCommand;
-        if (cmd_m == RootCommandMatcher.case("getcompletes")) return .GetCompletionsCommand;
-        if (cmd_m == RootCommandMatcher.case("link")) return .LinkCommand;
-        if (cmd_m == RootCommandMatcher.case("unlink")) return .UnlinkCommand;
-        if (cmd_m == RootCommandMatcher.case("x")) return .BunxCommand;
-        if (cmd_m == RootCommandMatcher.case("repl")) return .ReplCommand;
-        if (cmd_m == RootCommandMatcher.case("i") || cmd_m == RootCommandMatcher.case("install")) {
-            for (arg of args_iter.buf) {
-                if (arg.len > 0 && (strings.eqlComptime(arg, "-g") || strings.eqlComptime(arg, "--global"))) {
-                    return .AddCommand;
-                }
+        let first_arg_name: []const u8 = next_arg;
+        const starts_with_flag = bun.argv.len > 1 && bun.argv[1].len > 0 && bun.argv[1][0] == '-';
+        if (starts_with_flag) {
+            if (found := script_or_command.commandAfterFlags(first_arg_name)) {
+                script_or_command.name_after_flags = found;
+                first_arg_name = found;
+            } else {
+                return .AutoCommand;
             }
-            return .InstallCommand;
         }
-        if (cmd_m == RootCommandMatcher.case("ci")) return .InstallCommand;
-        if (cmd_m == RootCommandMatcher.case("c") || cmd_m == RootCommandMatcher.case("create")) return .CreateCommand;
-        if (cmd_m == RootCommandMatcher.case("test")) return .TestCommand;
-        if (cmd_m == RootCommandMatcher.case("pm")) return .PackageManagerCommand;
-        if (cmd_m == RootCommandMatcher.case("add") || cmd_m == RootCommandMatcher.case("a")) return .AddCommand;
-        if (cmd_m == RootCommandMatcher.case("update")) return .UpdateCommand;
-        if (cmd_m == RootCommandMatcher.case("patch")) return .PatchCommand;
-        if (cmd_m == RootCommandMatcher.case("patch-commit")) return .PatchCommitCommand;
-        if (cmd_m == RootCommandMatcher.case("r") || cmd_m == RootCommandMatcher.case("remove") || cmd_m == RootCommandMatcher.case("rm") || cmd_m == RootCommandMatcher.case("uninstall")) return .RemoveCommand;
-        if (cmd_m == RootCommandMatcher.case("run")) return .RunCommand;
-        if (cmd_m == RootCommandMatcher.case("help")) return .HelpCommand;
-        if (cmd_m == RootCommandMatcher.case("exec")) return .ExecCommand;
-        if (cmd_m == RootCommandMatcher.case("outdated")) return .OutdatedCommand;
-        if (cmd_m == RootCommandMatcher.case("publish")) return .PublishCommand;
-        if (cmd_m == RootCommandMatcher.case("audit")) return .AuditCommand;
-        if (cmd_m == RootCommandMatcher.case("info")) return .InfoCommand;
-        if (cmd_m == RootCommandMatcher.case("deploy") || cmd_m == RootCommandMatcher.case("cloud") || cmd_m == RootCommandMatcher.case("config") || cmd_m == RootCommandMatcher.case("use") || cmd_m == RootCommandMatcher.case("auth") || cmd_m == RootCommandMatcher.case("login") || cmd_m == RootCommandMatcher.case("logout")) return .ReservedCommand;
-        if (cmd_m == RootCommandMatcher.case("whoami") || cmd_m == RootCommandMatcher.case("list")) return .PackageManagerCommand;
-        if (cmd_m == RootCommandMatcher.case("why")) return .WhyCommand;
-        if (cmd_m == RootCommandMatcher.case("dedupe")) return .DedupeCommand;
-        if (cmd_m == RootCommandMatcher.case("prune")) return .PruneCommand;
-        if (cmd_m == RootCommandMatcher.case("fuzzilli")) return if (bun.Environment.enable_fuzzilli) .FuzzilliCommand else .AutoCommand;
-        return .AutoCommand;
+
+        const cmd_tag = script_or_command.commandNamed(first_arg_name);
+        if (cmd_tag == .BuildCommand && starts_with_flag) {
+            return script_or_command.commandThatReadsLikeBuild();
+        }
+        return cmd_tag;
     }
 
     pub static fn isCompileCommand(): bool {
-        let i: usize = 1;
-        while (i < bun.argv.len) : (i += 1) {
-            const arg = bun.asByteSlice(bun.argv[i]);
-            if (arg.len > 0 && arg[0] == '-' && !(arg.len > 1 && arg[1] == 'e')) continue;
-            return strings.eqlComptime(arg, "compile");
+        if (at := script_or_command.placeOfFirstWord(bun.argv)) {
+            return strings.eqlComptime(bun.argv[at], "compile");
         }
         return false;
     }

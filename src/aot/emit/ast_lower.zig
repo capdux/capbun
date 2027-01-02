@@ -265,6 +265,7 @@ pub const LoweredModule = struct {
     entry_path: []const u8,
     mod_hash: [16]u8,
     dep_paths: std.array_list.Managed([]u8),
+    dep_is_static: std.array_list.Managed(bool),
     in_export: bool,
     runs_tests: bool,
     imports_test_module: bool,
@@ -295,7 +296,7 @@ pub const LoweredModule = struct {
     __cp_dropped: bool = false,
     
 pub fn init(allocator: std.mem.Allocator, source: []const u8) LoweredModule {
-            return LoweredModule{ .allocator = allocator, .bytes = std.array_list.Managed(u8).init(allocator), .strings = std.array_list.Managed(StringEntry).init(allocator), .string_map = .empty, .prop_keys = std.array_list.Managed(u32).init(allocator), .prop_key_map = .empty, .function_map = .empty, .code = std.array_list.Managed(u32).init(allocator), .blocks = std.array_list.Managed(IRBlock).init(allocator), .locals = std.array_list.Managed(LocalBinding).init(allocator), .module_bindings = std.array_list.Managed(ModuleBinding).init(allocator), .exports = std.array_list.Managed(ModuleExportEntry).init(allocator), .functions = std.array_list.Managed(FuncDef).init(allocator), .class_fields = std.array_list.Managed(ClassFieldEntry).init(allocator), .class_private_members = std.array_list.Managed(ClassPrivateMember).init(allocator), .class_private_scopes = std.array_list.Managed(ClassPrivateScope).init(allocator), .capture_names = std.array_list.Managed([]const u8).init(allocator), .capture_boxed = std.array_list.Managed(bool).init(allocator), .loop_stack = std.array_list.Managed(LoopContext).init(allocator), .finally_stack = std.array_list.Managed(FinallyContext).init(allocator), .in_module_body = false, .block_depth = 0, .active_handler = wire_records.NONE, .declared_type_count = 1, .module_code_start = 0, .module_code_count = 0, .module_block_count = 0, .module_value_count = 0, .module_is_async = false, .cur_fn_has_await = false, .cur_gen_buf = wire_records.NONE, .init_fn_id = 0, .entry_path = "", .mod_hash = @splat((if (comptime @typeInfo(@TypeOf(48)) == .@"enum") cp_cast_int(u8, @intFromEnum(48)) else if (comptime @typeInfo(@TypeOf(48)) == .pointer and @typeInfo(@TypeOf(48)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(48)) else cp_cast_int(u8, 48))), .dep_paths = std.array_list.Managed([]u8).init(allocator), .in_export = false, .runs_tests = false, .imports_test_module = false, .uses_require_cache = false, .mod_exports_val = wire_records.NONE, .mod_exports_slot_pk = wire_records.NONE, .test_globals_slot_pk = wire_records.NONE, .import_ns_counter = 0, .pending_label = "", .cjs_module_val = wire_records.NONE, .cur_block = 0, .cur_terminated = false, .block_count = 0, .next_val = 0, .inst_count = 0, .global_this_val = wire_records.NONE, .current_this_val = wire_records.NONE, .cur_super_start = 0, .cur_super_end = 0, .cur_ctor_fields_start = 0, .cur_ctor_fields_count = 0, .cur_class_id = 0, .has_return = false, .return_val = 0, .orig_source = source, .source = source, .pos = 0 };
+            return LoweredModule{ .allocator = allocator, .bytes = std.array_list.Managed(u8).init(allocator), .strings = std.array_list.Managed(StringEntry).init(allocator), .string_map = .empty, .prop_keys = std.array_list.Managed(u32).init(allocator), .prop_key_map = .empty, .function_map = .empty, .code = std.array_list.Managed(u32).init(allocator), .blocks = std.array_list.Managed(IRBlock).init(allocator), .locals = std.array_list.Managed(LocalBinding).init(allocator), .module_bindings = std.array_list.Managed(ModuleBinding).init(allocator), .exports = std.array_list.Managed(ModuleExportEntry).init(allocator), .functions = std.array_list.Managed(FuncDef).init(allocator), .class_fields = std.array_list.Managed(ClassFieldEntry).init(allocator), .class_private_members = std.array_list.Managed(ClassPrivateMember).init(allocator), .class_private_scopes = std.array_list.Managed(ClassPrivateScope).init(allocator), .capture_names = std.array_list.Managed([]const u8).init(allocator), .capture_boxed = std.array_list.Managed(bool).init(allocator), .loop_stack = std.array_list.Managed(LoopContext).init(allocator), .finally_stack = std.array_list.Managed(FinallyContext).init(allocator), .in_module_body = false, .block_depth = 0, .active_handler = wire_records.NONE, .declared_type_count = 1, .module_code_start = 0, .module_code_count = 0, .module_block_count = 0, .module_value_count = 0, .module_is_async = false, .cur_fn_has_await = false, .cur_gen_buf = wire_records.NONE, .init_fn_id = 0, .entry_path = "", .mod_hash = @splat((if (comptime @typeInfo(@TypeOf(48)) == .@"enum") cp_cast_int(u8, @intFromEnum(48)) else if (comptime @typeInfo(@TypeOf(48)) == .pointer and @typeInfo(@TypeOf(48)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(48)) else cp_cast_int(u8, 48))), .dep_paths = std.array_list.Managed([]u8).init(allocator), .dep_is_static = std.array_list.Managed(bool).init(allocator), .in_export = false, .runs_tests = false, .imports_test_module = false, .uses_require_cache = false, .mod_exports_val = wire_records.NONE, .mod_exports_slot_pk = wire_records.NONE, .test_globals_slot_pk = wire_records.NONE, .import_ns_counter = 0, .pending_label = "", .cjs_module_val = wire_records.NONE, .cur_block = 0, .cur_terminated = false, .block_count = 0, .next_val = 0, .inst_count = 0, .global_this_val = wire_records.NONE, .current_this_val = wire_records.NONE, .cur_super_start = 0, .cur_super_end = 0, .cur_ctor_fields_start = 0, .cur_ctor_fields_count = 0, .cur_class_id = 0, .has_return = false, .return_val = 0, .orig_source = source, .source = source, .pos = 0 };
     }
     
 pub fn __cp_deinit(self: *@This()) void {
@@ -330,6 +331,7 @@ pub fn __cp_deinit(self: *@This()) void {
                 _ = self.allocator.free(dp);
             }
             _ = self.dep_paths.deinit();
+            _ = self.dep_is_static.deinit();
     }
     
 pub fn stringSlice(self: *const @This(), idx: u32) []const u8 {
@@ -1373,11 +1375,15 @@ pub fn ensureDepIdx(self: *@This(), spec: []const u8) ?u32 {
                 while ((di < self.dep_paths.items.len)) : (di = (di + 1)) {
                     if (std.mem.eql(u8, self.dep_paths.items[@as(usize, @intCast(di))], resolved)) {
                         _ = self.allocator.free(resolved);
+                        if ((di < self.dep_is_static.items.len)) {
+                            self.dep_is_static.items[@as(usize, @intCast(di))] = true;
+                        }
                         return @as(u32, @intCast(di));
                     }
                 }
                 const dep_idx = @as(u32, @intCast(self.dep_paths.items.len));
                 _ = (blk_catch_4: { break :blk_catch_4 ((self.dep_paths.append(resolved)) catch |__ce_4| { _ = &__ce_4; return null; }); });
+                _ = (blk_catch_5: { break :blk_catch_5 ((self.dep_is_static.append(true)) catch |__ce_5| { _ = &__ce_5; return null; }); });
                 return dep_idx;
             }
             return null;
@@ -1459,6 +1465,7 @@ pub fn addDepAndEmitImport(self: *@This(), spec: []const u8) !u32 {
                 } else {
                     dep_idx = @as(u32, @intCast(self.dep_paths.items.len));
                     _ = try self.dep_paths.append(resolved);
+                    _ = try self.dep_is_static.append(false);
                 }
                 return self.emitImportModule((2147483648 | dep_idx), wire_records.NONE);
             }
@@ -1466,7 +1473,7 @@ pub fn addDepAndEmitImport(self: *@This(), spec: []const u8) !u32 {
             return self.emitImportDynamic(spec_v, wire_records.NONE);
     }
     
-pub fn addDepAndEmitCall(self: *@This(), spec: []const u8) !u32 {
+pub fn addDepAndEmitCall(self: *@This(), spec: []const u8, is_static: bool) !u32 {
             if (resolveRelativePath(self.allocator, self.entry_path, spec)) |resolved| {
                 _ = &resolved;
                 var dep_idx: u32 = 0;
@@ -1479,6 +1486,9 @@ pub fn addDepAndEmitCall(self: *@This(), spec: []const u8) !u32 {
                     if (std.mem.eql(u8, self.dep_paths.items[@as(usize, @intCast(di))], resolved)) {
                         dep_idx = @as(u32, @intCast(di));
                         found = true;
+                        if ((is_static and (di < self.dep_is_static.items.len))) {
+                            self.dep_is_static.items[@as(usize, @intCast(di))] = true;
+                        }
                         break;
                     }
                 }
@@ -1487,6 +1497,7 @@ pub fn addDepAndEmitCall(self: *@This(), spec: []const u8) !u32 {
                 } else {
                     dep_idx = @as(u32, @intCast(self.dep_paths.items.len));
                     _ = try self.dep_paths.append(resolved);
+                    _ = try self.dep_is_static.append(is_static);
                 }
                 const undef = try self.emitUndefined();
                 const call_args: [1]u32 = [1]u32{ undef };
@@ -2221,7 +2232,7 @@ pub fn parseNumberLiteral(self: *@This()) !u32 {
                     const args: [1]u32 = [1]u32{ arg_s };
                     return self.emitCall(bi_fn, try self.emitUndefined(), args[0..1], bi_pk);
                 }
-                const parsed = (blk_catch_5: { break :blk_catch_5 ((std.fmt.parseInt(i64, buf.items, 0)) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 0; }); });
+                const parsed = (blk_catch_6: { break :blk_catch_6 ((std.fmt.parseInt(i64, buf.items, 0)) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 0; }); });
                 return self.emitInteger(parsed);
             }
             while ((self.pos < self.source.len)) {
@@ -2264,10 +2275,10 @@ pub fn parseNumberLiteral(self: *@This()) !u32 {
                 return self.emitCall(bi_fn, try self.emitUndefined(), args[0..1], bi_pk);
             }
             if (is_float) {
-                const fval = (blk_catch_6: { break :blk_catch_6 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 0.0; }); });
+                const fval = (blk_catch_7: { break :blk_catch_7 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 0.0; }); });
                 return self.emitDouble(fval);
             }
-            const ival = (blk_catch_7: { break :blk_catch_7 ((std.fmt.parseInt(i64, buf.items, 10)) catch |__ce_7| { _ = &__ce_7; const fval = (blk_catch_8: { break :blk_catch_8 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 0.0; }); });
+            const ival = (blk_catch_8: { break :blk_catch_8 ((std.fmt.parseInt(i64, buf.items, 10)) catch |__ce_8| { _ = &__ce_8; const fval = (blk_catch_9: { break :blk_catch_9 ((std.fmt.parseFloat(f64, buf.items)) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 0.0; }); });
             return self.emitDouble(fval); }); });
             if (((ival >= -2147483648) and (ival <= 2147483647))) {
                 return self.emitInteger(ival);
@@ -3931,7 +3942,7 @@ pub fn parsePostfix(self: *@This()) anyerror!u32 {
                         if ((!self.runs_tests)) {
                             if (self.tryConsumeSingleRelativeStringArg()) |rel_spec| {
                                 _ = &rel_spec;
-                                obj = try self.addDepAndEmitCall(rel_spec);
+                                obj = try self.addDepAndEmitCall(rel_spec, false);
                                 return self.parsePostfixTail(obj);
                             }
                         }
@@ -8400,7 +8411,7 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                             _ = try self.emitThrowPageNotNamedAsOne();
                             return;
                         }
-                        const src_obj = (if ((is_rel and (!self.runs_tests))) try self.addDepAndEmitCall(re_spec) else (if (is_rel) try self.emitAwait(try self.emitImportDynamic(try self.emitString(re_spec), try self.emitImportAttrOptions(re_imp_type))) else try self.emitRequireDynamic(try self.emitString(re_spec))));
+                        const src_obj = (if ((is_rel and (!self.runs_tests))) try self.addDepAndEmitCall(re_spec, true) else (if (is_rel) try self.emitAwait(try self.emitImportDynamic(try self.emitString(re_spec), try self.emitImportAttrOptions(re_imp_type))) else try self.emitRequireDynamic(try self.emitString(re_spec))));
                         if (is_star) {
                             if ((star_alias.len > 0)) {
                                 _ = try self.emitExportProp(star_alias, src_obj);
@@ -8574,7 +8585,7 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                             _ = try ns_key.append(95);
                             var cnt_buf: [16]u8 = undefined;
                             _ = &cnt_buf;
-                            const cnt_s = (blk_catch_9: { break :blk_catch_9 ((std.fmt.bufPrint(cnt_buf[0..16], "{d}", .{ self.import_ns_counter })) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 "0"; }); });
+                            const cnt_s = (blk_catch_10: { break :blk_catch_10 ((std.fmt.bufPrint(cnt_buf[0..16], "{d}", .{ self.import_ns_counter })) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 "0"; }); });
                             self.import_ns_counter = (self.import_ns_counter + 1);
                             _ = try ns_key.appendSlice(cnt_s);
                             const ns_slot_pk = try self.internPropKey(ns_key.items);
@@ -8595,7 +8606,7 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                         }
                     } else {
                         if ((spec.len > 0)) {
-                            const mod_obj = (if (self.runs_tests) try self.emitAwait(try self.emitImportDynamic(try self.emitString(spec), try self.emitImportAttrOptions(imp_type))) else try self.addDepAndEmitCall(spec));
+                            const mod_obj = (if (self.runs_tests) try self.emitAwait(try self.emitImportDynamic(try self.emitString(spec), try self.emitImportAttrOptions(imp_type))) else try self.addDepAndEmitCall(spec, true));
                             var ns_key = std.array_list.Managed(u8).init(self.allocator);
                             _ = &ns_key;
                             defer {
@@ -8606,7 +8617,7 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                             _ = try ns_key.append(95);
                             var cnt_buf: [16]u8 = undefined;
                             _ = &cnt_buf;
-                            const cnt_s = (blk_catch_10: { break :blk_catch_10 ((std.fmt.bufPrint(cnt_buf[0..16], "{d}", .{ self.import_ns_counter })) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 "0"; }); });
+                            const cnt_s = (blk_catch_11: { break :blk_catch_11 ((std.fmt.bufPrint(cnt_buf[0..16], "{d}", .{ self.import_ns_counter })) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 "0"; }); });
                             self.import_ns_counter = (self.import_ns_counter + 1);
                             _ = try ns_key.appendSlice(cnt_s);
                             const ns_slot_pk = try self.internPropKey(ns_key.items);
@@ -9335,7 +9346,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                 const tg_mod_obj = try self.emitAwait(try self.emitImportDynamic(try self.emitString("bun:test"), wire_records.NONE));
                 var tg_slot_buf: [64]u8 = undefined;
                 _ = &tg_slot_buf;
-                const tg_slot_name = (blk_catch_11: { break :blk_catch_11 ((std.fmt.bufPrint(tg_slot_buf[0..], "__bun_aot_tg_{s}", .{ self.mod_hash[0..] })) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 "__bun_aot_tg"; }); });
+                const tg_slot_name = (blk_catch_12: { break :blk_catch_12 ((std.fmt.bufPrint(tg_slot_buf[0..], "__bun_aot_tg_{s}", .{ self.mod_hash[0..] })) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 "__bun_aot_tg"; }); });
                 const tg_slot_pk = try self.internPropKey(tg_slot_name);
                 self.test_globals_slot_pk = tg_slot_pk;
                 _ = try self.emitPropSet(g_init, tg_slot_pk, 0, tg_mod_obj);
@@ -9348,7 +9359,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                 }
                 var fn_slot_buf: [64]u8 = undefined;
                 _ = &fn_slot_buf;
-                const fn_slot_name = (blk_catch_12: { break :blk_catch_12 ((std.fmt.bufPrint(fn_slot_buf[0..], "__bun_aot_fn_{s}_{d}", .{ self.mod_hash[0..], self.functions.items[@as(usize, @intCast(hfi))].fn_id })) catch |__ce_12| { _ = &__ce_12; continue; }); });
+                const fn_slot_name = (blk_catch_13: { break :blk_catch_13 ((std.fmt.bufPrint(fn_slot_buf[0..], "__bun_aot_fn_{s}_{d}", .{ self.mod_hash[0..], self.functions.items[@as(usize, @intCast(hfi))].fn_id })) catch |__ce_13| { _ = &__ce_13; continue; }); });
                 const fn_slot_pk = try self.internPropKey(fn_slot_name);
                 self.functions.items[@as(usize, @intCast(hfi))].slot_pk = fn_slot_pk;
                 const cls_val = try self.emitClosureForFn(self.functions.items[@as(usize, @intCast(hfi))].fn_id, false);
@@ -9364,7 +9375,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
             defer {
             _ = hoisted_ends.deinit();
             }
-            if ((self.runs_tests and (((((std.mem.indexOf(u8, self.source, "vi.mock(") != null) or (std.mem.indexOf(u8, self.source, "jest.mock(") != null)) or (std.mem.indexOf(u8, self.source, "vi.unmock(") != null)) or (std.mem.indexOf(u8, self.source, "jest.unmock(") != null)) or (std.mem.indexOf(u8, self.source, "mock.module(") != null)))) {
+            if ((self.runs_tests and ((((std.mem.indexOf(u8, self.source, "vi.mock(") != null) or (std.mem.indexOf(u8, self.source, "jest.mock(") != null)) or (std.mem.indexOf(u8, self.source, "vi.unmock(") != null)) or (std.mem.indexOf(u8, self.source, "jest.unmock(") != null)))) {
                 var scan_pos: usize = 0;
                 _ = &scan_pos;
                 while ((scan_pos < self.source.len)) {
@@ -9469,7 +9480,7 @@ pub fn lowerAll(self: *@This(), entry_path: []const u8) !void {
                         break;
                     }
                     const rem = self.source[h_start..];
-                    const is_hoist_mock = ((((std.mem.startsWith(u8, rem, "vi.mock(") or std.mem.startsWith(u8, rem, "jest.mock(")) or std.mem.startsWith(u8, rem, "vi.unmock(")) or std.mem.startsWith(u8, rem, "jest.unmock(")) or std.mem.startsWith(u8, rem, "mock.module("));
+                    const is_hoist_mock = (((std.mem.startsWith(u8, rem, "vi.mock(") or std.mem.startsWith(u8, rem, "jest.mock(")) or std.mem.startsWith(u8, rem, "vi.unmock(")) or std.mem.startsWith(u8, rem, "jest.unmock("));
                     if (is_hoist_mock) {
                         _ = try self.parseStatement();
                         _ = try hoisted_starts.append(h_start);
@@ -9955,13 +9966,13 @@ pub fn readEntrySource(allocator: std.mem.Allocator, entry_path: []const u8) []u
         if ((entry_path.len == 0)) {
             return empty_source_buf[0..0];
         }
-        return (blk_catch_13: { break :blk_catch_13 ((std.fs.cwd().readFileAlloc(allocator, entry_path, ((128 * 1024) * 1024))) catch |__ce_13| { _ = &__ce_13; return empty_source_buf[0..0]; }); });
+        return (blk_catch_14: { break :blk_catch_14 ((std.fs.cwd().readFileAlloc(allocator, entry_path, ((128 * 1024) * 1024))) catch |__ce_14| { _ = &__ce_14; return empty_source_buf[0..0]; }); });
 }
 
 pub fn resolveRelativePath(allocator: std.mem.Allocator, base_file: []const u8, spec: []const u8) ?[]u8 {
         const base_dir = ((std.fs.path.dirname(base_file)) orelse (@as([]const u8, ".")));
         const parts: [2][]const u8 = [2][]const u8{ base_dir, spec };
-        const resolved = (blk_catch_14: { break :blk_catch_14 ((std.fs.path.resolve(allocator, parts[0..2])) catch |__ce_14| { _ = &__ce_14; return null; }); });
+        const resolved = (blk_catch_15: { break :blk_catch_15 ((std.fs.path.resolve(allocator, parts[0..2])) catch |__ce_15| { _ = &__ce_15; return null; }); });
         const direct_src = readEntrySource(allocator, resolved);
         if ((direct_src.len > 0)) {
             _ = allocator.free(direct_src);
@@ -9973,7 +9984,7 @@ pub fn resolveRelativePath(allocator: std.mem.Allocator, base_file: []const u8, 
             for (cp_iter_slice(exts)) |ext| {
                 _ = &ext;
                 const cand_parts: [2][]const u8 = [2][]const u8{ resolved, ext };
-                const candidate = (blk_catch_15: { break :blk_catch_15 ((std.mem.concat(allocator, u8, cand_parts[0..2])) catch |__ce_15| { _ = &__ce_15; continue; }); });
+                const candidate = (blk_catch_16: { break :blk_catch_16 ((std.mem.concat(allocator, u8, cand_parts[0..2])) catch |__ce_16| { _ = &__ce_16; continue; }); });
                 const cand_src = readEntrySource(allocator, candidate);
                 if ((cand_src.len > 0)) {
                     _ = allocator.free(cand_src);

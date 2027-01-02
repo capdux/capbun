@@ -171,11 +171,14 @@ pub fn spawnMaybeSync(
     let detached = false;
     let uid: u32? = null;
     let gid: u32? = null;
+    let cgroup: CgroupTarget? = null;
     let args = args_;
     let maybe_ipc_mode: if (is_sync) void else IPC.Mode? = if (is_sync) {} else null;
     let ipc_callback: JSValue = .zero;
     let extra_fds = std.array_list.Managed(bun.spawn.SpawnOptions.Stdio).init(bun.default_allocator);
     const _guard_extra_fds = DeinitGuard<@TypeOf(extra_fds)>{ ptr: unsafe { &extra_fds } };
+    let socket_fd_indices = std.array_list.Managed(usize).init(bun.default_allocator);
+    const _guard_socket_fd_indices = DeinitGuard<@TypeOf(socket_fd_indices)>{ ptr: unsafe { &socket_fd_indices } };
     let argv0: NullableStringZ = null;
     let ipc_channel: i32 = -1;
     let timeout: i32? = null;
@@ -341,6 +344,9 @@ pub fn spawnMaybeSync(
                             if (opt == .ipc) {
                                 ipc_channel = i32(extra_fds.items.len);
                             }
+                            if (new_item == .socket_fd) {
+                                socket_fd_indices.append(extra_fds.items.len)?;
+                            }
                             extra_fds.append(opt)?;
                         }
                     } else {
@@ -380,6 +386,14 @@ pub fn spawnMaybeSync(
                 if (!gid_val.isNull()) {
                     const gid_int = bun.validators.validateInt32(globalThis, gid_val, "gid", {}, null, null)?;
                     gid = @as(u32, @bitCast(gid_int));
+                }
+            }
+            // Ignored where cgroups don't exist, like `windowsHide` on POSIX.
+            if (comptime Environment.isLinux) {
+                if (cgroup_val := args.get(globalThis, "cgroup")?) {
+                    if (!cgroup_val.isUndefinedOrNull()) {
+                        cgroup = CgroupTarget.fromJS(globalThis, cgroup_val, allocator)?;
+                    }
                 }
             }
             if (Environment.isWindows) {
@@ -607,6 +621,19 @@ pub fn spawnMaybeSync(
         }
     }
     const loop_handle = jsc.EventLoopHandle.init(event_loop);
+    let cgroup_dir: OpenCgroup? = null;
+    defer {
+        if (comptime Environment.isLinux) {
+            if (cgroup_dir != null) {
+                cgroup_dir.?.close();
+            }
+        }
+    }
+    if (comptime Environment.isLinux) {
+        if (target := cgroup) {
+            cgroup_dir = target.open(globalThis)?;
+        }
+    }
     const spawn_options = bun.spawn.SpawnOptions{
         cwd: spawn_cwd,
         detached: detached,
@@ -633,6 +660,12 @@ pub fn spawnMaybeSync(
             if (ti := terminal_info) break :blk ti.terminal.getSlaveFd().native();
             break :blk -1;
         } else {},
+        cgroup_fd: if (Environment.isPosix) blk: {
+            if (comptime Environment.isLinux) {
+                if (cd := cgroup_dir) break :blk cd.dir;
+            }
+            break :blk null;
+        } else undefined,
         pseudoconsole: if (Environment.isWindows) blk: {
             if (t := existing_terminal) break :blk t.getPseudoconsole();
             if (ti := terminal_info) break :blk ti.terminal.getPseudoconsole();
@@ -665,6 +698,11 @@ pub fn spawnMaybeSync(
     let spawned = switch (spawn_res) {
         .err => |e| {
             spawn_options.deinit();
+            if (comptime Environment.isLinux) {
+                if (cgroup_dir != null && e.syscall == .clone3) {
+                    return globalThis.throwValue(cgroup_dir.?.target.blame(e).toJS(globalThis)?);
+                }
+            }
             switch (e.getErrno()) {
                 .ACCES, .NOENT, .PERM, .ISDIR, .NOTDIR => |errno| {
                     const display_path: [:0]const u8 = if (argv.items.len > 0 && argv.items[0] != null)
@@ -684,6 +722,12 @@ pub fn spawnMaybeSync(
         },
         .result => |result| result,
     };
+
+    if (comptime Environment.isLinux) {
+        if (cgroup_dir != null) {
+            cgroup_dir.?.close();
+        }
+    }
 
     // Use the isolated loop for spawnSync operations
     const process = spawned.toProcess(loop_handle, is_sync);
@@ -930,6 +974,21 @@ pub fn spawnMaybeSync(
 
         if (stdio[0] == .readable_stream) {
             jsc.Codegen.JSSubprocess.stdinSetCached(out, globalThis, stdio[0].readable_stream.value);
+        } else if (stdio[0] == .file_slice) {
+            jsc.Codegen.JSSubprocess.stdinSetCached(out, globalThis, .js_undefined);
+        }
+
+        if (comptime Environment.isPosix) {
+            for (j of socket_fd_indices.items) {
+                if (j < subprocess.stdio_pipes.items.len) {
+                    switch (subprocess.stdio_pipes.items[j]) {
+                        .owned_fd fd => {
+                            subprocess.stdio_pipes.items[j] = .{ unowned_fd: fd };
+                        },
+                        else => {},
+                    }
+                }
+            }
         }
 
         // Cache the terminal JS value if a terminal was created
@@ -1399,6 +1458,118 @@ pub fn appendEnvpFromJS(globalThis: *jsc.JSGlobalObject, object: *jsc.JSObject, 
         }
 
         envp.append(line)?;
+    }
+}
+
+pub union(enum) CgroupTarget {
+    path: [:0]const u8,
+    dir_fd: bun.FD,
+
+    fn blame(e: bun.sys.Error): bun.sys.Error {
+        return switch (_) {
+            .path p => e.withPath(p),
+            .dir_fd fd => e.withFd(fd),
+        };
+    }
+
+    static fn fromJS(globalThis: *JSGlobalObject, value: JSValue, allocator: Allocator): bun.JSError!CgroupTarget {
+        if (value.isNumber()) {
+            const number = value.asNumber();
+            // validateIntegerRange maps NaN to the default; there is no default fd.
+            const fd = globalThis.validateIntegerRange(value, i32, -1, .{
+                .min = 0,
+                .max = std.math.maxInt(i32),
+                .field_name = "cgroup",
+            })?;
+            if (fd < 0) {
+                return globalThis.throwRangeError(number, .{
+                    .field_name = "cgroup",
+                    .msg = "an integer",
+                });
+            }
+            return CgroupTarget{ dir_fd: bun.FD.fromNative(fd) };
+        }
+        if (value.isString()) {
+            let s = value.toSliceOrNullWithAllocator(globalThis, allocator)?;
+            const _guard_s = DeinitGuard<@TypeOf(s)>{ ptr: unsafe { &s } };
+            if (strings.containsChar(s.slice(), 0)) {
+                return globalThis.ERR(.INVALID_ARG_VALUE, "The property 'options.cgroup' must be a string without null bytes. Received {f}", .{ bun.fmt.quote(s.slice()) }).throw();
+            }
+            const owned = unsafe { allocator.dupeZ(u8, s.slice()) }?;
+            return CgroupTarget{ path: owned };
+        }
+        return globalThis.throwInvalidArgumentTypeValue("cgroup", "string or number", value);
+    }
+
+    fn open(globalThis: *JSGlobalObject): bun.JSError!OpenCgroup {
+        const dir_maybe: bun.sys.Maybe(bun.FD) = switch (_) {
+            .dir_fd fd => bun.sys.dup(fd),
+            .path p => bun.sys.open(p, bun.O.RDONLY | bun.O.DIRECTORY | bun.O.CLOEXEC, 0),
+        };
+        const dir_fd = switch (dir_maybe) {
+            .result r => r,
+            .err e => return globalThis.throwValue(_.blame(e).toJS(globalThis)?),
+        };
+        let opened = OpenCgroup{
+            dir: dir_fd,
+            target: _,
+        };
+
+        // Best-effort: a frozen destination would park the child before exec
+        // and, through vfork, this thread with it. The kernel reports no error.
+        if (CgroupTarget.isFrozen(dir_fd)) {
+            opened.close();
+            const err_val = _.blame(bun.sys.Error.fromCode(.BUSY, .clone3));
+            return globalThis.throwValue(err_val.toJS(globalThis)?);
+        }
+
+        return opened;
+    }
+
+    static fn readSmall(dir: bun.FD, name: [:0]const u8, buf: []u8): ([]const u8)? {
+        const fd = switch (bun.sys.openat(dir, name, bun.O.RDONLY | bun.O.CLOEXEC, 0)) {
+            .result r => r,
+            .err => return null,
+        };
+        defer fd.close();
+        const n = switch (bun.sys.read(fd, buf)) {
+            .result r => r,
+            .err => return null,
+        };
+        return buf[0..n];
+    }
+
+    static fn isFrozen(dir: bun.FD): bool {
+        let buf: [256]u8 = undefined;
+        // v2: `cgroup.freeze` is this cgroup's own request (set before freezing
+        // completes); `cgroup.events` `frozen 1` is the effective state,
+        // including a freeze inherited from an ancestor.
+        if (freeze := CgroupTarget.readSmall(dir, "cgroup.freeze", buf[0..])) {
+            if (strings.hasPrefixComptime(freeze, "1")) return true;
+            let ev_buf: [256]u8 = undefined;
+            if (events := CgroupTarget.readSmall(dir, "cgroup.events", ev_buf[0..])) {
+                return strings.contains(events, "frozen 1");
+            }
+            return false;
+        }
+        // v1 only freezes where the freezer controller is co-mounted, and
+        // reports THAWED / FREEZING / FROZEN (effective state).
+        if (state := CgroupTarget.readSmall(dir, "freezer.state", buf[0..])) {
+            return !strings.hasPrefixComptime(state, "THAWED");
+        }
+        return false;
+    }
+}
+
+pub struct OpenCgroup {
+    dir: bun.FD = bun.invalid_fd,
+    target: CgroupTarget,
+
+    fn close(*_) {
+        if (_.dir != bun.invalid_fd) {
+            _.dir.close();
+            _.dir = bun.invalid_fd;
+        }
     }
 }
 

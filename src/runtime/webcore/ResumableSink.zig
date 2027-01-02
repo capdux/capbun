@@ -322,7 +322,7 @@ self.status = .started;
             return JSValue.jsBoolean((self.status != .paused));
     }
     
-pub fn jsEnd(self: *@This(), _: *JSGlobalObject, callframe: *jsc.CallFrame) JSError!JSValue {
+pub fn jsEnd(self: *@This(), globalThis: *JSGlobalObject, callframe: *jsc.CallFrame) JSError!JSValue {
             _ = jsc.markBinding(@src());
             const args = callframe.arguments();
             if (self.isDetached()) {
@@ -339,7 +339,33 @@ pub fn jsEnd(self: *@This(), _: *JSGlobalObject, callframe: *jsc.CallFrame) JSEr
             _ = self.detachJS();
             _ = log("jsEnd {}", .{ args.len });
             self.status = .done;
+            _ = self.ref();
+            defer {
+            _ = self.deref();
+            }
             _ = onEnd(self.context, (if ((args.len > 0)) args[0] else null));
+            if (comptime @hasDecl(Context, "writeLateEnd")) {
+                if (((args.len == 0) and (!self.context_cleared))) {
+                    const resolved_p = jsc.JSPromise.resolvedPromise(globalThis, .js_undefined).toJS();
+                    const then_opt = ((resolved_p.get(globalThis, "then")) catch null);
+                    if (globalThis.tryTakeException()) |exc| {
+                        _ = &exc;
+                        _ = Context.writeLateEnd(self.context, exc);
+                    } else {
+                        if (then_opt) |then_val| {
+                            _ = &then_val;
+                            if (then_val.isCallable()) {
+                                const then_args: [2]JSValue = [2]JSValue{ .js_undefined, .js_undefined };
+                                _ = (blk_catch_1: { break :blk_catch_1 ((then_val.call(globalThis, resolved_p, then_args[0..])) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 .js_undefined; }); });
+                                if (globalThis.tryTakeException()) |exc| {
+                                    _ = &exc;
+                                    _ = Context.writeLateEnd(self.context, exc);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             return JSValue.js_undefined;
     }
     

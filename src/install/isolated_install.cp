@@ -1498,6 +1498,10 @@ pub fn installIsolatedPackages(
         let tasks = unsafe { manager.allocator.alloc(Store.Installer.Task, store.entries.len) }?;
         const _tasks_guard = TaskSliceGuard_{ slice: tasks, allocator: manager.allocator };
 
+        if (comptime Environment.isPosix) {
+            install.Bin.Linker.ensureUmask();
+        }
+
         let installer: Store.Installer = {
             lockfile: lockfile,
             manager: manager,

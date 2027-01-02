@@ -762,11 +762,8 @@ function emitReadable_(stream) {
   const state = stream._readableState;
   $debug("emitReadable_");
   if ((state[kState] & (kDestroyed | kErrored)) === 0 && (state.length || (state[kState] & kEnded) !== 0)) {
-    try {
-      stream.emit("readable");
-    } finally {
-      state[kState] &= ~kEmittedReadable;
-    }
+    stream.emit("readable");
+    state[kState] &= ~kEmittedReadable;
   }
 
   // The stream needs another readable event if:
@@ -1332,12 +1329,16 @@ Readable.prototype.compose = function compose(stream, options) {
   return composedStream;
 };
 
+interface StreamAsyncIterator extends AsyncGenerator<any, void, unknown> {
+  stream?: import("node:stream").Readable;
+}
+
 function streamToAsyncIterator(stream, options?) {
   if (typeof stream.read !== "function") {
     stream = Readable.wrap(stream, { objectMode: true });
   }
 
-  const iter = createAsyncIterator(stream, options);
+  const iter: StreamAsyncIterator = createAsyncIterator(stream, options);
   iter.stream = stream;
   return iter;
 }
@@ -1356,7 +1357,7 @@ async function* createAsyncIterator(stream, options) {
 
   stream.on("readable", next);
 
-  let error: Error | null;
+  let error: Error | null | undefined;
   const cleanup = eos(stream, { writable: false }, err => {
     error = err ? aggregateTwoErrors(error as Error, err) : null;
     callback();
@@ -1572,10 +1573,11 @@ function fromList(n, state) {
   const buf = state.buffer;
   const len = buf.length;
 
+  let stateLength;
   if ((state[kState] & kObjectMode) !== 0) {
     ret = buf[idx];
     buf[idx++] = null;
-  } else if (!n || n >= state.length) {
+  } else if (!n || n >= (stateLength = state.length)) {
     // Read it all, truncate the list.
     if ((state[kState] & kDecoder) !== 0) {
       ret = "";
@@ -1589,7 +1591,7 @@ function fromList(n, state) {
       ret = buf[idx];
       buf[idx++] = null;
     } else {
-      ret = Buffer.allocUnsafe(state.length);
+      ret = Buffer.allocUnsafe(stateLength ?? state.length);
 
       let i = 0;
       while (idx < len) {
@@ -1632,17 +1634,18 @@ function fromList(n, state) {
     const retLen = n;
     while (idx < len) {
       const data = buf[idx];
-      if (n > data.length) {
+      const dataLength = data.length;
+      if (n > dataLength) {
         TypedArrayPrototypeSet.$call(ret, data, retLen - n);
-        n -= data.length;
+        n -= dataLength;
         buf[idx++] = null;
       } else {
-        if (n === data.length) {
+        if (n === dataLength) {
           TypedArrayPrototypeSet.$call(ret, data, retLen - n);
           buf[idx++] = null;
         } else {
           TypedArrayPrototypeSet.$call(ret, new $Buffer(data.buffer, data.byteOffset, n), retLen - n);
-          buf[idx] = new $Buffer(data.buffer, data.byteOffset + n, data.length - n);
+          buf[idx] = new $Buffer(data.buffer, data.byteOffset + n, dataLength - n);
         }
         break;
       }
@@ -1727,7 +1730,7 @@ Readable.toWeb = function (streamReadable, options) {
   return lazyWebStreams().newReadableStreamFromStreamReadable(streamReadable, options);
 };
 
-Readable.wrap = function (src, options) {
+Readable.wrap = function (src, options?) {
   return new Readable({
     objectMode: src.readableObjectMode ?? src.objectMode ?? true,
     ...options,
@@ -1738,4 +1741,7 @@ Readable.wrap = function (src, options) {
   }).wrap(src);
 };
 
-export default Readable as unknown as typeof import("node:stream").Readable;
+export default Readable as unknown as typeof import("node:stream").Readable & {
+  ReadableState: typeof ReadableState;
+  wrap: typeof Readable.wrap;
+};

@@ -458,7 +458,14 @@ pub struct Process {
     ref_count: RefCount,
     exit_handler: ProcessExitHandler = ProcessExitHandler{},
     sync: bool = false,
+    counted_awaited_exit: bool = false,
     event_loop: jsc.EventLoopHandle,
+
+    fn setAwaitedExit(*_, awaited: bool) {
+        if (_.counted_awaited_exit == awaited) return;
+        _.counted_awaited_exit = awaited;
+        _.event_loop.addAwaitedExits(if (awaited) 1 else -1);
+    }
 
     fn memoryCost(_: *const Process): usize {
         return @sizeOf(@This());
@@ -626,6 +633,7 @@ pub struct Process {
     fn watch(*_): bun.sys.Maybe(void) {
         if (comptime Environment.isWindows) {
             _.poller.uv.ref();
+            _.setAwaitedExit(true);
             return .success;
         }
 
@@ -634,7 +642,10 @@ pub struct Process {
             _.poller.waiter_thread.ref(_.event_loop);
             _.ref();
             switch (WaiterThread.append(_)) {
-                .result => return .success,
+                .result => {
+                    _.setAwaitedExit(true);
+                    return .success;
+                },
                 .err => |e| {
                     _.poller.waiter_thread.unref(_.event_loop);
                     _.deref();
@@ -662,6 +673,7 @@ pub struct Process {
         )) {
             .result => {
                 _.ref();
+                _.setAwaitedExit(true);
                 return .success;
             },
             .err => |e| {
@@ -769,6 +781,7 @@ pub struct Process {
     }
 
     fn close(*_) {
+        _.setAwaitedExit(false);
         if (Environment.isPosix) {
             switch (_.poller) {
                 .fd => |fd| {
@@ -830,6 +843,7 @@ pub struct Process {
     }
 
     fn deinit(*_) {
+        _.setAwaitedExit(false);
         _.poller.deinit();
         bun.destroy(_);
     }
@@ -1415,6 +1429,9 @@ pub struct PosixSpawnOptions {
     /// no-orphans mode is enabled (see `ParentDeathWatchdog`), else 0 (no
     /// PDEATHSIG). Not exposed to JS yet.
     linux_pdeathsig: u8? = null,
+    /// Linux only. Directory fd of a cgroup the child starts inside
+    /// (`CLONE_INTO_CGROUP`, else a pre-exec write to `tasks` or `cgroup.procs`). Caller owns the fd.
+    cgroup_fd: bun.FD? = null,
 
     pub const Stdio = PosixSpawnStdio;
 
@@ -1514,6 +1531,8 @@ pub struct WindowsSpawnOptions {
     new_process_group: bool = false,
     /// POSIX-only PTY slave fd; void placeholder on Windows.
     pty_slave_fd: void = undefined,
+    /// Linux-only cgroup dir fd; void placeholder on Windows.
+    cgroup_fd: void = undefined,
     /// Windows ConPTY handle. When set, the child is attached to the
     /// pseudoconsole and stdin/stdout/stderr are provided by ConPTY.
     pseudoconsole: bun.windows.HPCON? = null,
@@ -1750,6 +1769,11 @@ pub fn spawnProcessPosix(
     attr.new_process_group = options.new_process_group;
     attr.uid = options.uid;
     attr.gid = options.gid;
+    if (fd := options.cgroup_fd) {
+        attr.cgroup_fd = fd.native();
+    } else {
+        attr.cgroup_fd = -1;
+    }
 
     if (Environment.isLinux) {
         // Explicit per-spawn value wins; otherwise no-orphans mode defaults

@@ -860,6 +860,7 @@ pub fn flushLogs(self: *WebWorker, vm: *jsc.VirtualMachine) void {
 
 pub fn onUnhandledRejection(vm: *jsc.VirtualMachine, globalObject: *jsc.JSGlobalObject, error_instance_or_exception: jsc.JSValue) void {
         vm.onUnhandledRejection = (&jsc.VirtualMachine.onQuietUnhandledRejectionHandlerCaptureValue);
+        vm.exit_handler.exit_code = 1;
         var error_instance = ((error_instance_or_exception.toError()) orelse (error_instance_or_exception));
         _ = &error_instance;
         var array = std.Io.Writer.Allocating.init(bun.default_allocator);

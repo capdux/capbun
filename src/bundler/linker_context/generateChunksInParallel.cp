@@ -5,6 +5,8 @@ struct DeinitGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deinit(); } } }
 struct DeinitWithAllocGuard<T> { ptr: *T!, allocator: std.mem.Allocator, ~init() { unsafe { _.ptr.deinit(_.allocator); } } }
 struct DerefGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.deref(); } } }
 
+struct CloseGuard<T> { ptr: *T!, ~init() { unsafe { _.ptr.close(); } } }
+
 struct StandaloneChunkContentsGuard {
     scc: *([]string?)?!,
     ~init() {
@@ -17,6 +19,93 @@ struct StandaloneChunkContentsGuard {
             }
         }
     }
+}
+
+struct StandaloneSourcemapsGuard {
+    sms: *([]string?)?!,
+    ~init() {
+        unsafe {
+            if (sms := _.sms.*) {
+                for (maybe_buf of sms) {
+                    if (buf := maybe_buf) { bun.default_allocator.free(@constCast(buf)); }
+                }
+                bun.default_allocator.free(sms);
+            }
+        }
+    }
+}
+
+fn rebaseInlineSourceMapSources(
+    allocator: std.mem.Allocator,
+    source_map: []const u8,
+    output_dir: string,
+    html_dir: string,
+): []const u8! {
+    const prefix_marker = "\"sources\": [";
+    const start_idx_opt = std.mem.indexOf(u8, source_map, prefix_marker);
+    if (start_idx_opt == null) return source_map;
+    const arr_start = start_idx_opt.? + prefix_marker.len;
+    const end_marker = "],\n  \"sourcesContent\": [";
+    const end_rel_opt = std.mem.indexOf(u8, source_map[arr_start..], end_marker);
+    if (end_rel_opt == null) return source_map;
+    const arr_end = arr_start + end_rel_opt.?;
+    const sources_slice = source_map[arr_start..arr_end];
+    if (sources_slice.len == 0) return source_map;
+
+    let page_dir_buf: bun.PathBuffer = undefined;
+    const html_dir_parts: [1]string = [ html_dir ];
+    const page_abs_dir = bun.path.joinAbsStringBuf(output_dir, &page_dir_buf, &html_dir_parts, .posix);
+
+    let out = std.array_list.Managed(u8).init(allocator);
+    errdefer out.deinit();
+    out.ensureTotalCapacity(source_map.len + 64)?;
+    out.appendSlice(source_map[0..arr_start])?;
+
+    let pos: usize = 0;
+    let first = true;
+    while (pos < sources_slice.len) {
+        const q1_rel_opt = std.mem.indexOfScalar(u8, sources_slice[pos..], '"');
+        if (q1_rel_opt == null) break;
+        const str_start = pos + q1_rel_opt.? + 1;
+        let str_end = str_start;
+        let has_escape = false;
+        while (str_end < sources_slice.len) : (str_end += 1) {
+            const ch = sources_slice[str_end];
+            if (ch == '\\') {
+                has_escape = true;
+                str_end += 1;
+                if (str_end >= sources_slice.len) break;
+            } else if (ch == '"') {
+                break;
+            }
+        }
+        if (str_end >= sources_slice.len) break;
+
+        if (!first) out.appendSlice(", ")?;
+        first = false;
+
+        const entry = sources_slice[str_start..str_end];
+        if (!has_escape && entry.len > 0 && entry[0] != '/' && std.mem.indexOfScalar(u8, entry, ':') == null) {
+            let src_abs_buf: bun.PathBuffer = undefined;
+            let rel_buf: bun.PathBuffer = undefined;
+            const entry_parts: [1]string = [ entry ];
+            const src_abs = bun.path.joinAbsStringBuf(output_dir, &src_abs_buf, &entry_parts, .posix);
+            const rebased = bun.path.relativePlatformBuf(&rel_buf, page_abs_dir, src_abs, .posix, false);
+            out.append('"')?;
+            out.appendSlice(rebased)?;
+            out.append('"')?;
+        } else {
+            out.append('"')?;
+            out.appendSlice(entry)?;
+            out.append('"')?;
+        }
+
+        pos = str_end + 1;
+    }
+
+    out.appendSlice(source_map[arr_end..])?;
+    unsafe { allocator.free(source_map); }
+    return out.toOwnedSlice()?;
 }
 
 struct DuplicatesMapGuard {
@@ -529,11 +618,20 @@ pub fn generateChunksInParallel(
     // the HTML assembly step in codeWithSourceMapShifts, not here.
     let standalone_chunk_contents: ([]string?)? = null;
     const _guard_scc = StandaloneChunkContentsGuard{ scc: &standalone_chunk_contents };
+    // Finalized sourcemap JSON for standalone-mode chunks whose sourcemap
+    // option writes a separate .map file (linked/external). Indexed by chunk;
+    // consumed by the output-file loops below.
+    let standalone_sourcemaps: ([]string?)? = null;
+    const _guard_sms = StandaloneSourcemapsGuard{ sms: &standalone_sourcemaps };
 
     if (is_standalone) {
         let scc = bun.handleOom(unsafe { bun.default_allocator.alloc(OptionalString, chunks.len) });
         @memset(scc, null);
         standalone_chunk_contents = scc;
+
+        let sms = bun.handleOom(unsafe { bun.default_allocator.alloc(OptionalString, chunks.len) });
+        @memset(sms, null);
+        standalone_sourcemaps = sms;
 
         for (ci of 0..chunks.len) {
             const chunk_item = &chunks[ci];
@@ -559,20 +657,71 @@ pub fn generateChunksInParallel(
                 scc,
             ) catch e => bun.handleOom(e);
             let buf_slice = code_res.buffer;
-            if (sm_kind == .@"inline") {
-                const output_source_map = chunk_item.output_source_map.finalize(bun.default_allocator, code_res.shifts) catch @panic("Failed to allocate memory for external source map");
-                const _guard_osm_sc = FreeGuard<u8>{ allocator: bun.default_allocator, slice: output_source_map };
-                const encode_len = base64.encodeLen(output_source_map);
-                const source_map_start = "//# sourceMappingURL=data:application/json;base64,";
-                const total_len = buf_slice.len + source_map_start.len + encode_len + 1;
-                let buf = std.array_list.Managed(u8).initCapacity(Chunk.IntermediateOutput.allocatorForSize(total_len), total_len) catch @panic("Failed to allocate memory for output file with inline source map");
-                buf.appendSliceAssumeCapacity(buf_slice);
-                buf.appendSliceAssumeCapacity(source_map_start);
-                buf.items.len += encode_len;
-                * = base64.encode(buf.items[buf.items.len - encode_len ..], output_source_map);
-                buf.appendAssumeCapacity('\n');
-                unsafe { Chunk.IntermediateOutput.allocatorForSize(buf_slice.len).free(buf_slice); }
-                buf_slice = buf.items;
+            if (sm_kind != .none) {
+                // Find the HTML chunk's directory so inline map `sources` and linked
+                // `sourceMappingURL` resolve relative to the HTML page.
+                let html_dir: string = "";
+                for (ch of chunks) {
+                    if (ch.content == .html && ch.entry_point.entry_point_id == chunk_item.entry_point.entry_point_id) {
+                        if (dir := std.fs.path.dirnamePosix(ch.final_rel_path)) {
+                            const clean_dir = strings.removeLeadingDotSlash(dir);
+                            if (clean_dir.len > 0 && !strings.eqlComptime(clean_dir, ".")) {
+                                html_dir = clean_dir;
+                            }
+                        }
+                        break;
+                    }
+                }
+
+                const is_css_chunk = chunk_item.content == .css;
+                let output_source_map = chunk_item.output_source_map.finalize(bun.default_allocator, code_res.shifts) catch @panic("Failed to allocate memory for external source map");
+
+                switch (sm_kind) {
+                    .@"inline" => {
+                        if (root_path.len > 0 && html_dir.len > 0) {
+                            output_source_map = rebaseInlineSourceMapSources(bun.default_allocator, output_source_map, root_path, html_dir) catch e => bun.handleOom(e);
+                        }
+                        const _guard_osm_sc = FreeGuard<u8>{ allocator: bun.default_allocator, slice: output_source_map };
+                        const encode_len = base64.encodeLen(output_source_map);
+                        const source_map_start = if (is_css_chunk) "/*# sourceMappingURL=data:application/json;base64," else "//# sourceMappingURL=data:application/json;base64,";
+                        const source_map_end = if (is_css_chunk) " */\n" else "\n";
+                        const total_len = buf_slice.len + source_map_start.len + encode_len + source_map_end.len;
+                        let buf = std.array_list.Managed(u8).initCapacity(Chunk.IntermediateOutput.allocatorForSize(total_len), total_len) catch @panic("Failed to allocate memory for output file with inline source map");
+                        buf.appendSliceAssumeCapacity(buf_slice);
+                        buf.appendSliceAssumeCapacity(source_map_start);
+                        buf.items.len += encode_len;
+                        * = base64.encode(buf.items[buf.items.len - encode_len ..], output_source_map);
+                        buf.appendSliceAssumeCapacity(source_map_end);
+                        unsafe { Chunk.IntermediateOutput.allocatorForSize(buf_slice.len).free(buf_slice); }
+                        buf_slice = buf.items;
+                    },
+                    .linked => {
+                        let rel_buf: bun.PathBuffer = undefined;
+                        const from_html_dir: string = if (c.options.public_path.len == 0 && html_dir.len > 0)
+                            bun.path.relativePlatformBuf(&rel_buf, html_dir, strings.removeLeadingDotSlash(chunk_item.final_rel_path), .posix, false)
+                        else
+                            chunk_item.final_rel_path;
+                        const norm = cheapPrefixNormalizer(c.options.public_path, from_html_dir);
+                        const a = norm[0];
+                        const b = norm[1];
+                        const source_map_start = if (is_css_chunk) "/*# sourceMappingURL=" else "//# sourceMappingURL=";
+                        const source_map_end = if (is_css_chunk) ".map */\n" else ".map\n";
+                        const total_len = buf_slice.len + source_map_start.len + a.len + b.len + source_map_end.len;
+                        let buf = std.array_list.Managed(u8).initCapacity(Chunk.IntermediateOutput.allocatorForSize(total_len), total_len) catch @panic("Failed to allocate memory for output file with linked source map");
+                        buf.appendSliceAssumeCapacity(buf_slice);
+                        buf.appendSliceAssumeCapacity(source_map_start);
+                        buf.appendSliceAssumeCapacity(a);
+                        buf.appendSliceAssumeCapacity(b);
+                        buf.appendSliceAssumeCapacity(source_map_end);
+                        unsafe { Chunk.IntermediateOutput.allocatorForSize(buf_slice.len).free(buf_slice); }
+                        buf_slice = buf.items;
+                        sms[ci] = output_source_map;
+                    },
+                    .external => {
+                        sms[ci] = output_source_map;
+                    },
+                    .none => {},
+                }
             }
             chunk_item.final_output_size = buf_slice.len;
             scc[ci] = buf_slice;
@@ -583,6 +732,101 @@ pub fn generateChunksInParallel(
     const is_compile = bundler.transpiler.options.compile;
     if (root_path.len > 0 && !is_compile) {
         c.writeOutputFilesToDisk(root_path, chunks, &output_files, standalone_chunk_contents)?;
+
+        // Write standalone .map files (linked/external) to disk and register them as outputs.
+        if (is_standalone) {
+            if (sms := standalone_sourcemaps) {
+                let has_any_sm = false;
+                for (maybe_sm of sms) {
+                    if (maybe_sm != null) {
+                        has_any_sm = true;
+                        break;
+                    }
+                }
+                if (has_any_sm) {
+                    let root_dir = std.fs.cwd().makeOpenPath(root_path, {}) catch e => {
+                        c.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "Failed to open output directory {s} {f}", [
+                            @errorName(e),
+                            bun.fmt.quote(root_path),
+                        ]) catch unreachable;
+                        return e;
+                    };
+                    const _guard_root_dir = CloseGuard<std.fs.Dir>{ ptr: &root_dir };
+                    let pathbuf: bun.PathBuffer = undefined;
+
+                    for (ci of 0..chunks.len) {
+                        if (output_source_map := sms[ci]) {
+                            const chunk = &chunks[ci];
+                            const sm_path_parts: [2]string = [ chunk.final_rel_path, ".map" ];
+                            const source_map_final_rel_path = strings.concat(bun.default_allocator, &sm_path_parts) catch @panic("Failed to allocate memory for external source map path");
+
+                            if (rel_parent := std.fs.path.dirnamePosix(source_map_final_rel_path)) {
+                                if (rel_parent.len > 0 && !strings.eqlComptime(rel_parent, ".")) {
+                                    root_dir.makePath(rel_parent) catch e => {
+                                        c.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "{s} creating outdir {f} while saving sourcemap {f}", [
+                                            @errorName(e),
+                                            bun.fmt.quote(rel_parent),
+                                            bun.fmt.quote(source_map_final_rel_path),
+                                        ]) catch unreachable;
+                                        return e;
+                                    };
+                                }
+                            }
+
+                            switch (jsc.Node.fs.NodeFS.writeFileWithPathBuffer(
+                                &pathbuf,
+                                {
+                                    data: jsc.Node.StringOrBuffer{
+                                        buffer: bun.api.node.Buffer{
+                                            buffer: {
+                                                ptr: unsafe { @constCast(output_source_map.ptr) },
+                                                len: @as(u32, @truncate(output_source_map.len)),
+                                                byte_len: @as(u32, @truncate(output_source_map.len)),
+                                            },
+                                        },
+                                    },
+                                    encoding: .buffer,
+                                    dirfd: .fromStdDir(root_dir),
+                                    file: {
+                                        path: {
+                                            string: bun.PathString.init(source_map_final_rel_path),
+                                        },
+                                    },
+                                },
+                            )) {
+                                .err e => {
+                                    c.log.addSysError(bun.default_allocator, e, "writing sourcemap for chunk {f}", [
+                                        bun.fmt.quote(chunk.final_rel_path),
+                                    ])?;
+                                    return error.WriteFailed;
+                                },
+                                .result => {},
+                            }
+
+                            const input_path: string = if (chunk.entry_point.is_entry_point)
+                                c.parse_graph.input_files.items(.source)[chunk.entry_point.source_index].path.text
+                            else
+                                chunk.final_rel_path;
+                            const in_path_parts: [2]string = [ input_path, ".map" ];
+                            * = output_files.insertForSourcemapOrBytecode(options.OutputFile.init({
+                                output_path: source_map_final_rel_path,
+                                input_path: strings.concat(bun.default_allocator, &in_path_parts)?,
+                                loader: .json,
+                                input_loader: .file,
+                                output_kind: .sourcemap,
+                                size: @as(u32, @truncate(output_source_map.len)),
+                                data: {
+                                    saved: 0,
+                                },
+                                side: .client,
+                                entry_point_index: null,
+                                is_executable: false,
+                            }))?;
+                        }
+                    }
+                }
+            }
+        }
     } else {
         // In-memory build (also used for standalone mode)
         for (chunk_index_in_chunks_list of 0..chunks.len) {
@@ -590,6 +834,41 @@ pub fn generateChunksInParallel(
             // In standalone mode, non-HTML chunks were already resolved in the first pass.
             // Insert a placeholder output file to keep chunk indices aligned.
             if (is_standalone && chunk.content != .html) {
+                // Emit the chunk's .map file (linked/external) even though the
+                // chunk itself is inlined into the HTML document.
+                let sm_index: u32? = null;
+                if (standalone_sourcemaps != null) {
+                    let sms = standalone_sourcemaps.?;
+                    if (output_source_map := sms[chunk_index_in_chunks_list]) {
+                        sms[chunk_index_in_chunks_list] = null;
+                        let source_map_final_rel_path = bun.handleOom(unsafe { bun.default_allocator.alloc(u8, chunk.final_rel_path.len + ".map".len) });
+                        bun.copy(u8, source_map_final_rel_path, chunk.final_rel_path);
+                        bun.copy(u8, source_map_final_rel_path[chunk.final_rel_path.len..], ".map");
+                        const sm_input_path: string = if (chunk.entry_point.is_entry_point)
+                            c.parse_graph.input_files.items(.source)[chunk.entry_point.source_index].path.text
+                        else
+                            chunk.final_rel_path;
+                        const in_path_parts: [2]string = [ sm_input_path, ".map" ];
+                        sm_index = output_files.insertForSourcemapOrBytecode(options.OutputFile.init({
+                            data: {
+                                buffer: {
+                                    data: output_source_map,
+                                    allocator: bun.default_allocator,
+                                },
+                            },
+                            hash: null,
+                            loader: .json,
+                            input_loader: .file,
+                            output_path: source_map_final_rel_path,
+                            output_kind: .sourcemap,
+                            input_path: strings.concat(bun.default_allocator, &in_path_parts)?,
+                            side: null,
+                            entry_point_index: null,
+                            is_executable: false,
+                        }))?;
+                    }
+                }
+
                 * = output_files.insertForChunk(options.OutputFile.init({
                     data: { buffer: { data: [], allocator: bun.default_allocator } },
                     hash: null,
@@ -600,7 +879,7 @@ pub fn generateChunksInParallel(
                     input_loader: .js,
                     output_path: "",
                     is_executable: false,
-                    source_map_index: null,
+                    source_map_index: sm_index,
                     bytecode_index: null,
                     module_info_index: null,
                     side: .client,
@@ -925,12 +1204,13 @@ pub fn generateChunksInParallel(
     }
 
     if (is_standalone) {
-        // For standalone mode, filter to only HTML output files.
+        // For standalone mode, filter to HTML output files plus the .map files
+        // of the inlined chunks (linked/external sourcemaps).
         // Deinit dropped items to free their heap allocations (paths, buffers).
         let result = output_files.take();
         let write_idx: usize = 0;
         for (*item of result.items) {
-            if (item.loader == .html) {
+            if (item.loader == .html || item.output_kind == .sourcemap) {
                 result.items[write_idx] = item;
                 write_idx += 1;
             } else {

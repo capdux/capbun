@@ -57,7 +57,7 @@ pub fn toIncludeRepeated(client: *Expect, globalThis: *JSGlobalObject, callFrame
         return JSValue.js_undefined;
     }
 
-    let formatter_guard = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+    let formatter_guard = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
     const expect_string_fmt = expect_string.toFmt(&formatter_guard.val);
     const substring_fmt = substring.toFmt(&formatter_guard.val);
     const times_fmt = count.toFmt(&formatter_guard.val);
@@ -96,6 +96,7 @@ pub fn toIncludeRepeated(client: *Expect, globalThis: *JSGlobalObject, callFrame
 }
 
 import bun from "bun";
+import dom_format from "../../runtime/test_runner/dom_format.zig";
 
 const jsc = bun.jsc;
 const CallFrame = bun.jsc.CallFrame;

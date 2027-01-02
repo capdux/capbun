@@ -109,28 +109,329 @@ struct ImportedByGuard {
     }
 }
 
+struct WithAttr {
+    key: []const u8,
+    value: []const u8,
+}
+
+fn isJsIdentChar(c: u8): bool {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_' || c == '$';
+}
+
+fn skipWsAndComments(src: []const u8, start: usize): usize {
+    let i = start;
+    while (i < src.len) {
+        const c = src[i];
+        if (c == ' ' || c == '\t' || c == '\n' || c == '\r') {
+            i += 1;
+            continue;
+        }
+        if (c == '/' && i + 1 < src.len) {
+            if (src[i + 1] == '/') {
+                i += 2;
+                while (i < src.len && src[i] != '\n') : (i += 1) {}
+                continue;
+            }
+            if (src[i + 1] == '*') {
+                i += 2;
+                while (i + 1 < src.len && !(src[i] == '*' && src[i + 1] == '/')) : (i += 1) {}
+                if (i + 1 < src.len) i += 2;
+                continue;
+            }
+        }
+        break;
+    }
+    return i;
+}
+
+struct ParsedJsStr {
+    text: []const u8,
+    end: usize,
+}
+
+fn parseJsStringLit(allocator: std.mem.Allocator, src: []const u8, pos: usize): ParsedJsStr? {
+    if (pos >= src.len) return null;
+    const quote = src[pos];
+    if (quote != '"' && quote != '\'') return null;
+    let i = pos + 1;
+    let has_escape = false;
+    while (i < src.len) {
+        const c = src[i];
+        if (c == '\\') {
+            has_escape = true;
+            i += 2;
+            continue;
+        }
+        if (c == quote) {
+            if (!has_escape) {
+                return ParsedJsStr{ text: src[pos + 1 .. i], end: i + 1 };
+            }
+            let out = std.array_list.Managed(u8).init(allocator);
+            let j = pos + 1;
+            while (j < i) {
+                if (src[j] == '\\' && j + 1 < i) {
+                    j += 1;
+                    const esc = src[j];
+                    j += 1;
+                    if (esc == 'n') {
+                        out.append('\n') catch return null;
+                    } else if (esc == 'r') {
+                        out.append('\r') catch return null;
+                    } else if (esc == 't') {
+                        out.append('\t') catch return null;
+                    } else if (esc == 'b') {
+                        out.append(0x08) catch return null;
+                    } else if (esc == 'f') {
+                        out.append(0x0c) catch return null;
+                    } else if (esc == '0') {
+                        out.append(0) catch return null;
+                    } else if (esc == 'u' && j < i && src[j] == '{') {
+                        j += 1;
+                        const hex_start = j;
+                        while (j < i && src[j] != '}') : (j += 1) {}
+                        const cp = std.fmt.parseInt(u21, src[hex_start..j], 16) catch return null;
+                        if (j < i && src[j] == '}') j += 1;
+                        let ubuf: [4]u8 = undefined;
+                        const ulen = std.unicode.utf8Encode(cp, &ubuf) catch return null;
+                        out.appendSlice(ubuf[0..ulen]) catch return null;
+                    } else if (esc == 'u' && j + 4 <= i) {
+                        const cp = std.fmt.parseInt(u21, src[j .. j + 4], 16) catch return null;
+                        j += 4;
+                        let ubuf: [4]u8 = undefined;
+                        const ulen = std.unicode.utf8Encode(cp, &ubuf) catch return null;
+                        out.appendSlice(ubuf[0..ulen]) catch return null;
+                    } else if (esc == 'x' && j + 2 <= i) {
+                        const cp = std.fmt.parseInt(u21, src[j .. j + 2], 16) catch return null;
+                        j += 2;
+                        let ubuf: [4]u8 = undefined;
+                        const ulen = std.unicode.utf8Encode(cp, &ubuf) catch return null;
+                        out.appendSlice(ubuf[0..ulen]) catch return null;
+                    } else {
+                        out.append(esc) catch return null;
+                    }
+                } else {
+                    out.append(src[j]) catch return null;
+                    j += 1;
+                }
+            }
+            return ParsedJsStr{ text: out.items, end: i + 1 };
+        }
+        i += 1;
+    }
+    return null;
+}
+
+fn parseAttrObject(allocator: std.mem.Allocator, src: []const u8, start: usize): ([]const WithAttr)? {
+    if (start >= src.len || src[start] != '{') return null;
+    let i = start + 1;
+    let attrs = std.array_list.Managed(WithAttr).init(allocator);
+    while (true) {
+        i = skipWsAndComments(src, i);
+        if (i >= src.len) return null;
+        if (src[i] == '}') return attrs.items;
+
+        let key: []const u8 = "";
+        if (src[i] == '"' || src[i] == '\'') {
+            const parsed_k = parseJsStringLit(allocator, src, i) ?? return null;
+            key = parsed_k.text;
+            i = parsed_k.end;
+        } else {
+            const kstart = i;
+            while (i < src.len && isJsIdentChar(src[i])) : (i += 1) {}
+            if (i == kstart) return null;
+            key = src[kstart..i];
+        }
+
+        i = skipWsAndComments(src, i);
+        if (i >= src.len || src[i] != ':') return null;
+        i = skipWsAndComments(src, i + 1);
+        const parsed_v = parseJsStringLit(allocator, src, i) ?? return null;
+        i = parsed_v.end;
+
+        attrs.append(WithAttr{ key: key, value: parsed_v.text }) catch return null;
+
+        i = skipWsAndComments(src, i);
+        if (i < src.len && src[i] == ',') {
+            i += 1;
+            continue;
+        }
+        if (i < src.len && src[i] == '}') return attrs.items;
+        return null;
+    }
+}
+
+fn skipJsValue(src: []const u8, start: usize): usize {
+    let i = start;
+    let depth: usize = 0;
+    while (i < src.len) {
+        const c = src[i];
+        if (c == '"' || c == '\'' || c == '`') {
+            const q = c;
+            i += 1;
+            while (i < src.len) {
+                if (src[i] == '\\') {
+                    i += 2;
+                    continue;
+                }
+                if (src[i] == q) {
+                    i += 1;
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if (c == '{' || c == '[' || c == '(') {
+            depth += 1;
+            i += 1;
+            continue;
+        }
+        if (c == '}' || c == ']' || c == ')') {
+            if (depth == 0) return i;
+            depth -= 1;
+            i += 1;
+            continue;
+        }
+        if (c == ',' && depth == 0) return i;
+        i += 1;
+    }
+    return i;
+}
+
+fn extractWrittenImportAttributes(allocator: std.mem.Allocator, contents: []const u8, range: bun.logger.Range): []const WithAttr {
+    let empty: [0]WithAttr = undefined;
+    if (range.loc.start < 0 || range.len <= 0) return empty[0..0];
+    const end_pos: usize = @intCast(range.loc.start + range.len);
+    if (end_pos >= contents.len) return empty[0..0];
+
+    let i = skipWsAndComments(contents, end_pos);
+    if (i >= contents.len) return empty[0..0];
+
+    // Static import/export: `... "spec" with { ... }` or `assert { ... }`
+    if (i + 4 <= contents.len && std.mem.eql(u8, contents[i .. i + 4], "with") &&
+        (i + 4 == contents.len || !isJsIdentChar(contents[i + 4])))
+    {
+        i = skipWsAndComments(contents, i + 4);
+        if (i < contents.len && contents[i] == '{') {
+            if (attrs := parseAttrObject(allocator, contents, i)) return attrs;
+        }
+        return empty[0..0];
+    }
+    if (i + 6 <= contents.len && std.mem.eql(u8, contents[i .. i + 6], "assert") &&
+        (i + 6 == contents.len || !isJsIdentChar(contents[i + 6])))
+    {
+        i = skipWsAndComments(contents, i + 6);
+        if (i < contents.len && contents[i] == '{') {
+            if (attrs := parseAttrObject(allocator, contents, i)) return attrs;
+        }
+        return empty[0..0];
+    }
+
+    // Dynamic import: `import("spec", { with: { ... } })`
+    if (contents[i] == ',') {
+        i = skipWsAndComments(contents, i + 1);
+        if (i < contents.len && contents[i] == '{') {
+            i += 1;
+            while (true) {
+                i = skipWsAndComments(contents, i);
+                if (i >= contents.len || contents[i] == '}') break;
+
+                let key: []const u8 = "";
+                if (contents[i] == '"' || contents[i] == '\'') {
+                    const pk = parseJsStringLit(allocator, contents, i) ?? break;
+                    key = pk.text;
+                    i = pk.end;
+                } else {
+                    const kstart = i;
+                    while (i < contents.len && isJsIdentChar(contents[i])) : (i += 1) {}
+                    if (i == kstart) break;
+                    key = contents[kstart..i];
+                }
+
+                i = skipWsAndComments(contents, i);
+                if (i >= contents.len || contents[i] != ':') break;
+                i = skipWsAndComments(contents, i + 1);
+
+                if ((std.mem.eql(u8, key, "with") || std.mem.eql(u8, key, "assert")) &&
+                    i < contents.len && contents[i] == '{')
+                {
+                    if (attrs := parseAttrObject(allocator, contents, i)) return attrs;
+                    break;
+                }
+
+                i = skipJsValue(contents, i);
+                if (i < contents.len && contents[i] == ',') {
+                    i += 1;
+                    continue;
+                }
+                break;
+            }
+        }
+    }
+
+    return empty[0..0];
+}
+
+fn writeWith(buf: *std.array_list.Managed(u8), attrs: []const WithAttr, loader: bun.options.Loader?): !void {
+    if (attrs.len > 0) {
+        buf.appendSlice(",\n          \"with\": { ")?;
+        const w = buf.writer();
+        let idx: usize = 0;
+        for (attr of attrs) {
+            if (idx > 0) buf.appendSlice(", ")?;
+            idx += 1;
+            w.print("{f}: {f}", .{
+                bun.fmt.formatJSONStringUTF8(attr.key, .{}),
+                bun.fmt.formatJSONStringUTF8(attr.value, .{}),
+            })?;
+        }
+        buf.appendSlice(" }")?;
+        return;
+    }
+    if (ld := loader) {
+        const with_type: ([]const u8)? = switch (ld) {
+            .json => "json",
+            .toml => "toml",
+            .text => "text",
+            else => null,
+        };
+        if (wt := with_type) {
+            buf.appendSlice(",\n          \"with\": { \"type\": \"")?;
+            buf.appendSlice(wt)?;
+            buf.appendSlice("\" }")?;
+        }
+    }
+}
+
 fn inputDisplayPath(c: *const LinkerContext, source: *const bun.logger.Source, dup_paths: (*const bun.StringHashMap(void))?): []const u8 {
     let pretty = source.path.pretty;
-    if (std.mem.endsWith(u8, pretty, "' }")) {
-        if (idx := std.mem.lastIndexOf(u8, pretty, " with { type: '")) {
-            let is_dup = false;
-            if (dp := dup_paths) {
-                is_dup = dp.contains(source.path.text);
-            } else {
-                const sources = c.parse_graph.input_files.items(.source);
-                let count: usize = 0;
-                for (s of sources) {
-                    if (std.mem.eql(u8, s.path.text, source.path.text)) {
-                        count += 1;
-                        if (count > 1) {
-                            is_dup = true;
-                            break;
+    if (idx := std.mem.lastIndexOf(u8, pretty, " with { type: '")) {
+        const after_prefix = pretty[idx + 15 ..];
+        if (end_rel := std.mem.indexOf(u8, after_prefix, "' }")) {
+            const tail = after_prefix[end_rel + 3 ..];
+            if (tail.len == 0 || tail[0] == '?' || tail[0] == '#') {
+                let is_dup = false;
+                if (dp := dup_paths) {
+                    is_dup = dp.contains(source.path.text);
+                } else {
+                    const sources = c.parse_graph.input_files.items(.source);
+                    let count: usize = 0;
+                    for (s of sources) {
+                        if (std.mem.eql(u8, s.path.text, source.path.text)) {
+                            count += 1;
+                            if (count > 1) {
+                                is_dup = true;
+                                break;
+                            }
                         }
                     }
                 }
-            }
-            if (!is_dup) {
-                pretty = pretty[0..idx];
+                if (!is_dup) {
+                    pretty = if (tail.len == 0)
+                        pretty[0..idx]
+                    else
+                        std.fmt.allocPrint(c.allocator(), "{s}{s}", .{ pretty[0..idx], tail }) catch pretty[0..idx];
+                }
             }
         }
     }
@@ -362,10 +663,11 @@ pub fn generate(
             }
         }
     }
-    // ...and live files that contribute no code to any chunk (every part tree-shaken).
+    // ...and live files that contribute no code to any chunk (every part tree-shaken),
+    // as well as disabled modules (e.g. package.json "browser": { "ws": false }).
     for (si_item of c.graph.reachable_files) {
         const si = si_item.get();
-        if (si < sources.len && si != 0 && c.graph.files_live.isSet(si)) {
+        if (si < sources.len && si != 0 && (c.graph.files_live.isSet(si) || sources[si].path.is_disabled || bun.strings.eqlComptime(sources[si].path.namespace, "(disabled)"))) {
             seen_sources.set(si);
         }
     }
@@ -486,13 +788,14 @@ pub fn generate(
 
         // Write imports (merged across all grouped source indices with the same path)
         j.pushStatic(",\n      \"imports\": [");
-        let seen_imports = std.StringHashMap(void).init(allocator);
-        defer seen_imports.deinit();
-        let first_import = true;
+        let written_imports = std.array_list.Managed([]const u8).init(allocator);
+        defer written_imports.deinit();
         let cur_si: u32 = source_index;
         while (cur_si != no_next) : (cur_si = next_same_path[cur_si]) {
             if (cur_si < import_records_list.len) {
+                const cur_contents = sources[cur_si].contents;
                 const import_records = import_records_list[cur_si];
+                const written_before = written_imports.items.len;
                 for (record of import_records.slice()) {
                     if (record.kind == .internal) continue;
 
@@ -517,19 +820,12 @@ pub fn generate(
                         }
                     }
 
-                    const igop = seen_imports.getOrPut(imp_path)?;
-                    if (igop.found_existing) continue;
+                    let imp_buf = std.array_list.Managed(u8).init(allocator);
+                    let _guard_imp = ErrDeinitGuard<std.array_list.Managed(u8)>{ ptr: &imp_buf };
 
-                    if (!first_import) {
-                        j.pushStatic(",");
-                    }
-                    first_import = false;
-
-                    j.pushStatic("\n        {\n          \"path\": ");
-                    // Write path with JSON escaping - chunk references (unique_keys) will be resolved
-                    // by breakOutputIntoPieces && code() below
-                    j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(imp_path, .{})})?, allocator);
-                    j.pushStatic(",\n          \"kind\": \"");
+                    imp_buf.appendSlice("\n        {\n          \"path\": ")?;
+                    imp_buf.writer().print("{f}", .{bun.fmt.formatJSONStringUTF8(imp_path, .{})})?;
+                    imp_buf.appendSlice(",\n          \"kind\": \"")?;
                     let is_html_manifest = false;
                     if (record.source_index.isValid()) {
                         const target_idx = record.source_index.get();
@@ -540,48 +836,61 @@ pub fn generate(
                             }
                         }
                     }
-                    j.pushStatic(if (is_html_manifest) "html_manifest" else record.kind.label());
-                    j.pushStatic("\"");
+                    imp_buf.appendSlice(if (is_html_manifest) "html_manifest" else record.kind.label())?;
+                    imp_buf.appendSlice("\"")?;
 
                     // Add "original" field if different from path
                     if (record.original_path.len > 0 && !std.mem.eql(u8, record.original_path, imp_path)) {
-                        j.pushStatic(",\n          \"original\": ");
-                        j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(record.original_path, .{})})?, allocator);
+                        imp_buf.appendSlice(",\n          \"original\": ")?;
+                        imp_buf.writer().print("{f}", .{bun.fmt.formatJSONStringUTF8(record.original_path, .{})})?;
                     }
 
                     if (record.flags.imports_chunk) {
                         if (entry_point := entry_of_chunk.get(record.path.text)) {
                             if (entry_point < sources.len && inputDisplayPath(c, &sources[entry_point], &dup_paths).len > 0) {
-                                j.pushStatic(",\n          \"entryPoint\": ");
-                                j.push(std.fmt.allocPrint(allocator, "{f}", .{bun.fmt.formatJSONStringUTF8(inputDisplayPath(c, &sources[entry_point], &dup_paths), .{})})?, allocator);
+                                imp_buf.appendSlice(",\n          \"entryPoint\": ")?;
+                                imp_buf.writer().print("{f}", .{bun.fmt.formatJSONStringUTF8(inputDisplayPath(c, &sources[entry_point], &dup_paths), .{})})?;
                             }
                         }
                     }
 
                     // Add "external": true for external imports
                     if (record.flags.is_external_without_side_effects || !record.source_index.isValid()) {
-                        j.pushStatic(",\n          \"external\": true");
+                        imp_buf.appendSlice(",\n          \"external\": true")?;
                     }
 
-                    // Add "with" for import attributes (json, toml, text loaders)
-                    if (record.source_index.isValid() && record.source_index.get() < loaders.len) {
-                        const loader = loaders[record.source_index.get()];
-                        const with_type: ([]const u8)? = switch (loader) {
-                            .json => "json",
-                            .toml => "toml",
-                            .text => "text",
-                            else => null,
-                        };
-                        if (wt := with_type) {
-                            j.pushStatic(",\n          \"with\": { \"type\": \"");
-                            j.pushStatic(wt);
-                            j.pushStatic("\" }");
+                    // Add "with" for written import attributes, or fallback to resolved data loader
+                    const target_loader: bun.options.Loader? = if (record.source_index.isValid() && record.source_index.get() < loaders.len)
+                        loaders[record.source_index.get()]
+                    else
+                        null;
+                    const written_attrs = extractWrittenImportAttributes(allocator, cur_contents, record.range);
+                    writeWith(&imp_buf, written_attrs, target_loader)?;
+
+                    imp_buf.appendSlice("\n        }")?;
+
+                    let is_dup_cross = false;
+                    for (prev of written_imports.items[0..written_before]) {
+                        if (std.mem.eql(u8, prev, imp_buf.items)) {
+                            is_dup_cross = true;
+                            break;
                         }
                     }
-
-                    j.pushStatic("\n        }");
+                    if (!is_dup_cross) {
+                        _guard_imp.disarm();
+                        written_imports.append(imp_buf.toOwnedSlice()?)?;
+                    } else {
+                        imp_buf.deinit();
+                        _guard_imp.disarm();
+                    }
                 }
             }
+        }
+        let wi: usize = 0;
+        for (imp_json of written_imports.items) {
+            if (wi > 0) j.pushStatic(",");
+            wi += 1;
+            j.push(imp_json, allocator);
         }
         j.pushStatic("\n      ]");
 

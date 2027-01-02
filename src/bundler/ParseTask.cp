@@ -865,8 +865,11 @@ fn getAST(
             ast.import_records = import_records;
             return ast;
         },
+        .empty => {
+            return getEmptyAST(log, transpiler, opts, allocator, source, E.Object)?;
+        },
         // TODO:
-        .dataurl, .base64, .bunsh, .empty => {
+        .dataurl, .base64, .bunsh => {
             return getEmptyAST(log, transpiler, opts, allocator, source, E.String)?;
         },
         .file, .wasm, .copy => {

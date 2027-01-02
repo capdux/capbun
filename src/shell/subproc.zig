@@ -568,7 +568,7 @@ pub fn init(stdio: Stdio, event_loop: jsc.EventLoopHandle, subprocess: *ShellSub
             _ = assertStdioResult(result);
             if (Environment.isWindows) {
                 switch (stdio) {
-.pipe, .readable_stream => {
+.pipe, .readable_stream, .file_slice => {
 if ((result == .buffer)) {
                     const pipe = jsc.WebCore.FileSink.createWithPipe(event_loop, result.buffer);
                     switch (pipe.writer.startWithCurrentPipe()) {
@@ -603,7 +603,7 @@ return .inherit;
 .memfd, .path, .ignore => {
 return SubprocWritable{ .ignore = undefined };
 },
-.ipc, .capture => {
+.ipc, .capture, .socket_fd => {
 return SubprocWritable{ .ignore = undefined };
 },
 }
@@ -634,10 +634,10 @@ return .inherit;
 .path, .ignore => {
 return SubprocWritable{ .ignore = undefined };
 },
-.ipc, .capture => {
+.ipc, .capture, .socket_fd => {
 return SubprocWritable{ .ignore = undefined };
 },
-.readable_stream => {
+.readable_stream, .file_slice => {
 _ = @panic("Unimplemented stdin readable_stream");
 },
 }
@@ -793,7 +793,7 @@ const readable = SubprocReadable{ .pipe = PipeReader.create(event_loop, process,
                 return readable;
 },
 .capture => SubprocReadable{ .pipe = PipeReader.create(event_loop, process, result, shellio, out_type) },
-.readable_stream => SubprocReadable{ .ignore = {} },
+.readable_stream, .file_slice, .socket_fd => SubprocReadable{ .ignore = {} },
 });
             }
             return (switch (stdio) {
@@ -810,7 +810,7 @@ const readable = SubprocReadable{ .pipe = PipeReader.create(event_loop, process,
             return readable;
 },
 .capture => SubprocReadable{ .pipe = PipeReader.create(event_loop, process, result, shellio, out_type) },
-.readable_stream => SubprocReadable{ .ignore = undefined },
+.readable_stream, .file_slice, .socket_fd => SubprocReadable{ .ignore = undefined },
 });
     }
     

@@ -363,6 +363,7 @@ pub enum Tag: u8 {
     kill,
     waitpid,
     posix_spawn,
+    clone3,
     getaddrinfo,
     writev,
     pwritev,
@@ -1871,48 +1872,141 @@ pub fn access(path: bun.OSPathSliceZ, mode: i32): Maybe(void) {
     resolve: u64,
 }
 
+pub const RESOLVE_NO_MAGICLINKS: u64 = 0x02;
+pub const RESOLVE_NO_SYMLINKS: u64 = 0x04;
+pub const RESOLVE_BENEATH: u64 = 0x08;
+pub const RESOLVE_IN_ROOT: u64 = 0x10;
+
+let android_kernel_state: std.atomic.Value(u8) = std.atomic.Value(u8).init(0);
 let openat2_unavailable: std.atomic.Value(bool) = std.atomic.Value(bool).init(false);
+
+/// Android's seccomp answers `openat2`/`fchmodat2` with SIGSYS; Termux runs the linux build.
+pub fn isAndroidKernel(): bool {
+    if (comptime !Environment.isLinux) return false;
+    const cached = android_kernel_state.load(.monotonic);
+    if (cached != 0) return cached == 2;
+
+    let detected = false;
+    const u = std.posix.uname();
+    const rel = bun.sliceTo(&u.release, 0);
+    if (bun.strings.containsCaseInsensitiveASCII(rel, "android")) {
+        detected = true;
+    } else if (root := std.posix.getenv("ANDROID_ROOT")) {
+        if (root.len > 0) {
+            const suffix = "/bin/linker64";
+            let buf: bun.PathBuffer = undefined;
+            if (root.len + suffix.len < buf.len) {
+                @memcpy(buf[0..root.len], root);
+                @memcpy(buf[root.len..root.len + suffix.len], suffix);
+                buf[root.len + suffix.len] = 0;
+                const linker_z: [:0]const u8 = buf[0..root.len + suffix.len :0];
+                switch (faccessat(.cwd(), linker_z)) {
+                    .result ok => { detected = ok; },
+                    .err => {},
+                }
+            }
+        }
+    }
+    android_kernel_state.store(if (detected) 2 else 1, .monotonic);
+    return detected;
+}
+
+pub fn openat2(dirfd: bun.FD, file_path: [:0]const u8, flags_: i32, perm: bun.Mode, resolve: u64): Maybe(bun.FD) {
+    if (comptime !Environment.isLinux) {
+        return {
+            err: {
+                errno: @intFromEnum(E.NOSYS),
+                syscall: .open,
+                path: file_path,
+            },
+        };
+    }
+    if (isAndroidKernel() || bun.env_var.feature_flag.BUN_FEATURE_FLAG_DISABLE_RESOLVE_BENEATH.get()) {
+        return {
+            err: {
+                errno: @intFromEnum(E.NOSYS),
+                syscall: .open,
+                path: file_path,
+            },
+        };
+    }
+    const flags = flags_ | bun.O.CLOEXEC;
+    let how = LinuxOpenHow{
+        flags: @as(u64, @as(u32, @bitCast(bun.O.toPacked(flags)))),
+        mode: @as(u64, @as(u32, @intCast(perm & 0o7777))),
+        resolve: resolve,
+    };
+    while (true) {
+        const rc = unsafe {
+            std.os.linux.syscall4(
+                .openat2,
+                @as(usize, @bitCast(@as(isize, dirfd.cast()))),
+                @intFromPtr(file_path.ptr),
+                @intFromPtr(&how),
+                @sizeOf(LinuxOpenHow),
+            )
+        };
+        const err_code = sys.getErrno(rc);
+        switch (err_code) {
+            .SUCCESS => return { result: .fromNative(@as(i32, @intCast(rc))) },
+            .INTR => continue,
+            else => return {
+                err: {
+                    errno: @truncate(@intFromEnum(err_code)),
+                    syscall: .open,
+                    path: file_path,
+                },
+            },
+        }
+    }
+}
+
+pub fn openat2Beneath(dirfd: bun.FD, file_path: [:0]const u8, flags_: i32, perm: bun.Mode): Maybe(bun.FD) {
+    return openat2(dirfd, file_path, flags_, perm, RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS);
+}
+
+pub fn openat2IfAvailable(dirfd: bun.FD, file_path: [:0]const u8, flags_: i32, perm: bun.Mode, resolve: u64): Maybe(bun.FD)? {
+    if (comptime !Environment.isLinux) return null;
+    if (openat2_unavailable.load(.monotonic)) return null;
+
+    let res: Maybe(bun.FD) = {
+        err: {
+            errno: @intFromEnum(E.AGAIN),
+            syscall: .open,
+            path: file_path,
+        },
+    };
+    let attempt: u32 = 0;
+    while (attempt < 4) : (attempt += 1) {
+        res = openat2(dirfd, file_path, flags_, perm, resolve);
+        if (res != .err || res.err.getErrno() != .AGAIN) break;
+    }
+    if (res == .err) {
+        const e = res.err.getErrno();
+        if (e == .NOSYS || e == .PERM || e == .INVAL || e == .@"2BIG") {
+            const probe = openat2(dirfd, ".", bun.O.PATH | bun.O.DIRECTORY | bun.O.CLOEXEC, 0, resolve);
+            if (probe == .err) {
+                const pe = probe.err.getErrno();
+                if (pe == .NOSYS || pe == .PERM || pe == .INVAL || pe == .@"2BIG") {
+                    openat2_unavailable.store(true, .monotonic);
+                    return null;
+                }
+            } else {
+                probe.result.close();
+            }
+            return res;
+        }
+    }
+    return res;
+}
 
 pub fn openat2InRoot(dirfd: bun.FD, file_path: [:0]const u8, flags_: i32, perm: bun.Mode): Maybe(bun.FD) {
     const flags = flags_ | bun.O.CLOEXEC;
     if (comptime !Environment.isLinux) {
         return openat(dirfd, file_path, flags, perm);
     }
-    if (!openat2_unavailable.load(.monotonic)) {
-        const RESOLVE_NO_MAGICLINKS: u64 = 0x02;
-        const RESOLVE_IN_ROOT: u64 = 0x10;
-        let how = LinuxOpenHow{
-            flags: @as(u64, @as(u32, @bitCast(bun.O.toPacked(flags)))),
-            mode: @as(u64, @as(u32, @intCast(perm))),
-            resolve: RESOLVE_IN_ROOT | RESOLVE_NO_MAGICLINKS,
-        };
-        while (true) {
-            const rc = unsafe {
-                std.os.linux.syscall4(
-                    .openat2,
-                    @as(usize, @bitCast(@as(isize, dirfd.cast()))),
-                    @intFromPtr(file_path.ptr),
-                    @intFromPtr(&how),
-                    @sizeOf(LinuxOpenHow),
-                )
-            };
-            const err_code = sys.getErrno(rc);
-            switch (err_code) {
-                .SUCCESS => return { result: .fromNative(@as(i32, @intCast(rc))) },
-                .INTR => continue,
-                .NOSYS, .INVAL, .@"2BIG" => {
-                    openat2_unavailable.store(true, .monotonic);
-                    break;
-                },
-                else => return {
-                    err: {
-                        errno: @truncate(@intFromEnum(err_code)),
-                        syscall: .open,
-                        path: file_path,
-                    },
-                },
-            }
-        }
+    if (res := openat2IfAvailable(dirfd, file_path, flags, perm, RESOLVE_IN_ROOT | RESOLVE_NO_MAGICLINKS)) {
+        return res;
     }
     return openat(dirfd, file_path, flags, perm);
 }

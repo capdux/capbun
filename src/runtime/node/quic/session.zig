@@ -1412,10 +1412,29 @@ if ((!self.hasListener(LISTENER_FLAG_PATH_VALIDATION))) {
     }
     
 pub fn maybeReportHandshake(self: *QuicSession, global: *JSGlobalObject, ok: bool) void {
-            if (self.handshake_reported) {
+            if ((self.handshake_reported or self.destroyed)) {
                 return;
             }
             self.handshake_reported = true;
+            const verify_client = (if (self.endpoint_ptr) |ep| ep.verifyClient() else false);
+            const snap_has_peer_cert = (if (self.inner.hsk_snapshot) |snap| (snap.peer_cert_der != null) else false);
+            var cert_ok = true;
+            _ = &cert_ok;
+            if (((ok and self.is_server) and verify_client)) {
+                cert_ok = snap_has_peer_cert;
+            }
+            if ((!cert_ok)) {
+                self.peer_cert_rejected = true;
+            }
+            const open_allowed = (ok and (!self.peer_cert_rejected));
+            const max_dg: u16 = (if (ok) (if (self.inner.hsk_snapshot) |snap| (if (snap.peer_transport_params) |tp| @intCast(@min((tp.max_datagram_frame_size -| DATAGRAM_FRAME_OVERHEAD), DATAGRAM_PAYLOAD_BUDGET)) else 0) else 0) else 0);
+            if (self.state) |st| {
+                _ = &st;
+                st.handshake_completed = (if (ok) 1 else 0);
+                st.handshake_confirmed = (if (ok) 1 else 0);
+                st.stream_open_allowed = (if (open_allowed) 1 else 0);
+                st.max_datagram_size = max_dg;
+            }
             if ((!ok)) {
                 if (self.is_server) {
                     return;
@@ -1423,7 +1442,9 @@ pub fn maybeReportHandshake(self: *QuicSession, global: *JSGlobalObject, ok: boo
                 self.handshake_pending_ok = false;
                 return;
             }
-            _ = self.writeStat(IDX_STATS_SESSION_HANDSHAKE_COMPLETED_AT, quic.nowNs());
+            const now = quic.nowNs();
+            _ = self.writeStat(IDX_STATS_SESSION_HANDSHAKE_COMPLETED_AT, now);
+            _ = self.writeStat(IDX_STATS_SESSION_HANDSHAKE_CONFIRMED_AT, now);
             var sni = JSValue.js_undefined;
             _ = &sni;
             var cipher = JSValue.js_undefined;
@@ -1520,11 +1541,8 @@ pub fn maybeReportHandshake(self: *QuicSession, global: *JSGlobalObject, ok: boo
                 }
             }
             const is_http = (if (self.endpoint_ptr) |ep| ep.isHttp(self.is_server) else false);
-            const max_dg: u16 = (if (self.inner.hsk_snapshot) |snap| (if (snap.peer_transport_params) |tp| @intCast(@min((tp.max_datagram_frame_size -| DATAGRAM_FRAME_OVERHEAD), DATAGRAM_PAYLOAD_BUDGET)) else 0) else 0);
             if (self.state) |st| {
                 _ = &st;
-                st.handshake_completed = 1;
-                st.max_datagram_size = max_dg;
                 if (is_http) {
                     st.headers_supported = 1;
                     st.priority_supported = 1;
@@ -1558,10 +1576,13 @@ pub fn maybeReportHandshake(self: *QuicSession, global: *JSGlobalObject, ok: boo
                     _ = global.bunVM().eventLoop().runCallback(cb, global, self.handle(), &.{});
                 }
             }
-            const verify_client = (if (self.endpoint_ptr) |ep| ep.verifyClient() else false);
-            const cert_ok = (((!self.is_server) or (!verify_client)) or have_peer_cert);
-            if ((!cert_ok)) {
+            const final_cert_ok = (((!self.is_server) or (!verify_client)) or have_peer_cert);
+            if ((!final_cert_ok)) {
                 self.peer_cert_rejected = true;
+                if (self.state) |st| {
+                    _ = &st;
+                    st.stream_open_allowed = 0;
+                }
                 if (((!self.destroyed) and (self.conn != null))) {
                     if (self.inner.self_close) |*prev| {
                         _ = &prev;
@@ -2463,7 +2484,34 @@ pub fn makeApplicationError(global: *JSGlobalObject, code: u64) bun.JSError!JSVa
         return arr;
 }
 
+pub fn parseTlsAlertCode(msg: ?[]u8) ?u64 {
+        const m = ((msg) orelse { return null; });
+        const prefix: []const u8 = "TLS alert ";
+        if ((!std.mem.startsWith(u8, m, prefix))) {
+            return null;
+        }
+        const rest = m[prefix.len..];
+        var end: usize = 0;
+        _ = &end;
+        while ((((end < rest.len) and (rest[@as(usize, @intCast(end))] >= 48)) and (rest[@as(usize, @intCast(end))] <= 57))) : (end = (end + 1)) {
+        }
+        if ((end == 0)) {
+            return null;
+        }
+        const alert = (blk_catch_53: { break :blk_catch_53 ((std.fmt.parseInt(u64, rest[0..end], 10)) catch |__ce_53| { _ = &__ce_53; return null; }); });
+        if ((alert > 255)) {
+            return null;
+        }
+        return (256 + alert);
+}
+
 pub fn mapConnStatus(status: c_int, msg: ?[]u8, handshake_reported: bool) MappedConnStatus {
+        if (((status == ffi.LSCONN_ST_ERROR) or (status == ffi.LSCONN_ST_VERNEG_FAILURE))) {
+            if (parseTlsAlertCode(msg)) |alert_code| {
+                _ = &alert_code;
+                return MappedConnStatus{ .error_type = 0, .code = alert_code, .reason = msg };
+            }
+        }
         if (((status == ffi.LSCONN_ST_TIMED_OUT) and (!handshake_reported))) {
             if (msg) |m| {
                 _ = &m;
@@ -2661,7 +2709,7 @@ pub fn onDatagramStatus(ctx: ?*anyopaque, count: c_uint, acked: c_int) callconv(
 
 pub fn onEarlyDataFailed(ctx: ?*anyopaque) callconv(.c) void {
         const sess = ((ffi.ctxRef(QuicSession, ctx)) orelse { return; });
-        _ = (blk_catch_53: { break :blk_catch_53 ((sess.inner.events.insert(0, SessionEvent.early_data_failed)) catch |__ce_53| { _ = &__ce_53; break :blk_catch_53 bun.outOfMemory(); }); });
+        _ = (blk_catch_54: { break :blk_catch_54 ((sess.inner.events.insert(0, SessionEvent.early_data_failed)) catch |__ce_54| { _ = &__ce_54; break :blk_catch_54 bun.outOfMemory(); }); });
         _ = sess.scheduleProcess();
 }
 
@@ -2671,14 +2719,14 @@ pub fn onOrigin(ctx: ?*anyopaque, chunk: ?[*]const u8, len: usize, fin: c_int) c
             const room = (MAX_ORIGIN_BYTES -| sess.inner.origin_buf.items.len);
             const n = @min(len, room);
             if ((n > 0)) {
-                _ = (blk_catch_54: { break :blk_catch_54 ((sess.inner.origin_buf.appendSlice((blk_u_58: {
+                _ = (blk_catch_55: { break :blk_catch_55 ((sess.inner.origin_buf.appendSlice((blk_u_58: {
                 break :blk_u_58 chunk.?[0..n];
 
-}))) catch |__ce_54| { _ = &__ce_54; break :blk_catch_54 bun.outOfMemory(); }); });
+}))) catch |__ce_55| { _ = &__ce_55; break :blk_catch_55 bun.outOfMemory(); }); });
             }
         }
         if ((fin != 0)) {
-            const payload = (blk_catch_55: { break :blk_catch_55 ((sess.inner.origin_buf.toOwnedSlice()) catch |__ce_55| { _ = &__ce_55; break :blk_catch_55 bun.outOfMemory(); }); });
+            const payload = (blk_catch_56: { break :blk_catch_56 ((sess.inner.origin_buf.toOwnedSlice()) catch |__ce_56| { _ = &__ce_56; break :blk_catch_56 bun.outOfMemory(); }); });
             _ = sess.pushEvent(SessionEvent{ .origin = payload });
         }
 }

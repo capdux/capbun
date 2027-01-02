@@ -10,7 +10,7 @@ pub fn toHaveBeenCalledWith(client: *Expect, globalThis: *JSGlobalObject, callfr
 
     const calls = bun.cpp.JSMockFunction__getCalls(globalThis, value)?;
     if (!calls.jsType().isArray()) {
-        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
         return client.throw(globalThis, comptime getSignature("toHaveBeenCalledWith", "<green>...expected<r>", false), "\n\nMatcher error: <red>received<r> value must be a mock function\nReceived: {f}", .{ value.toFmt(&formatter.val) });
     }
 
@@ -50,7 +50,7 @@ pub fn toHaveBeenCalledWith(client: *Expect, globalThis: *JSGlobalObject, callfr
     }
 
     // handle failure
-    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
 
     const expected_args_js_array = JSValue.createEmptyArray(globalThis, arguments.len)?;
     let i: u32 = 0;
@@ -121,7 +121,7 @@ pub fn toHaveBeenCalledExactlyOnceWith(client: *Expect, globalThis: *JSGlobalObj
 
     const calls = bun.cpp.JSMockFunction__getCalls(globalThis, value)?;
     if (!calls.jsType().isArray()) {
-        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
         return client.throw(globalThis, comptime getSignature("toHaveBeenCalledExactlyOnceWith", "<green>...expected<r>", false), "\n\nMatcher error: <red>received<r> value must be a mock function\nReceived: {f}", .{ value.toFmt(&formatter.val) });
     }
 
@@ -149,7 +149,7 @@ pub fn toHaveBeenCalledExactlyOnceWith(client: *Expect, globalThis: *JSGlobalObj
         return JSValue.js_undefined;
     }
 
-    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
 
     const expected_args_js_array = JSValue.createEmptyArray(globalThis, arguments.len)?;
     let i: u32 = 0;
@@ -231,12 +231,12 @@ pub fn toHaveBeenCalledBefore(client: *Expect, globalThis: *JSGlobalObject, call
 
     const calls = bun.cpp.JSMockFunction__getCalls(globalThis, value)?;
     if (!calls.jsType().isArray()) {
-        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
         return client.throw(globalThis, comptime getSignature("toHaveBeenCalledBefore", "<green>expected<r>", false), "\n\nMatcher error: <red>received<r> value must be a mock function\nReceived: {f}", .{ value.toFmt(&formatter.val) });
     }
     const other_calls = bun.cpp.JSMockFunction__getCalls(globalThis, other)?;
     if (!other_calls.jsType().isArray()) {
-        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
         return client.throw(globalThis, comptime getSignature("toHaveBeenCalledBefore", "<green>expected<r>", false), "\n\nMatcher error: <green>expected<r> value must be a mock function\nExpected: {f}", .{ other.toFmt(&formatter.val) });
     }
 
@@ -274,12 +274,12 @@ pub fn toHaveBeenCalledAfter(client: *Expect, globalThis: *JSGlobalObject, callf
 
     const calls = bun.cpp.JSMockFunction__getCalls(globalThis, value)?;
     if (!calls.jsType().isArray()) {
-        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
         return client.throw(globalThis, comptime getSignature("toHaveBeenCalledAfter", "<green>expected<r>", false), "\n\nMatcher error: <red>received<r> value must be a mock function\nReceived: {f}", .{ value.toFmt(&formatter.val) });
     }
     const other_calls = bun.cpp.JSMockFunction__getCalls(globalThis, other)?;
     if (!other_calls.jsType().isArray()) {
-        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
         return client.throw(globalThis, comptime getSignature("toHaveBeenCalledAfter", "<green>expected<r>", false), "\n\nMatcher error: <green>expected<r> value must be a mock function\nExpected: {f}", .{ other.toFmt(&formatter.val) });
     }
 
@@ -308,6 +308,7 @@ import diff_format_mod from "../diff_format.zig";
 const DiffFormatter = diff_format_mod.DiffFormatter;
 
 import bun from "bun";
+import dom_format from "../../runtime/test_runner/dom_format.zig";
 const Output = bun.Output;
 
 const jsc = bun.jsc;

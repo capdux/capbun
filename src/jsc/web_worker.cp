@@ -985,6 +985,7 @@ pub struct LiveWorkers {
     static fn onUnhandledRejection(vm: *jsc.VirtualMachine, globalObject: *jsc.JSGlobalObject, error_instance_or_exception: jsc.JSValue) {
         // Prevent recursion
         vm.onUnhandledRejection = &jsc.VirtualMachine.onQuietUnhandledRejectionHandlerCaptureValue;
+        vm.exit_handler.exit_code = 1;
 
         let error_instance = error_instance_or_exception.toError() ?? error_instance_or_exception;
 

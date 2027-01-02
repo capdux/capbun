@@ -191,6 +191,7 @@ private:
                             if (!addResult.isNewEntry) {
                                 ASSERT(result[addResult.iterator->value].key == typedKey);
                                 result[addResult.iterator->value].value = WTF::move(typedValue);
+                                RETURN_IF_EXCEPTION(scope, {});
                                 continue;
                             }
                         }
@@ -249,6 +250,7 @@ private:
                         if (!addResult.isNewEntry) {
                             ASSERT(result[addResult.iterator->value].key == typedKey);
                             result[addResult.iterator->value].value = WTF::move(typedValue);
+                            RETURN_IF_EXCEPTION(scope, {});
                             continue;
                         }
                     }

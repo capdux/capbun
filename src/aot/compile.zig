@@ -2419,8 +2419,13 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                     }
                 }
                 export_total = (export_total + @as(u64, @intCast(vl.exports.items.len)));
-                for (vl.dep_paths.items) |dep_path| {
-                    _ = &dep_path;
+                var dpi_r: usize = 0;
+                _ = &dpi_r;
+                while ((dpi_r < vl.dep_paths.items.len)) : (dpi_r = (dpi_r + 1)) {
+                    if (((dpi_r < vl.dep_is_static.items.len) and (!vl.dep_is_static.items[@as(usize, @intCast(dpi_r))]))) {
+                        continue;
+                    }
+                    const dep_path = vl.dep_paths.items[@as(usize, @intCast(dpi_r))];
                     var pmi_r: usize = 0;
                     _ = &pmi_r;
                     while ((pmi_r < mod_count)) : (pmi_r = (pmi_r + 1)) {
@@ -2549,8 +2554,13 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             }
             var mod_req_count: u32 = 0;
             _ = &mod_req_count;
-            for (lowered.dep_paths.items) |dep_path| {
-                _ = &dep_path;
+            var dpi: usize = 0;
+            _ = &dpi;
+            while ((dpi < lowered.dep_paths.items.len)) : (dpi = (dpi + 1)) {
+                if (((dpi < lowered.dep_is_static.items.len) and (!lowered.dep_is_static.items[@as(usize, @intCast(dpi))]))) {
+                    continue;
+                }
+                const dep_path = lowered.dep_paths.items[@as(usize, @intCast(dpi))];
                 if (path_to_mod_id.get(dep_path)) |target_mod_u32| {
                     _ = &target_mod_u32;
                     const rrec = wire_records.ModuleRequestRecord.importEval(target_mod_u32);
@@ -2629,7 +2639,44 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                             }
                         }
                         const imp_sid = (if (((exp_ent.reexport_name_str_id != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(exp_ent.reexport_name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(exp_ent.reexport_name_str_id)) else if (comptime @typeInfo(@TypeOf(exp_ent.reexport_name_str_id)) == .pointer and @typeInfo(@TypeOf(exp_ent.reexport_name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(exp_ent.reexport_name_str_id)) else cp_cast_int(usize, exp_ent.reexport_name_str_id)) < s_remap.len))) s_remap[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(exp_ent.reexport_name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(exp_ent.reexport_name_str_id)) else if (comptime @typeInfo(@TypeOf(exp_ent.reexport_name_str_id)) == .pointer and @typeInfo(@TypeOf(exp_ent.reexport_name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(exp_ent.reexport_name_str_id)) else cp_cast_int(usize, exp_ent.reexport_name_str_id))))] else exp_sid);
-                        const erec = wire_records.ModuleExportRecord.indirect(exp_sid, target_mod_id, imp_sid);
+                        var resolved_var_id: u32 = wire_records.NONE;
+                        _ = &resolved_var_id;
+                        var cur_mod_id: u32 = target_mod_id;
+                        _ = &cur_mod_id;
+                        var cur_name: []const u8 = (if (((exp_ent.reexport_name_str_id != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(exp_ent.reexport_name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(exp_ent.reexport_name_str_id)) else if (comptime @typeInfo(@TypeOf(exp_ent.reexport_name_str_id)) == .pointer and @typeInfo(@TypeOf(exp_ent.reexport_name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(exp_ent.reexport_name_str_id)) else cp_cast_int(usize, exp_ent.reexport_name_str_id)) < lowered.strings.items.len))) lowered.stringSlice(exp_ent.reexport_name_str_id) else (if (((exp_ent.name_str_id != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(exp_ent.name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(exp_ent.name_str_id)) else if (comptime @typeInfo(@TypeOf(exp_ent.name_str_id)) == .pointer and @typeInfo(@TypeOf(exp_ent.name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(exp_ent.name_str_id)) else cp_cast_int(usize, exp_ent.name_str_id)) < lowered.strings.items.len))) lowered.stringSlice(exp_ent.name_str_id) else ""));
+                        _ = &cur_name;
+                        var hop: usize = 0;
+                        _ = &hop;
+                        while ((((hop < mod_count) and (cur_mod_id != wire_records.NONE)) and ((if (comptime @typeInfo(@TypeOf(cur_mod_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(cur_mod_id)) else if (comptime @typeInfo(@TypeOf(cur_mod_id)) == .pointer and @typeInfo(@TypeOf(cur_mod_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(cur_mod_id)) else cp_cast_int(usize, cur_mod_id)) < mod_count))) : (hop = (hop + 1)) {
+                            const target_l = (&output.program.modules.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(cur_mod_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(cur_mod_id)) else if (comptime @typeInfo(@TypeOf(cur_mod_id)) == .pointer and @typeInfo(@TypeOf(cur_mod_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(cur_mod_id)) else cp_cast_int(usize, cur_mod_id))))].lowered.?);
+                            var matched = false;
+                            _ = &matched;
+                            for (target_l.exports.items) |t_exp| {
+                                _ = &t_exp;
+                                const t_name: []const u8 = (if (((t_exp.name_str_id != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(t_exp.name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(t_exp.name_str_id)) else if (comptime @typeInfo(@TypeOf(t_exp.name_str_id)) == .pointer and @typeInfo(@TypeOf(t_exp.name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(t_exp.name_str_id)) else cp_cast_int(usize, t_exp.name_str_id)) < target_l.strings.items.len))) target_l.stringSlice(t_exp.name_str_id) else "");
+                                if ((!std.mem.eql(u8, t_name, cur_name))) {
+                                    continue;
+                                }
+                                matched = true;
+                                if ((t_exp.var_id != wire_records.NONE)) {
+                                    resolved_var_id = (mod_var_bases[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(cur_mod_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(cur_mod_id)) else if (comptime @typeInfo(@TypeOf(cur_mod_id)) == .pointer and @typeInfo(@TypeOf(cur_mod_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(cur_mod_id)) else cp_cast_int(usize, cur_mod_id))))] + t_exp.var_id);
+                                    cur_mod_id = wire_records.NONE;
+                                } else {
+                                    if (((t_exp.reexport_dep_idx != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(t_exp.reexport_dep_idx)) == .@"enum") cp_cast_int(usize, @intFromEnum(t_exp.reexport_dep_idx)) else if (comptime @typeInfo(@TypeOf(t_exp.reexport_dep_idx)) == .pointer and @typeInfo(@TypeOf(t_exp.reexport_dep_idx)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(t_exp.reexport_dep_idx)) else cp_cast_int(usize, t_exp.reexport_dep_idx)) < target_l.dep_paths.items.len))) {
+                                        const next_path = target_l.dep_paths.items[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(t_exp.reexport_dep_idx)) == .@"enum") cp_cast_int(usize, @intFromEnum(t_exp.reexport_dep_idx)) else if (comptime @typeInfo(@TypeOf(t_exp.reexport_dep_idx)) == .pointer and @typeInfo(@TypeOf(t_exp.reexport_dep_idx)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(t_exp.reexport_dep_idx)) else cp_cast_int(usize, t_exp.reexport_dep_idx))))];
+                                        cur_mod_id = ((path_to_mod_id.get(next_path)) orelse (wire_records.NONE));
+                                        cur_name = (if (((t_exp.reexport_name_str_id != wire_records.NONE) and ((if (comptime @typeInfo(@TypeOf(t_exp.reexport_name_str_id)) == .@"enum") cp_cast_int(usize, @intFromEnum(t_exp.reexport_name_str_id)) else if (comptime @typeInfo(@TypeOf(t_exp.reexport_name_str_id)) == .pointer and @typeInfo(@TypeOf(t_exp.reexport_name_str_id)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(t_exp.reexport_name_str_id)) else cp_cast_int(usize, t_exp.reexport_name_str_id)) < target_l.strings.items.len))) target_l.stringSlice(t_exp.reexport_name_str_id) else t_name);
+                                    } else {
+                                        cur_mod_id = wire_records.NONE;
+                                    }
+                                }
+                                break;
+                            }
+                            if ((!matched)) {
+                                break;
+                            }
+                        }
+                        const erec = (if ((resolved_var_id != wire_records.NONE)) wire_records.ModuleExportRecord.variable(exp_sid, resolved_var_id) else wire_records.ModuleExportRecord.indirect(exp_sid, target_mod_id, imp_sid));
                         _ = try sections.pushRecords(.ModuleExports, erec.words[0..wire_records.MODULE_EXPORT_WORDS], 1);
                     }
                 }
@@ -2995,25 +3042,25 @@ pub fn linkProgram(allocator: std.mem.Allocator, options: *const Options, log: *
         const prog = output.program;
         output.program = Program.init(allocator);
         _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
-        return LinkOutcome{ .Ok = LinkedProgram{ .program = prog, .summary = (blk_mv_97: { __summary_moved = true; break :blk_mv_97 (blk: { __summary_moved = true; break :blk summary; }); }) } };
+        return LinkOutcome{ .Ok = LinkedProgram{ .program = prog, .summary = (blk_mv_96: { __summary_moved = true; break :blk_mv_96 (blk: { __summary_moved = true; break :blk summary; }); }) } };
 }
 
 pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log) CompileOutcome {
         _ = &log;
-        const request = EngineRequest{ .options = (blk_u_98: {
-        break :blk_u_98 options.aot;
+        const request = EngineRequest{ .options = (blk_u_97: {
+        break :blk_u_97 options.aot;
 
-}), .identity = (blk_u_99: {
-        break :blk_u_99 options.executable_identity;
+}), .identity = (blk_u_98: {
+        break :blk_u_98 options.executable_identity;
 
-}), .image_form = (blk_u_100: {
-        break :blk_u_100 options.image_form;
+}), .image_form = (blk_u_99: {
+        break :blk_u_99 options.image_form;
 
-}), .thread_count = (blk_u_101: {
-        break :blk_u_101 options.threadCount();
+}), .thread_count = (blk_u_100: {
+        break :blk_u_100 options.threadCount();
 
-}), .lists_inlined_strings = (blk_u_102: {
-        break :blk_u_102 options.lists_modules;
+}), .lists_inlined_strings = (blk_u_101: {
+        break :blk_u_101 options.lists_modules;
 
 }) };
         var engine_options = (blk_catch_72: { break :blk_catch_72 ((EngineOptions.create(allocator, request)) catch |__ce_72| { _ = &__ce_72; return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = true, .statistics = Statistics.init(), .has_compilation = false } }; }); });
@@ -3025,8 +3072,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         defer {
         _ = (blk: { if (!__build_moved) { __build_moved = true; build.__cp_deinit(); } break :blk {}; });
         }
-        const aot_ptr = (blk_u_103: {
-        break :blk_u_103 options.aot;
+        const aot_ptr = (blk_u_102: {
+        break :blk_u_102 options.aot;
 
 });
         var hands_beside = true;
@@ -3063,8 +3110,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         defer {
         _ = (blk: { if (!__bytes_moved) { __bytes_moved = true; bytes.__cp_deinit(); } break :blk {}; });
         }
-        if ((blk_u_105: {
-        break :blk_u_105 aot_ptr.checks_only;
+        if ((blk_u_104: {
+        break :blk_u_104 aot_ptr.checks_only;
 
 })) {
             _ = engine_options.checkOnly();
@@ -3085,8 +3132,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = build.failAt(.LinkAndEmit) };
         }
-        var eng = (blk_catch_75: { break :blk_catch_75 ((engine_mod.compileProgram(allocator, bytes.asSlice(), (blk_u_107: {
-        break :blk_u_107 (&engine_options.record);
+        var eng = (blk_catch_75: { break :blk_catch_75 ((engine_mod.compileProgram(allocator, bytes.asSlice(), (blk_u_106: {
+        break :blk_u_106 (&engine_options.record);
 
 }), "")) catch |__ce_75| { _ = &__ce_75; var msg = std.array_list.Managed(u8).init(allocator);
         _ = &msg;
@@ -3138,7 +3185,7 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk_catch_80: { break :blk_catch_80 ((imps.append(imp)) catch |__ce_80| { _ = &__ce_80;  }); });
         }
         _ = build.importers.clearRetainingCapacity();
-        var comp = Compilation{ .engine = (blk_mv_110: { __eng_moved = true; break :blk_mv_110 (blk: { __eng_moved = true; break :blk eng; }); }), .summary = (blk_mv_111: { __summary_moved = true; break :blk_mv_111 (blk: { __summary_moved = true; break :blk summary; }); }), .started_workers = (blk_mv_112: { __workers_moved = true; break :blk_mv_112 (blk: { __workers_moved = true; break :blk workers; }); }), .holds_source_paths = holds_paths, .names_added_to_builtins = added_names, .importers = imps };
+        var comp = Compilation{ .engine = (blk_mv_109: { __eng_moved = true; break :blk_mv_109 (blk: { __eng_moved = true; break :blk eng; }); }), .summary = (blk_mv_110: { __summary_moved = true; break :blk_mv_110 (blk: { __summary_moved = true; break :blk summary; }); }), .started_workers = (blk_mv_111: { __workers_moved = true; break :blk_mv_111 (blk: { __workers_moved = true; break :blk workers; }); }), .holds_source_paths = holds_paths, .names_added_to_builtins = added_names, .importers = imps };
         _ = &comp;
         var __comp_moved = false; _ = &__comp_moved;
         defer if (!__comp_moved) { __comp_moved = true; cp_drop(comp); };
@@ -3146,5 +3193,5 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__comp_moved) { __comp_moved = true; comp.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = is_internal, .statistics = stats_copy, .has_compilation = true } };
         }
-        return CompileOutcome{ .Ok = (blk_mv_113: { __comp_moved = true; break :blk_mv_113 (blk: { __comp_moved = true; break :blk comp; }); }) };
+        return CompileOutcome{ .Ok = (blk_mv_112: { __comp_moved = true; break :blk_mv_112 (blk: { __comp_moved = true; break :blk comp; }); }) };
 }

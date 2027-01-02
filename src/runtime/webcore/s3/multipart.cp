@@ -40,6 +40,11 @@ const JSTerminatedError = bun.JSTerminated;
 const OOMError = bun.OOM;
 const log = Output.scoped(.S3MultiPartUpload, .hidden);
 
+@c {
+    fn Bun__currentModuleGraphContextId(globalObject: *JSGlobalObject): u32;
+    fn Bun__isModuleGraphContextStopped(contextId: u32): bool;
+}
+
 struct DerefGuard<T> {
     ptr: (*T!)? = null,
 
@@ -56,6 +61,7 @@ export enum MultiPartUploadState {
     not_started,
     multipart_started,
     multipart_completed,
+    committing,
     singlefile_started,
     finished,
 }
@@ -220,6 +226,8 @@ export class MultiPartUpload {
     poll_ref: KeepAlive = KeepAlive.init();
     vm: *VirtualMachine;
     globalThis: *JSGlobalObject;
+    graph_context_id: u32 = 0;
+    graph_watch_timer: (*bun.uws.Timer)? = null;
 
     buffered: StreamBuffer = .{};
 
@@ -253,6 +261,7 @@ export class MultiPartUpload {
 
     pub fn deinit(*_) {
         log("deinit", .{});
+        _.stopGraphWatch();
         if (queue := _.queue) {
             _.queue = null;
             let owned_q = std.array_list.Managed(UploadPart).fromOwnedSlice(default_allocator, queue);
@@ -403,10 +412,82 @@ export class MultiPartUpload {
         }
     }
 
+    pub static fn currentGraphContextId(globalThis: *JSGlobalObject): u32 {
+        return unsafe { Bun__currentModuleGraphContextId(globalThis) };
+    }
+
+    pub fn isGraphStopped(): bool {
+        return _.graph_context_id != 0 && unsafe { Bun__isModuleGraphContextStopped(_.graph_context_id) };
+    }
+
+    pub fn startGraphWatch(*_) {
+        if (_.graph_context_id == 0 || _.graph_watch_timer != null) return;
+        const timer = bun.uws.Timer.createFallthrough(bun.uws.Loop.get(), _);
+        _.graph_watch_timer = timer;
+        timer.set(_, &MultiPartUpload.onGraphWatchTimer, 5, 5);
+    }
+
+    pub fn stopGraphWatch(*_) {
+        if (timer := _.graph_watch_timer) {
+            _.graph_watch_timer = null;
+            timer.deinit(true);
+        }
+    }
+
+    static fn onGraphWatchTimer(timer: *bun.uws.Timer) callconv(.c) {
+        const upload = timer.as(*MultiPartUpload);
+        if (upload.state == .finished) {
+            upload.stopGraphWatch();
+            return;
+        }
+        if (upload.isGraphStopped()) {
+            upload.abortOnGraphDispose();
+        }
+    }
+
+    pub fn abortOnGraphDispose(*_) {
+        log("abortOnGraphDispose", .{});
+        _.stopGraphWatch();
+        _.ended = true;
+        _.buffered.deinit();
+        _.buffered = .{};
+        if (queue := _.queue) {
+            for (*task of queue) {
+                if (task.state != .not_assigned) {
+                    task.cancel();
+                }
+            }
+        }
+        if (_.state != .finished) {
+            let old_state = _.state;
+            _.state = .finished;
+            * = _.callback(.{ .failure = .{
+                .code = "ERR_S3_VM_SHUTDOWN",
+                .message = "The JavaScript VM that owns this request is shutting down",
+            } }, _.callback_context) catch {};
+
+            if (old_state == .committing) {
+                _.ref();
+                _.rollbackMultiPartRequest() catch {
+                    _.deref();
+                };
+            } else if (old_state == .multipart_completed) {
+                _.rollbackMultiPartRequest() catch {
+                    _.deref();
+                };
+            } else if (old_state == .multipart_started) {
+                _.abort_on_create = true;
+            } else {
+                _.deref();
+            }
+        }
+    }
+
     pub fn fail(*_, s3_err: S3Error): JSTerminatedError!void {
         const err_code = s3_err.code;
         const err_msg = s3_err.message;
         log("fail {s}:{s}", .{ err_code, err_msg });
+        _.stopGraphWatch();
         _.ended = true;
         if (queue := _.queue) {
             for (*task of queue) {
@@ -469,6 +550,7 @@ export class MultiPartUpload {
             _.vm.eventLoop().enqueueTaskConcurrent(bun.jsc.ConcurrentTask.create(bun.jsc.ManagedTask.New(MultiPartUpload, onDroppedPromisesTask).init(_)));
         }
         log("cancelOnDrop", .{});
+        _.stopGraphWatch();
         _.ended = true;
         _.buffered.deinit();
         _.buffered = .{};
@@ -496,7 +578,7 @@ export class MultiPartUpload {
 
     fn done(*_): JSTerminatedError!void {
         if (_.state == .multipart_completed) {
-            _.state = .finished;
+            _.state = .committing;
             sort.block(UploadPartResult, _.multipart_etags.items, _, UploadPart.sortEtags);
             handleOom(_.multipart_upload_list.appendSlice(
                 default_allocator,
@@ -514,6 +596,7 @@ export class MultiPartUpload {
             ));
             _.commitMultiPartRequest()?;
         } else if (_.state == .singlefile_started) {
+            _.stopGraphWatch();
             _.state = .finished;
             let self_guard = DerefGuard<MultiPartUpload>{ ptr: _ };
             _.callback(.success, _.callback_context)?;
@@ -616,6 +699,10 @@ export class MultiPartUpload {
     static fn onCommitMultiPartRequest(result: S3SimpleRequest.S3CommitResult, self_any: *!): JSTerminatedError!void {
         const upload: *MultiPartUpload = unsafe { @ptrCast(@alignCast(self_any)) };
         log("onCommitMultiPartRequest {s}", .{ upload.upload_id });
+        if (upload.state == .finished) {
+            upload.deref();
+            return;
+        }
         switch (result) {
             .failure(s3_err) => {
                 if (upload.options.retry > 0) {
@@ -623,11 +710,13 @@ export class MultiPartUpload {
                     upload.commitMultiPartRequest()?;
                     return;
                 }
+                upload.stopGraphWatch();
                 let upload_guard = DerefGuard<MultiPartUpload>{ ptr: upload };
                 upload.state = .finished;
                 upload.callback(.{ .failure = s3_err }, upload.callback_context)?;
             },
             .success => {
+                upload.stopGraphWatch();
                 let upload_guard = DerefGuard<MultiPartUpload>{ ptr: upload };
                 upload.state = .finished;
                 upload.callback(.success, upload.callback_context)?;

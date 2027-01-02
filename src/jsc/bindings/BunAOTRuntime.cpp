@@ -6,6 +6,7 @@
 #include "helpers.h"
 #include <JavaScriptCore/AOTBuiltinTableBindings.h>
 #include <JavaScriptCore/AOTHost.h>
+#include <JavaScriptCore/AOTImage.h>
 #include <JavaScriptCore/AOTImageLoading.h>
 #include <JavaScriptCore/AOTModuleHost.h>
 #include <JavaScriptCore/AOTOrderRecorder.h>
@@ -292,16 +293,19 @@ extern "C" bool Bun__AOT__evaluateEntryModule(JSC::JSGlobalObject* globalObject,
     auto& vm = JSC::getVM(globalObject);
     JSC::JSLockHolder locker(vm);
     auto scope = DECLARE_THROW_SCOPE(vm);
-    WTF::Vector<JSC::AOT::ModuleID> modules;
-    JSC::AOT::forEachModule([&](JSC::AOT::ModuleID id) {
-        modules.append(id);
-        return IterationStatus::Continue;
-    });
-    if (modules.isEmpty())
-        modules.append(JSC::AOT::ModuleID(moduleIndex));
-    JSC::AOT::ModuleID mainModuleID = (moduleIndex == 0 && modules.size() > 1)
-        ? modules.last()
-        : JSC::AOT::ModuleID(moduleIndex);
+    JSC::AOT::ModuleID mainModuleID(moduleIndex);
+    if (moduleIndex == 0) {
+        if (const JSC::AOT::Image* image = JSC::AOT::Image::current()) {
+            auto tableModules = image->programTables().modules();
+            std::optional<uint32_t> entryIdx;
+            for (uint32_t i = 0; i < tableModules.size(); ++i) {
+                if (tableModules[i].isEntryPoint())
+                    entryIdx = i;
+            }
+            if (entryIdx)
+                mainModuleID = JSC::AOT::ModuleID(*entryIdx);
+        }
+    }
     auto* promise = JSC::AOT::importModule(globalObject, mainModuleID, std::nullopt);
     if (auto* ex = scope.exception()) {
         auto val = ex->value();

@@ -13,7 +13,7 @@ pub fn toContainKey(
     const expected: JSValue = if (arguments.len >= 1) arguments[0] else JSValue.js_undefined;
     expected.ensureStillAlive();
     const value: JSValue = client.getValue(globalThis, thisValue, "toContainKey", "<green>expected<r>")?;
-    let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true };
+    let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole };
     const _formatter_guard = DeinitGuard<jsc.ConsoleObject.Formatter>{ ptr: unsafe { &formatter } };
 
     const not = client.flags.not;
@@ -49,6 +49,7 @@ pub fn toContainKey(
 }
 
 import bun from "bun";
+import dom_format from "../../runtime/test_runner/dom_format.zig";
 
 const jsc = bun.jsc;
 const CallFrame = bun.jsc.CallFrame;

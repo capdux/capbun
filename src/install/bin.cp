@@ -635,34 +635,20 @@ pub struct BinLinker {
         rel_z_buf[rel_parent.len] = 0;
         const rel_z: [:0]const u8 = rel_z_buf[0..rel_parent.len :0];
 
-        const RESOLVE_BENEATH: u64 = 0x08;
-        const RESOLVE_NO_MAGICLINKS: u64 = 0x02;
-        const O_PATH_FLAG: u64 = 0o10000000;
-        const O_CLOEXEC_FLAG: u64 = 0o2000000;
-        let how = LinuxOpenHow{
-            flags: O_PATH_FLAG | O_CLOEXEC_FLAG,
-            mode: 0,
-            resolve: RESOLVE_BENEATH | RESOLVE_NO_MAGICLINKS,
-        };
-        const rc = unsafe {
-            std.os.linux.syscall4(
-                .openat2,
-                @as(usize, @bitCast(@as(isize, dir.fd))),
-                @intFromPtr(rel_z.ptr),
-                @intFromPtr(&how),
-                @sizeOf(LinuxOpenHow),
-            )
-        };
-        const err_code = std.os.linux.E.init(rc);
-        if (err_code == .SUCCESS) {
-            const opened_fd = bun.FD.fromNative(@as(i32, @intCast(rc)));
-            opened_fd.close();
-            return false;
+        const flags: i32 = bun.O.PATH | bun.O.CLOEXEC;
+        switch (bun.sys.openat2Beneath(.fromNative(dir.fd), rel_z, flags, 0)) {
+            .result opened_fd => {
+                opened_fd.close();
+                return false;
+            },
+            .err e => {
+                const err_code = e.getErrno();
+                if (err_code == .NOSYS || err_code == .PERM || err_code == .AGAIN || err_code == .INVAL) {
+                    return null;
+                }
+                return true;
+            },
         }
-        if (err_code == .NOSYS || err_code == .PERM || err_code == .AGAIN || err_code == .INVAL) {
-            return null;
-        }
-        return true;
     }
 
     static fn resolvedTargetParentEscapesPackageDir(package_dir: []const u8, abs_target: [:0]const u8): bool {

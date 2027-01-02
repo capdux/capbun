@@ -11,6 +11,7 @@
 #include "ExtendedDOMClientIsoSubspaces.h"
 #include "ExtendedDOMIsoSubspaces.h"
 #include "BunClientData.h"
+#include <JavaScriptCore/IsoHeapCellType.h>
 #include <JavaScriptCore/LazyProperty.h>
 #include <JavaScriptCore/JSCJSValueInlines.h>
 #include <JavaScriptCore/JSPromise.h>
@@ -19,18 +20,28 @@
 #include <JavaScriptCore/VMTrapsInlines.h>
 #include <JavaScriptCore/Weak.h>
 #include <JavaScriptCore/GetterSetter.h>
+#include "_NativeModule.h"
 #include <JavaScriptCore/WeakMapImpl.h>
 #include <JavaScriptCore/WeakMapImplInlines.h>
 #include <JavaScriptCore/FunctionPrototype.h>
 #include <JavaScriptCore/DateInstance.h>
 #include <JavaScriptCore/JSModuleEnvironment.h>
 #include <JavaScriptCore/JSModuleNamespaceObject.h>
+#include <JavaScriptCore/JSBoundFunction.h>
+#include <JavaScriptCore/JSMapInlines.h>
+#include <JavaScriptCore/ArrayConstructor.h>
+#include <JavaScriptCore/ObjectPrototypeInlines.h>
+#include <JavaScriptCore/RegExpPrototype.h>
+#include <JavaScriptCore/PropertyNameArray.h>
+#include <JavaScriptCore/ButterflyInlines.h>
+#include <JavaScriptCore/CustomGetterSetter.h>
+#include "JavaScriptCore/AOTHost.h"
 #include "BunPlugin.h"
+#include "BunCompiledModules.h"
+#include "NodeVM.h"
 #include "AsyncContextFrame.h"
 #include "ErrorCode.h"
-#include "NodeVM.h"
-#include <JavaScriptCore/JSMap.h>
-#include <wtf/text/MakeString.h>
+#include "headers.h"
 
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsNow);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsSetSystemTime);
@@ -38,50 +49,8 @@ BUN_DECLARE_HOST_FUNCTION(JSMock__jsRestoreAllMocks);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsClearAllMocks);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsResetAllMocks);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsSpyOn);
-BUN_DECLARE_HOST_FUNCTION(JSMock__jsJestSpyOn);
-BUN_DECLARE_HOST_FUNCTION(JSMock__jsViSpyOn);
 BUN_DECLARE_HOST_FUNCTION(JSMock__jsMockFn);
-BUN_DECLARE_HOST_FUNCTION(JSMock__jsJestFn);
-BUN_DECLARE_HOST_FUNCTION(JSMock__jsViFn);
-BUN_DECLARE_HOST_FUNCTION(JSMock__jsIsMockFunction);
-BUN_DECLARE_HOST_FUNCTION(JSMock__jsMockObject);
-
-static inline bool shouldUseDefineOwnProperty(JSC::JSObject* object)
-{
-    return object->type() == JSC::ProxyObjectType;
-}
-
-static inline void setSpyDataProperty(JSC::VM& vm, JSC::JSGlobalObject* globalObject, JSC::JSObject* object, const JSC::PropertyName& propertyKey, JSC::JSValue value, unsigned attributes, bool shouldThrow)
-{
-    if (shouldUseDefineOwnProperty(object)) {
-        JSC::PropertyDescriptor desc;
-        desc.setValue(value);
-        desc.setWritable(!(attributes & JSC::PropertyAttribute::ReadOnly));
-        desc.setEnumerable(!(attributes & JSC::PropertyAttribute::DontEnum));
-        desc.setConfigurable(!(attributes & JSC::PropertyAttribute::DontDelete));
-        object->methodTable()->defineOwnProperty(object, globalObject, propertyKey, desc, shouldThrow);
-        return;
-    }
-    if (auto index = parseIndex(propertyKey)) {
-        object->putDirectIndex(globalObject, *index, value, attributes, JSC::PutDirectIndexLikePutDirect);
-    } else {
-        object->putDirect(vm, propertyKey, value, attributes);
-    }
-}
-
-static inline void setSpyAccessorProperty(JSC::VM& vm, JSC::JSGlobalObject* globalObject, JSC::JSObject* object, const JSC::PropertyName& propertyKey, JSC::JSObject* getter, JSC::JSObject* setter, unsigned attributes, bool shouldThrow)
-{
-    if (shouldUseDefineOwnProperty(object)) {
-        JSC::PropertyDescriptor desc;
-        desc.setGetter(getter ? JSValue(getter) : jsUndefined());
-        desc.setSetter(setter ? JSValue(setter) : jsUndefined());
-        desc.setEnumerable(!(attributes & JSC::PropertyAttribute::DontEnum));
-        desc.setConfigurable(!(attributes & JSC::PropertyAttribute::DontDelete));
-        object->methodTable()->defineOwnProperty(object, globalObject, propertyKey, desc, shouldThrow);
-        return;
-    }
-    object->putDirectAccessor(globalObject, propertyKey, JSC::GetterSetter::create(vm, globalObject, getter, setter), attributes | JSC::PropertyAttribute::Accessor);
-}
+extern "C" bool JSMock__isInPreload(Zig::GlobalObject*);
 
 #define CHECK_IS_MOCK_FUNCTION(thisValue)                                                              \
     if (!thisObject) [[unlikely]] {                                                                    \
@@ -89,7 +58,48 @@ static inline void setSpyAccessorProperty(JSC::VM& vm, JSC::JSGlobalObject* glob
         return {};                                                                                     \
     }
 
+#ifndef BUN_SUBSPACE_SLOTS
+#define BUN_SUBSPACE_SLOTS(clientMember, serverMember)                                              \
+    [](auto& spaces) { return spaces.clientMember.get(); },                                         \
+    [](auto& spaces, auto&& space) { spaces.clientMember = std::forward<decltype(space)>(space); }, \
+    [](auto& spaces) { return spaces.serverMember.get(); },                                         \
+    [](auto& spaces, auto&& space) { spaces.serverMember = std::forward<decltype(space)>(space); }
+#endif
+
 namespace Bun {
+
+namespace {
+class MockPlainObjectCell : public JSC::JSNonFinalObject {
+public:
+    template<typename, JSC::SubspaceAccess> static JSC::GCClient::IsoSubspace* subspaceFor(JSC::VM& vm) { return &vm.plainObjectSpace(); }
+};
+} // namespace
+
+static JSC::Structure* createClassStructure(JSC::VM& vm, JSC::JSGlobalObject* globalObject, JSC::JSValue prototype, JSC::TypeInfo typeInfo, const JSC::ClassInfo* classInfo, JSC::IndexingType indexingType = JSC::NonArray, unsigned inlineCapacity = 0)
+{
+    return JSC::Structure::create(vm, globalObject, prototype, typeInfo, classInfo, indexingType, inlineCapacity);
+}
+
+static void reifyStaticPropertyTable(JSC::VM& vm, const JSC::ClassInfo* classInfo, std::span<const JSC::HashTableValue> values, JSC::JSObject& object)
+{
+    JSC::reifyStaticProperties(vm, classInfo, values, object);
+}
+
+static void putToStringTagWithoutTransition(JSC::VM& vm, JSC::JSObject* object, const JSC::ClassInfo* classInfo)
+{
+    object->putDirectWithoutTransition(vm, vm.propertyNames->toStringTagSymbol, JSC::jsNontrivialString(vm, classInfo->className), JSC::PropertyAttribute::DontEnum | JSC::PropertyAttribute::ReadOnly);
+}
+
+static void* allocatePlainObjectCell(JSC::VM& vm, size_t size)
+{
+    ASSERT(size == sizeof(JSC::JSNonFinalObject));
+    return JSC::allocateCell<MockPlainObjectCell>(vm, size);
+}
+
+static void putDirectNamed(JSC::VM& vm, JSC::JSObject* object, ASCIILiteral name, JSC::JSValue value)
+{
+    object->putDirect(vm, JSC::Identifier::fromString(vm, name), value);
+}
 
 /**
  * intended to be used in an if statement as an abstraction over this double if statement
@@ -124,7 +134,7 @@ inline To tryJSDynamicCast(JSValue from)
  * the reason this is needed is because jsDynamicCast will segfault if given a zero JSValue
  */
 template<typename To, typename WriteBarrierT>
-inline To tryJSDynamicCast(JSC::WriteBarrier<WriteBarrierT>& from)
+inline To tryJSDynamicCast(const JSC::WriteBarrier<WriteBarrierT>& from)
 {
     if (!from) [[unlikely]]
         return nullptr;
@@ -136,6 +146,8 @@ JSC_DECLARE_HOST_FUNCTION(jsMockFunctionCall);
 JSC_DECLARE_HOST_FUNCTION(jsMockFunctionConstruct);
 JSC_DECLARE_CUSTOM_GETTER(jsMockFunctionGetter_protoImpl);
 JSC_DECLARE_CUSTOM_GETTER(jsMockFunctionGetter_mock);
+JSC_DECLARE_CUSTOM_GETTER(jsMockFunctionGetter_prototype);
+JSC_DECLARE_CUSTOM_SETTER(jsMockFunctionSetter_prototype);
 JSC_DECLARE_HOST_FUNCTION(jsMockFunctionGetter_mockGetLastCall);
 JSC_DECLARE_HOST_FUNCTION(jsMockFunctionGetter_mockGetSettledResults);
 JSC_DECLARE_HOST_FUNCTION(jsMockFunctionGetMockImplementation);
@@ -157,6 +169,10 @@ JSC_DECLARE_HOST_FUNCTION(jsMockFunctionMockThrow);
 JSC_DECLARE_HOST_FUNCTION(jsMockFunctionMockThrowOnce);
 JSC_DECLARE_HOST_FUNCTION(jsMockFunctionWithImplementationCleanup);
 JSC_DECLARE_HOST_FUNCTION(jsMockFunctionWithImplementation);
+JSC_DECLARE_HOST_FUNCTION(jsMockFunctionReturnThis);
+JSC_DECLARE_HOST_FUNCTION(jsMockFunctionReturnBoundThis);
+JSC_DECLARE_HOST_FUNCTION(jsMockFunctionRejectWithThis);
+JSC_DECLARE_HOST_FUNCTION(jsMockFunctionThrowThis);
 
 uint64_t JSMockModule::s_nextInvocationId = 0;
 
@@ -172,7 +188,7 @@ public:
 
     static Structure* createStructure(VM& vm, JSGlobalObject* globalObject, JSValue prototype)
     {
-        return Structure::create(vm, globalObject, prototype, TypeInfo(JSWeakSetType, StructureFlags), info());
+        return Bun::createClassStructure(vm, globalObject, prototype, JSC::TypeInfo(JSWeakSetType, StructureFlags), info());
     }
 
     static ActiveSpySet* create(VM& vm, Structure* structure)
@@ -199,7 +215,9 @@ public:
         ReturnValue,
         ReturnThis,
         RejectedValue,
-        Throw,
+        ThrowValue,
+        // mockImplementation() without a function. Calls return undefined, and so does getMockImplementation().
+        Nothing,
     };
 
     static JSMockImplementation* create(JSC::JSGlobalObject* globalObject, JSC::Structure* structure, Kind kind, JSC::JSValue heldValue, bool isOnce)
@@ -213,18 +231,13 @@ public:
     using Base = JSC::JSNonFinalObject;
     static Structure* createStructure(VM& vm, JSGlobalObject* globalObject, JSValue prototype)
     {
-        return Structure::create(vm, globalObject, prototype, TypeInfo(JSC::ObjectType, StructureFlags), info());
+        return Bun::createClassStructure(vm, globalObject, prototype, JSC::TypeInfo(JSC::ObjectType, StructureFlags), info());
     }
     template<typename, JSC::SubspaceAccess mode> static JSC::GCClient::IsoSubspace* subspaceFor(JSC::VM& vm)
     {
         if constexpr (mode == JSC::SubspaceAccess::Concurrently)
             return nullptr;
-        return WebCore::subspaceForImpl<JSMockImplementation, UseCustomHeapCellType::No>(
-            vm,
-            [](auto& spaces) { return spaces.m_clientSubspaceForJSMockImplementation.get(); },
-            [](auto& spaces, auto&& space) { spaces.m_clientSubspaceForJSMockImplementation = std::forward<decltype(space)>(space); },
-            [](auto& spaces) { return spaces.m_subspaceForJSMockImplementation.get(); },
-            [](auto& spaces, auto&& space) { spaces.m_subspaceForJSMockImplementation = std::forward<decltype(space)>(space); });
+        return WebCore::subspaceForImpl<JSMockImplementation, UseCustomHeapCellType::No>(vm, BUN_SUBSPACE_SLOTS(m_clientSubspaceForJSMockImplementation, m_subspaceForJSMockImplementation));
     }
 
     // either a function or a return value, depends on kind
@@ -235,14 +248,14 @@ public:
     // - jsNumber(1)          - no next value + is a once implementation
     // - JSMockImplementation - next value + is a once implementation
     mutable JSC::WriteBarrier<JSC::Unknown> nextValueOrSentinel;
-    // cached callable wrapper returned by getMockImplementation() for non-Call kinds
-    mutable JSC::WriteBarrier<JSC::Unknown> cachedWrapper;
+
+    // For a kind other than Call: the function it's shorthand for, once getMockImplementation() has asked for it.
+    mutable JSC::WriteBarrier<JSC::JSObject> function;
 
     DECLARE_EXPORT_INFO;
     DECLARE_VISIT_CHILDREN;
 
     Kind kind { Kind::ReturnValue };
-    bool isImplicitUndefined { false };
 
     bool isOnce()
     {
@@ -272,49 +285,170 @@ void JSMockImplementation::visitChildrenImpl(JSCell* cell, Visitor& visitor)
 
     visitor.append(fn->underlyingValue);
     visitor.append(fn->nextValueOrSentinel);
-    visitor.append(fn->cachedWrapper);
+    visitor.append(fn->function);
 }
 
 DEFINE_VISIT_CHILDREN(JSMockImplementation);
 
-enum class CallbackKind : uint8_t {
-    Call,
-    GetterSetter,
-};
-
 const ClassInfo JSMockImplementation::s_info = { "MockImpl"_s, &Base::s_info, nullptr, nullptr, CREATE_METHOD_TABLE(JSMockImplementation) };
 
-class JSMockFunction : public JSC::InternalFunction {
+// Returns a data property's value, an accessor's raw GetterSetter / CustomGetterSetter cell, or empty if there's no own property.
+static JSValue getOwnPropertyStorage(JSGlobalObject* globalObject, JSObject* object, PropertyName key, unsigned& attributes)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    PropertySlot slot(object, PropertySlot::InternalMethodType::GetOwnProperty);
+    bool found = object->methodTable()->getOwnPropertySlot(object, globalObject, key, slot);
+    RETURN_IF_EXCEPTION(scope, {});
+    if (!found)
+        return {};
+
+    attributes = slot.attributes();
+    if (slot.isAccessor())
+        return slot.getterSetter();
+    if (slot.isValue())
+        RELEASE_AND_RETURN(scope, slot.getValue(globalObject, key));
+
+    JSValue custom = object->getDirect(vm, key, attributes);
+    if (!custom && !object->staticPropertiesReified()) {
+        object->reifyAllStaticProperties(globalObject);
+        RETURN_IF_EXCEPTION(scope, {});
+        custom = object->getDirect(vm, key, attributes);
+    }
+    return custom;
+}
+
+// A function of compiled code is not a JSFunction.
+static bool isJSFunctionOrCompiledCallee(JSObject* object)
+{
+#if ENABLE(AOT)
+    if (object->vm().hasCompiledCode() && JSC::AOT::CompiledCallee::isCompiledCallee(object))
+        return true;
+#endif
+    return object->inherits<JSC::JSFunction>();
+}
+
+JSObject* processEnvOfImportMetaEnvForTests(JSGlobalObject*, JSObject*)
+{
+    return nullptr;
+}
+
+void didStartDynamicImport(Zig::GlobalObject*, JSC::JSPromise*, const String&)
+{
+}
+
+// Script never sees what putDirect() stores on a Proxy, or on a node:vm global for a key that the contextified object has.
+static bool isModuleNamespace(JSObject* object)
+{
+#if ENABLE(AOT)
+    if (JSC::AOT::isModuleNamespace(object))
+        return true;
+#endif
+    return object->inherits<JSModuleNamespaceObject>();
+}
+
+static bool isOpaqueProperty(JSGlobalObject* globalObject, JSObject* object, PropertyName key)
+{
+    if (!object->structure()->typeInfo().prohibitsPropertyCaching()) [[likely]]
+        return false;
+    if (auto* contextGlobal = dynamicDowncast<NodeVMGlobalObject>(object)) {
+        JSObject* contextified = contextGlobal->contextifiedObject();
+        return contextified && contextified->hasOwnProperty(globalObject, key);
+    }
+    return object->type() == ProxyObjectType;
+}
+
+// Lets a spy replace a property of a locked built-in. No JavaScript may run meanwhile, and the traps of an opaque object are JavaScript.
+class ThroughLockOfBuiltins {
+public:
+    ThroughLockOfBuiltins(VM& vm, bool isOpaque)
+    {
+        if (!isOpaque)
+            m_allow.emplace(vm);
+    }
+
+private:
+    std::optional<JSC::AllowLazyMaterializationOfImmutableProperties> m_allow;
+};
+
+static void putOwnPropertyStorage(JSGlobalObject* globalObject, JSObject* object, PropertyName key, JSValue storage, unsigned attributes, bool isOpaque)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    if (isOpaque) {
+        PropertyDescriptor descriptor;
+        if (attributes & PropertyAttribute::Accessor)
+            descriptor.setAccessorDescriptor(uncheckedDowncast<GetterSetter>(storage), attributes);
+        else
+            descriptor.setDescriptor(storage, attributes);
+        scope.release();
+        object->methodTable()->defineOwnProperty(object, globalObject, key, descriptor, true);
+    } else if (attributes & PropertyAttribute::Accessor) {
+        scope.release();
+        object->putDirectAccessor(globalObject, key, uncheckedDowncast<GetterSetter>(storage), attributes);
+    } else if (attributes & PropertyAttribute::CustomAccessorOrValue) {
+        // putDirectCustomAccessor() asserts that the property is new.
+        {
+            VM::DeletePropertyModeScope deleteNonConfigurable(vm, VM::DeletePropertyMode::IgnoreConfigurable);
+            JSCell::deleteProperty(object, globalObject, key);
+        }
+        RETURN_IF_EXCEPTION(scope, );
+        object->putDirectCustomAccessor(vm, key, storage, attributes);
+    } else if (auto index = parseIndex(key)) {
+        scope.release();
+        object->putDirectIndex(globalObject, *index, storage, attributes, PutDirectIndexLikePutDirect);
+    } else {
+        object->putDirect(vm, key, storage, attributes);
+    }
+}
+
+static constexpr unsigned descriptorAttributes = PropertyAttribute::ReadOnly | PropertyAttribute::DontEnum | PropertyAttribute::DontDelete | PropertyAttribute::Accessor;
+
+static void putOwnProperty(JSGlobalObject* globalObject, JSObject* object, PropertyName key, const PropertyDescriptor& descriptor)
+{
+    JSValue storage = descriptor.isAccessorDescriptor() ? GetterSetter::create(globalObject->vm(), globalObject, descriptor.getter(), descriptor.setter()) : descriptor.value();
+    putOwnPropertyStorage(globalObject, object, key, storage, descriptor.attributes() & descriptorAttributes, false);
+}
+
+class JSMockFunction final : public JSC::InternalFunction {
 public:
     using Base = JSC::InternalFunction;
     static constexpr unsigned StructureFlags = Base::StructureFlags;
+    static constexpr JSC::DestructionMode needsDestruction = JSC::NeedsDestruction;
 
-    enum class MockFlavor : uint8_t {
-        Bun,
-        Jest,
-        Vitest,
-    };
-
-    static JSMockFunction* create(JSC::VM& vm, Zig::GlobalObject* globalObject, JSC::Structure* structure, CallbackKind kind = CallbackKind::Call)
+    static void destroy(JSC::JSCell* cell)
     {
-        JSMockFunction* function = new (NotNull, JSC::allocateCell<JSMockFunction>(vm)) JSMockFunction(vm, structure, kind);
+        static_cast<JSMockFunction*>(cell)->JSMockFunction::~JSMockFunction();
+    }
+
+    static constexpr unsigned prototypeAttributes = JSC::PropertyAttribute::DontEnum | JSC::PropertyAttribute::DontDelete;
+    static constexpr JSC::PropertyOffset prototypeOffset = JSC::firstOutOfLineOffset;
+
+    static JSMockFunction* create(JSC::VM& vm, Zig::GlobalObject* globalObject)
+    {
+        JSC::Structure* structure = globalObject->mockModule.mockFunctionStructure.getInitializedOnMainThread(globalObject);
+        JSC::JSCell* lazyPrototype = globalObject->mockModule.lazyPrototype.getInitializedOnMainThread(globalObject);
+        JSC::Butterfly* butterfly = JSC::Butterfly::create(vm, nullptr, 0, structure->outOfLineCapacity(), false, JSC::IndexingHeader(), 0);
+        JSMockFunction* function = new (NotNull, JSC::allocateCell<JSMockFunction>(vm)) JSMockFunction(vm, structure);
+        function->setButterfly(vm, butterfly);
+        function->putDirectOffset(vm, prototypeOffset, lazyPrototype);
         function->finishCreation(vm);
 
         // Do not forget to set the original name: https://github.com/oven-sh/bun/issues/8794
         function->m_originalName.set(vm, function, globalObject->commonStrings().mockedFunctionString(globalObject));
 
-        JSObject* objectPrototype = globalObject->objectPrototype();
-        JSObject* functionPrototype = JSC::constructEmptyObject(globalObject, objectPrototype);
-        functionPrototype->putDirect(vm, vm.propertyNames->constructor, function, static_cast<unsigned>(JSC::PropertyAttribute::DontEnum));
-        function->putDirect(vm, vm.propertyNames->prototype, functionPrototype, static_cast<unsigned>(JSC::PropertyAttribute::DontEnum | JSC::PropertyAttribute::DontDelete));
-        function->m_defaultPrototype.set(vm, function, functionPrototype);
-        function->m_expectedPrototypeParent.set(vm, function, objectPrototype);
-
         return function;
     }
     static Structure* createStructure(VM& vm, JSGlobalObject* globalObject, JSValue prototype)
     {
-        return Structure::create(vm, globalObject, prototype, TypeInfo(InternalFunctionType, StructureFlags), info());
+        Structure* structure = Bun::createClassStructure(vm, globalObject, prototype, JSC::TypeInfo(InternalFunctionType, StructureFlags), info());
+        JSC::PropertyOffset offset;
+        structure = Structure::addPropertyTransition(vm, structure, vm.propertyNames->prototype, prototypeAttributes | JSC::PropertyAttribute::CustomValue, offset);
+        RELEASE_ASSERT(offset == prototypeOffset);
+        structure->setHasAnyKindOfGetterSetterPropertiesWithProtoCheck(false);
+        return structure;
     }
 
     DECLARE_INFO;
@@ -323,85 +457,134 @@ public:
     template<typename Visitor> void visitAdditionalChildrenInGCThread(Visitor&);
     DECLARE_VISIT_OUTPUT_CONSTRAINTS;
 
-    JSC::LazyProperty<JSMockFunction, JSObject> mock;
-    // three pointers to implementation objects
-    // head of the list, this one is run next
-    mutable JSC::WriteBarrier<JSC::Unknown> implementation;
-    // this contains the non-once implementation. there is only ever one of these
-    mutable JSC::WriteBarrier<JSC::Unknown> fallbackImplmentation;
-    // the last once implementation
-    mutable JSC::WriteBarrier<JSC::Unknown> tail;
-    // original implementation from spy. separate from `implementation` so restoration always works
-    mutable JSC::WriteBarrier<JSC::Unknown> spyOriginal;
-    // initial implementation from vi.fn(impl). separate node so pushImpl() cannot mutate it
-    mutable JSC::WriteBarrier<JSC::Unknown> initialImplementation;
-    mutable JSC::WriteBarrier<JSC::JSArray> calls;
-    mutable JSC::WriteBarrier<JSC::JSArray> contexts;
-    mutable JSC::WriteBarrier<JSC::JSArray> invocationCallOrder;
-    mutable JSC::WriteBarrier<JSC::JSArray> instances;
-    mutable JSC::WriteBarrier<JSC::JSArray> returnValues;
-    mutable JSC::WriteBarrier<JSC::JSString> m_mockName;
-    mutable JSC::WriteBarrier<JSC::JSString> m_defaultMockName;
-    mutable JSC::WriteBarrier<JSC::JSObject> m_defaultPrototype;
-    mutable JSC::WriteBarrier<JSC::JSObject> m_expectedPrototypeParent;
-    MockFlavor m_flavor { MockFlavor::Bun };
+    struct Recorded {
+        JSC::WriteBarrier<JSC::JSArray> calls;
+        JSC::WriteBarrier<JSC::JSArray> contexts;
+        JSC::WriteBarrier<JSC::JSArray> invocationCallOrder;
+        // Would duplicate `contexts`, so it's only built once `new` or script needs it (materializeInstances).
+        JSC::WriteBarrier<JSC::JSArray> instances;
+        JSC::WriteBarrier<JSC::JSArray> returnValues;
+        JSC::WriteBarrier<JSC::JSObject> state;
+    };
 
-    JSC::Weak<JSObject> spyTarget;
-    JSC::Identifier spyIdentifier;
-    unsigned spyAttributes = 0;
+    struct Configuration {
+        // three pointers to implementation objects
+        // head of the list, this one is run next
+        JSC::WriteBarrier<JSC::Unknown> implementation;
+        // this contains the non-once implementation. there is only ever one of these
+        JSC::WriteBarrier<JSC::Unknown> fallbackImplmentation;
+        // the last once implementation
+        JSC::WriteBarrier<JSC::Unknown> tail;
+        JSC::WriteBarrier<JSC::JSString> mockName;
+    };
+
+    const Recorded& recorded() const { return m_recorded; }
+    const Configuration& configuration() const { return m_configuration; }
+
+    // Every write goes through these, which register the mock so that clearAllMocks() / resetAllMocks() can find it.
+    Recorded& willRecord()
+    {
+        enter(List::Called);
+        return m_recorded;
+    }
+    Configuration& willConfigure()
+    {
+        enter(List::Configured);
+        return m_configuration;
+    }
+
+    // Set on an automocked class instance's method mock: the mock of the same method on the class prototype.
+    JSC::WriteBarrier<JSMockFunction> prototypeMock;
+    // The object materializePrototype() made, and the parent setPrototypeParent() last gave it.
+    JSC::WriteBarrier<JSC::JSObject> ownPrototype;
+    JSC::WriteBarrier<JSC::JSObject> ownPrototypeParent;
+    bool isAutomock { false };
+    bool isVitest { false };
+    // Made through `jest`. With neither flag it comes from bun:test's mock() or spyOn(), and its mock name is its `name`.
+    bool isJest { false };
+    bool isSpy { false };
+    // `prototype` is still the CustomValue shared by all mocks, which creates the object on first read.
+    bool hasLazyPrototype { true };
+    // Preloads and their beforeAll() hooks run once for all test files, so the end of a test file leaves it alone.
+    bool isMadeByPreload { false };
 
     static constexpr unsigned SpyAttributeESModuleNamespace = 1 << 30;
-    static constexpr unsigned SpyAttributeAccessorGetter = 1 << 29;
-    static constexpr unsigned SpyAttributeAccessorSetter = 1 << 28;
-    static constexpr unsigned SpyAttributeInherited = 1 << 27;
-    static constexpr unsigned SpyAttributeMask = SpyAttributeESModuleNamespace | SpyAttributeAccessorGetter | SpyAttributeAccessorSetter | SpyAttributeInherited;
+    // The spy is the property's getter or setter, or what its getter returns.
+    static constexpr unsigned SpyAttributeAccessor = 1 << 29;
+    // isOpaqueProperty() was true at install time, so restore the same way.
+    static constexpr unsigned SpyAttributeOpaque = 1 << 28;
 
     JSString* jsName()
     {
         return m_originalName.get();
     }
 
-    JSString* getMockNameString() const
+    void setName(JSString* name)
     {
-        if (auto* name = m_mockName.get())
-            return name;
-        return m_originalName.get();
-    }
+        auto& vm = this->vm();
 
-    void initFlavorMockName(JSC::VM& vm, MockFlavor flavor, bool isSpy)
-    {
-        m_flavor = flavor;
-        JSString* defaultName = nullptr;
-        if (flavor == MockFlavor::Jest) {
-            defaultName = jsString(vm, String("jest.fn()"_s));
-        } else if (flavor == MockFlavor::Vitest) {
-            defaultName = isSpy ? m_originalName.get() : jsString(vm, String("vi.fn()"_s));
-        } else {
-            defaultName = m_originalName.get();
-        }
-        if (defaultName) {
-            m_defaultMockName.set(vm, this, defaultName);
-            m_mockName.set(vm, this, defaultName);
-        }
+        // Do not forget to set the original name: https://github.com/oven-sh/bun/issues/8794
+        m_originalName.set(vm, this, name);
+
+        this->putDirect(vm, vm.propertyNames->name, name, JSC::PropertyAttribute::DontEnum | JSC::PropertyAttribute::ReadOnly);
     }
 
     void setName(const WTF::String& name)
     {
-        auto& vm = this->vm();
-        auto* nameStr = jsString(vm, name);
+        setName(jsString(this->vm(), name));
+    }
 
-        // Do not forget to set the original name: https://github.com/oven-sh/bun/issues/8794
-        m_originalName.set(vm, this, nameStr);
+    JSMockModule& mockModule() const
+    {
+        return uncheckedDowncast<Zig::GlobalObject>(globalObject())->mockModule;
+    }
 
-        this->putDirect(vm, vm.propertyNames->name, nameStr, JSC::PropertyAttribute::DontEnum | JSC::PropertyAttribute::ReadOnly);
+    void copyLength(JSC::VM& vm, JSGlobalObject* global, JSC::JSValue value)
+    {
+        auto scope = DECLARE_THROW_SCOPE(vm);
+        JSObject* fn = value.getObject();
+        if (!fn || !isJSFunctionOrCompiledCallee(fn))
+            return;
+        JSValue length = fn->get(global, vm.propertyNames->length);
+        RETURN_IF_EXCEPTION(scope, );
+        if (length.isNumber())
+            this->putDirect(vm, vm.propertyNames->length, length, JSC::PropertyAttribute::DontEnum | JSC::PropertyAttribute::ReadOnly);
     }
 
     void copyNameAndLength(JSC::VM& vm, JSGlobalObject* global, JSC::JSValue value)
     {
         auto scope = DECLARE_THROW_SCOPE(vm);
         WTF::String nameToUse;
-        if (auto* fn = dynamicDowncast<JSFunction>(value)) {
+        auto useNameProperty = [&](JSObject* function) {
+            JSValue nameValue = function->get(global, vm.propertyNames->name);
+            RETURN_IF_EXCEPTION(scope, );
+            if (nameValue.isString())
+                nameToUse = asString(nameValue)->value(global);
+        };
+#if ENABLE(AOT)
+        if (JSObject* callee = value.getObject(); callee && callee->vm().hasCompiledCode() && JSC::AOT::CompiledCallee::isCompiledCallee(callee)) {
+            nameToUse = JSC::AOT::closureDeclaredName(callee);
+            if (nameToUse.isEmpty()) {
+                useNameProperty(callee);
+                RETURN_IF_EXCEPTION(scope, );
+            }
+            JSValue lengthJSValue = callee->get(global, vm.propertyNames->length);
+            RETURN_IF_EXCEPTION(scope, );
+            if (lengthJSValue.isNumber()) {
+                this->putDirect(vm, vm.propertyNames->length, (lengthJSValue), JSC::PropertyAttribute::DontEnum | JSC::PropertyAttribute::ReadOnly);
+            }
+        } else
+#endif
+            if (auto* fn = dynamicDowncast<JSFunction>(value)) {
             nameToUse = fn->name(vm);
+            // `const f = () => {}` and `{ f: () => {} }` only have an ecmaName().
+            if (nameToUse.isEmpty() && !fn->isHostFunction())
+                nameToUse = fn->jsExecutable()->ecmaName().string();
+            // `{ [symbol]() {} }` only has the `name` property.
+            if (nameToUse.isEmpty()) {
+                useNameProperty(fn);
+                RETURN_IF_EXCEPTION(scope, );
+            }
             JSValue lengthJSValue = fn->get(global, vm.propertyNames->length);
             RETURN_IF_EXCEPTION(scope, );
             if (lengthJSValue.isNumber()) {
@@ -420,187 +603,501 @@ public:
         this->setName(nameToUse);
     }
 
-    void initMock()
+    static bool isOwnPropertyOfEveryFunction(JSC::VM& vm, UniquedStringImpl* key)
     {
-        mock.initLater(
-            [](const JSC::LazyProperty<JSMockFunction, JSObject>::Initializer& init) {
-                JSMockFunction* mock = init.owner;
-                Zig::GlobalObject* globalObject = uncheckedDowncast<Zig::GlobalObject>(mock->globalObject());
-                auto& vm = JSC::getVM(globalObject);
-                auto scope = DECLARE_THROW_SCOPE(vm);
-                JSC::Structure* structure = globalObject->mockModule.mockObjectStructure.getInitializedOnMainThread(globalObject);
-                JSObject* object = JSC::constructEmptyObject(init.vm, structure);
-                object->putDirectOffset(init.vm, 0, mock->getCalls());
-                RETURN_IF_EXCEPTION(scope, );
-                object->putDirectOffset(init.vm, 1, mock->getContexts());
-                RETURN_IF_EXCEPTION(scope, );
-                object->putDirectOffset(init.vm, 2, mock->getInstances());
-                RETURN_IF_EXCEPTION(scope, );
-                object->putDirectOffset(init.vm, 3, mock->getReturnValues());
-                RETURN_IF_EXCEPTION(scope, );
-                object->putDirectOffset(init.vm, 4, mock->getInvocationCallOrder());
-                RETURN_IF_EXCEPTION(scope, );
-                init.set(object);
-            });
+        return key == vm.propertyNames->length.impl() || key == vm.propertyNames->name.impl() || key == vm.propertyNames->prototype.impl();
     }
 
-    void clear()
+    // A plain JSFunction's structure lists all its own keys except the lazily reified length, name and prototype.
+    static bool isOrdinaryFunction(JSObject* function)
     {
-        this->calls.clear();
-        this->instances.clear();
-        this->returnValues.clear();
-        this->contexts.clear();
-        this->invocationCallOrder.clear();
-
-        if (this->mock.isInitialized()) {
-            this->initMock();
-        }
+        return function->type() == JSC::JSFunctionType && !JSC::hasIndexedProperties(function->indexingType()) && !function->structure()->typeInfo().hasStaticPropertyTable();
     }
 
-    void reset();
-
-    bool clearSpy()
+    static bool hasNoStaticProperties(JSC::VM& vm, JSObject* function)
     {
-        this->reset();
+        if (!isOrdinaryFunction(function))
+            return false;
+        bool hasNone = true;
+        function->structure()->forEachProperty(vm, [&](const auto& entry) {
+            hasNone = isOwnPropertyOfEveryFunction(vm, entry.key());
+            return hasNone;
+        });
+        return hasNone;
+    }
 
+    __attribute__((minsize)) void copyStaticProperties(JSGlobalObject* globalObject, JSObject* function)
+    {
         auto& vm = this->vm();
-        auto* go = globalObject();
         auto scope = DECLARE_THROW_SCOPE(vm);
 
-        if (auto* target = this->spyTarget.get()) {
-            JSValue implValue = this->spyOriginal.get();
-            if (!implValue) {
-                implValue = jsUndefined();
-            }
+        JSObject* holder = function;
+        while (hasNoStaticProperties(vm, holder)) {
+            JSValue next = holder->getPrototypeDirect();
+            if (!next.isObject())
+                return;
+            holder = asObject(next);
+        }
+        if (holder == globalObject->functionPrototype())
+            return;
 
-            // Reset the spy back to the original value.
-            unsigned restoreAttributes = this->spyAttributes & ~(PropertyAttribute::CustomAccessorOrValue | SpyAttributeMask);
-            if (this->spyAttributes & (SpyAttributeAccessorGetter | SpyAttributeAccessorSetter)) {
-                bool isGetterSpy = (this->spyAttributes & SpyAttributeAccessorGetter) != 0;
-                JSC::GetterSetter* originalGS = dynamicDowncast<JSC::GetterSetter>(implValue);
-                JSC::PropertySlot currentSlot(target, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
-                JSC::GetterSetter* currentGS = nullptr;
-                if (target->getOwnPropertySlot(target, go, this->spyIdentifier, currentSlot) && currentSlot.isAccessor()) {
-                    currentGS = currentSlot.getterSetter();
-                }
-                RETURN_IF_EXCEPTION(scope, false);
-                if (this->spyAttributes & SpyAttributeInherited) {
-                    JSObject* other = currentGS ? (isGetterSpy ? currentGS->setter() : currentGS->getter()) : nullptr;
-                    JSObject* origOpposite = originalGS ? (isGetterSpy ? originalGS->setter() : originalGS->getter()) : nullptr;
-                    if (other && other != this && other != origOpposite) {
-                        JSObject* origSame = originalGS ? (isGetterSpy ? originalGS->getter() : originalGS->setter()) : nullptr;
-                        JSObject* getter = isGetterSpy ? origSame : other;
-                        JSObject* setter = isGetterSpy ? other : origSame;
-                        setSpyAccessorProperty(vm, go, target, this->spyIdentifier, getter, setter, restoreAttributes, false);
-                    } else {
-                        JSC::DeletePropertySlot deleteSlot;
-                        target->methodTable()->deleteProperty(target, go, this->spyIdentifier, deleteSlot);
-                    }
-                } else {
-                    JSObject* origGetter = originalGS ? originalGS->getter() : nullptr;
-                    JSObject* origSetter = originalGS ? originalGS->setter() : nullptr;
-                    JSObject* curGetter = currentGS ? currentGS->getter() : origGetter;
-                    JSObject* curSetter = currentGS ? currentGS->setter() : origSetter;
-                    JSObject* getter = isGetterSpy ? origGetter : (curGetter ? curGetter : origGetter);
-                    JSObject* setter = isGetterSpy ? (curSetter ? curSetter : origSetter) : origSetter;
-                    setSpyAccessorProperty(vm, go, target, this->spyIdentifier, getter, setter, restoreAttributes, false);
-                }
-                RETURN_IF_EXCEPTION(scope, false);
-                this->spyOriginal.clear();
-            } else if (this->spyAttributes & SpyAttributeESModuleNamespace) {
-                if (auto* moduleNamespaceObject = tryJSDynamicCast<JSModuleNamespaceObject*>(target)) {
-                    moduleNamespaceObject->overrideExportValue(moduleNamespaceObject->globalObject(), this->spyIdentifier, implValue);
-                }
-            } else if (this->spyAttributes & SpyAttributeInherited) {
-                JSC::DeletePropertySlot deleteSlot;
-                target->methodTable()->deleteProperty(target, go, this->spyIdentifier, deleteSlot);
-                RETURN_IF_EXCEPTION(scope, false);
+        PropertyNameArrayBuilder keys(vm, PropertyNameMode::StringsAndSymbols, PrivateSymbolMode::Exclude);
+        while (holder != globalObject->functionPrototype() && holder != globalObject->objectPrototype()) {
+            size_t firstKey = keys.size();
+            if (isOrdinaryFunction(holder)) {
+                holder->structure()->forEachProperty(vm, [&](const auto& entry) {
+                    keys.add(entry.key());
+                    return true;
+                });
             } else {
-                setSpyDataProperty(vm, go, target, this->spyIdentifier, implValue, restoreAttributes, false);
-                RETURN_IF_EXCEPTION(scope, false);
+                holder->methodTable()->getOwnPropertyNames(holder, globalObject, keys, DontEnumPropertiesMode::Include);
+                RETURN_IF_EXCEPTION(scope, );
+            }
+
+            for (size_t i = firstKey; i < keys.size(); ++i) {
+                Identifier key = keys[i];
+                if (isOwnPropertyOfEveryFunction(vm, key.impl()))
+                    continue;
+                // Copying it would make promisify(mock) bypass the mock.
+                if (key.isSymbol() && key.impl() == vm.symbolRegistry().symbolForKey("nodejs.util.promisify.custom"_s).ptr())
+                    continue;
+                bool exists = this->hasProperty(globalObject, key);
+                RETURN_IF_EXCEPTION(scope, );
+                if (exists)
+                    continue;
+
+                PropertyDescriptor descriptor;
+                bool found = holder->getOwnPropertyDescriptor(globalObject, key, descriptor);
+                RETURN_IF_EXCEPTION(scope, );
+                if (!found)
+                    continue;
+                putOwnProperty(globalObject, this, key, descriptor);
+                RETURN_IF_EXCEPTION(scope, );
+            }
+
+            JSValue next = holder->getPrototype(globalObject);
+            RETURN_IF_EXCEPTION(scope, );
+            if (!next.isObject())
+                break;
+            holder = asObject(next);
+        }
+    }
+
+    JSArray* ensureArray(JSC::WriteBarrier<JSC::JSArray>& slot, const JSC::ArgList& values = JSC::ArgList())
+    {
+        JSArray* array = slot.get();
+        if (!array) {
+            array = JSC::constructArray(globalObject(), globalObject()->arrayStructureForIndexingTypeDuringAllocation(JSC::ArrayWithContiguous), values);
+            slot.set(vm(), this, array);
+        }
+        return array;
+    }
+
+    void materializeInstances(Recorded& recorded)
+    {
+        auto scope = DECLARE_THROW_SCOPE(vm());
+        MarkedArgumentBuffer values;
+        JSArray* source = recorded.instances ? nullptr : recorded.contexts.get();
+        for (unsigned i = 0; source && i < source->length(); ++i)
+            values.append(source->canGetIndexQuickly(i) ? source->getIndexQuickly(i) : jsUndefined());
+        if (values.hasOverflowed()) [[unlikely]] {
+            throwOutOfMemoryError(globalObject(), scope);
+            return;
+        }
+        ensureArray(recorded.instances, values);
+    }
+
+    // The `fn.mock` object. Script can write to the arrays in it, so reading it counts as recording.
+    JSObject* state()
+    {
+        auto& vm = this->vm();
+        auto scope = DECLARE_THROW_SCOPE(vm);
+        Recorded& recorded = willRecord();
+        if (JSObject* state = recorded.state.get())
+            return state;
+
+        materializeInstances(recorded);
+        RETURN_IF_EXCEPTION(scope, nullptr);
+        JSObject* state = JSC::constructEmptyObject(vm, mockModule().mockObjectStructure.getInitializedOnMainThread(globalObject()));
+        state->putDirectOffset(vm, 0, ensureArray(recorded.calls));
+        state->putDirectOffset(vm, 1, ensureArray(recorded.contexts));
+        state->putDirectOffset(vm, 2, recorded.instances.get());
+        state->putDirectOffset(vm, 3, ensureArray(recorded.returnValues));
+        state->putDirectOffset(vm, 4, ensureArray(recorded.invocationCallOrder));
+        recorded.state.set(vm, this, state);
+        return state;
+    }
+
+    __attribute__((minsize)) void clear()
+    {
+        m_recorded.calls.clear();
+        m_recorded.instances.clear();
+        m_recorded.returnValues.clear();
+        m_recorded.contexts.clear();
+        m_recorded.invocationCallOrder.clear();
+
+        JSObject* state = m_recorded.state.get();
+        if (state && !this->isVitest) {
+            m_recorded.state.clear();
+        } else if (state) {
+            // In Vitest `fn.mock` stays the same object across mockClear().
+            auto& vm = this->vm();
+            // Same order as the offsets in mockObjectStructure.
+            JSArray* arrays[] = { ensureArray(m_recorded.calls), ensureArray(m_recorded.contexts), ensureArray(m_recorded.instances), ensureArray(m_recorded.returnValues), ensureArray(m_recorded.invocationCallOrder) };
+            static constexpr ASCIILiteral names[] = { "calls"_s, "contexts"_s, "instances"_s, "results"_s, "invocationCallOrder"_s };
+            Structure* structure = state->structure();
+            bool hasOriginalStructure = structure == this->mockModule().mockObjectStructure.getInitializedOnMainThread(this->globalObject());
+            for (JSC::PropertyOffset offset = 0; offset < static_cast<JSC::PropertyOffset>(std::size(arrays)); ++offset) {
+                if (hasOriginalStructure) {
+                    structure->didReplaceProperty(offset);
+                    state->putDirectOffset(vm, offset, arrays[offset]);
+                } else {
+                    state->putDirect(vm, Identifier::fromString(vm, names[offset]), arrays[offset], JSC::PropertyAttribute::DontDelete | JSC::PropertyAttribute::ReadOnly);
+                }
             }
         }
-
-        this->spyTarget.clear();
-        this->spyIdentifier = JSC::Identifier();
-        this->spyAttributes = 0;
-        return true;
+        leave(List::Called);
     }
 
-    JSArray* getCalls() const
+    void resetConfiguration(JSGlobalObject* globalObject)
     {
-        JSArray* val = calls.get();
-        if (!val) {
-            val = JSC::constructEmptyArray(globalObject(), nullptr, 0);
-            if (!val) ASSERT_PENDING_EXCEPTION(globalObject());
-            if (!val) return {};
-            this->calls.set(vm(), this, val);
-        }
-        return val;
+        auto& vm = this->vm();
+        m_configuration.tail.clear();
+        m_configuration.mockName.clear();
+        m_configuration.implementation.clear();
+        JSValue initial = m_initialImplementation.get();
+        if (!initial)
+            m_configuration.fallbackImplmentation.clear();
+        else if (JSValue fallback = m_configuration.fallbackImplmentation.get())
+            m_configuration.implementation.set(vm, this, fallback);
+        if (initial)
+            setFallbackImplementation(JSMockImplementation::Kind::Call, initial);
+        // Must come before updatePrototype(), which can run script that configures the mock again.
+        leave(List::Configured);
+        this->updatePrototype(globalObject);
     }
-    JSArray* getContexts() const
+
+    void reset(JSGlobalObject* globalObject)
     {
-        JSArray* val = contexts.get();
-        if (!val) {
-            val = JSC::constructEmptyArray(globalObject(), nullptr, 0);
-            if (!val) ASSERT_PENDING_EXCEPTION(globalObject());
-            if (!val) return {};
-            this->contexts.set(vm(), this, val);
-        }
-        return val;
+        this->clear();
+        this->resetConfiguration(globalObject);
     }
-    JSArray* getInstances() const
+
+    // What mockReset() goes back to in Vitest: the function given to vi.fn(), or a spy's original. Only call it on a new mock.
+    void setInitialImplementation(JSGlobalObject* globalObject, JSValue function)
     {
-        JSArray* val = instances.get();
-        if (!val) {
-            val = JSC::constructEmptyArray(globalObject(), nullptr, 0);
-            if (!val) ASSERT_PENDING_EXCEPTION(globalObject());
-            if (!val) return {};
-            this->instances.set(vm(), this, val);
-        }
-        return val;
+        ASSERT(!m_configuration.implementation && !m_initialImplementation);
+        m_initialImplementation.set(vm(), this, function);
+        setFallbackImplementation(JSMockImplementation::Kind::Call, function);
+        this->updatePrototype(globalObject);
     }
-    JSArray* getReturnValues() const
+
+    void pushImpl(JSGlobalObject* globalObject, JSMockImplementation::Kind kind, JSValue value)
     {
-        JSArray* val = returnValues.get();
-        if (!val) {
-            val = JSC::constructEmptyArray(globalObject(), nullptr, 0);
-            if (!val) ASSERT_PENDING_EXCEPTION(globalObject());
-            if (!val) return {};
-            this->returnValues.set(vm(), this, val);
-        }
-        return val;
+        willConfigure();
+        setFallbackImplementation(kind, value);
+        this->updatePrototype(globalObject);
     }
-    JSArray* getInvocationCallOrder() const
+
+    void pushImplOnce(JSGlobalObject* globalObject, JSMockImplementation::Kind kind, JSValue value)
     {
-        JSArray* val = invocationCallOrder.get();
-        if (!val) {
-            val = JSC::constructEmptyArray(globalObject(), nullptr, 0);
-            if (!val) ASSERT_PENDING_EXCEPTION(globalObject());
-            if (!val) return {};
-            this->invocationCallOrder.set(vm(), this, val);
+        auto& vm = this->vm();
+        Configuration& configuration = willConfigure();
+        JSMockImplementation* impl = JSMockImplementation::create(this->globalObject(), mockModule().mockImplementationStructure.getInitializedOnMainThread(this->globalObject()), kind, value, true);
+
+        if (auto* tail = tryJSDynamicCast<JSMockImplementation*, Unknown>(configuration.tail)) {
+            tail->nextValueOrSentinel.set(vm, tail, impl);
+        } else {
+            configuration.implementation.set(vm, this, impl);
         }
-        return val;
+        if (auto fallback = configuration.fallbackImplmentation.get()) {
+            impl->nextValueOrSentinel.set(vm, impl, fallback);
+        }
+        configuration.tail.set(vm, this, impl);
+        this->updatePrototype(globalObject);
     }
+
+    JSMockImplementation* takeNextImplementation()
+    {
+        auto* impl = tryJSDynamicCast<JSMockImplementation*, Unknown>(m_configuration.implementation);
+        if (impl && impl->isOnce()) {
+            Configuration& configuration = willConfigure();
+            auto next = impl->nextValueOrSentinel.get();
+            configuration.implementation.set(vm(), this, next);
+            if (next.isNumber() || !dynamicDowncast<JSMockImplementation>(next)->isOnce()) {
+                configuration.tail.clear();
+            }
+        }
+        return impl;
+    }
+
+    void setImplementations(JSGlobalObject* globalObject, JSValue implementation, JSValue tail, JSValue fallback)
+    {
+        auto& vm = this->vm();
+        Configuration& configuration = willConfigure();
+        configuration.implementation.set(vm, this, implementation);
+        configuration.tail.set(vm, this, tail);
+        configuration.fallbackImplmentation.set(vm, this, fallback);
+        this->updatePrototype(globalObject);
+    }
+
+    void setPrototypeProperty(JSC::VM& vm, JSValue value)
+    {
+        this->hasLazyPrototype = false;
+        this->putDirect(vm, vm.propertyNames->prototype, value, prototypeAttributes);
+    }
+
+    void materializePrototype(JSC::VM& vm)
+    {
+        JSObject* prototype = JSC::constructEmptyObject(this->globalObject());
+        prototype->putDirect(vm, vm.propertyNames->constructor, this, static_cast<unsigned>(JSC::PropertyAttribute::DontEnum));
+        this->ownPrototype.set(vm, this, prototype);
+        this->ownPrototypeParent.set(vm, this, this->globalObject()->objectPrototype());
+        JSC::AllowLazyMaterializationOfImmutableProperties allowMaterialization(vm);
+        this->setPrototypeProperty(vm, prototype);
+    }
+
+    JSValue prototypeProperty(JSGlobalObject* globalObject)
+    {
+        auto& vm = this->vm();
+        auto scope = DECLARE_THROW_SCOPE(vm);
+        if (this->hasLazyPrototype) {
+            this->materializePrototype(vm);
+            this->updatePrototype(globalObject);
+            RETURN_IF_EXCEPTION(scope, {});
+        }
+        return this->getDirect(vm, vm.propertyNames->prototype);
+    }
+
+    // Instances are created from `mock.prototype`, so the implementation's `prototype` is chained behind it.
+    // An object the test assigned to `prototype`, or a chain it set up by hand, isn't changed.
+    void setPrototypeParent(JSGlobalObject* globalObject, JSValue constructor)
+    {
+        auto& vm = this->vm();
+        auto scope = DECLARE_THROW_SCOPE(vm);
+        if (this->isAutomock)
+            return;
+        if (this->hasLazyPrototype)
+            this->materializePrototype(vm);
+        JSValue prototype = this->getDirect(vm, vm.propertyNames->prototype);
+        if (!prototype || prototype != JSValue(this->ownPrototype.get()))
+            return;
+
+        JSObject* parent = this->globalObject()->objectPrototype();
+        if (constructor && constructor.isObject()) {
+            JSValue constructorPrototype = asObject(constructor)->get(globalObject, vm.propertyNames->prototype);
+            RETURN_IF_EXCEPTION(scope, );
+            if (constructorPrototype.isObject())
+                parent = asObject(constructorPrototype);
+        }
+        if (prototype == parent)
+            return;
+        JSValue currentParent = asObject(prototype)->getPrototype(globalObject);
+        RETURN_IF_EXCEPTION(scope, );
+        if (currentParent == parent || currentParent != JSValue(this->ownPrototypeParent.get()))
+            return;
+        this->ownPrototypeParent.set(vm, this, parent);
+        scope.release();
+        asObject(prototype)->setPrototype(vm, globalObject, parent);
+    }
+
+    void updatePrototype(JSGlobalObject* globalObject)
+    {
+        if (this->hasLazyPrototype)
+            return;
+        auto* next = tryJSDynamicCast<JSMockImplementation*, Unknown>(m_configuration.implementation);
+        this->setPrototypeParent(globalObject, next && next->kind == JSMockImplementation::Kind::Call ? next->underlyingValue.get() : JSValue());
+    }
+
+    bool isAccessorOf(GetterSetter* accessor)
+    {
+        if (accessor->getter() == this || accessor->setter() == this)
+            return true;
+        auto* getter = dynamicDowncast<JSBoundFunction>(accessor->getter());
+        return getter && getter->boundThis() == this;
+    }
+
+    // `original` is getOwnPropertyStorage() of the replaced property, or empty if the target had no own one.
+    void didInstall(JSObject* target, const Identifier& key, JSValue original, unsigned attributes);
+
+    bool isRestoredSpy() const { return isSpy && !m_spyTarget; }
+
+    // Puts the spied-on property back as it was; that can throw (a module namespace export, an indexed slot).
+    void clearSpy(JSGlobalObject* globalObject, bool shouldReset = true)
+    {
+        auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
+        if (shouldReset) {
+            this->reset(globalObject);
+            RETURN_IF_EXCEPTION(scope, );
+        }
+
+        if (auto* target = m_spyTarget.get()) {
+            this->putBackOriginal(globalObject, target);
+            if (scope.exception()) [[unlikely]] {
+                // It's still installed, so keep it where restoreAllMocks() finds it.
+                enter(List::Spies);
+                return;
+            }
+        }
+        didUninstall();
+    }
+
+    static void clearAll(Zig::GlobalObject*);
+    static void resetAll(Zig::GlobalObject*);
+    static void restoreAll(Zig::GlobalObject*);
+    static void didFinishTestFile(Zig::GlobalObject*);
 
     template<typename, JSC::SubspaceAccess mode>
     static JSC::GCClient::IsoSubspace* subspaceFor(JSC::VM& vm)
     {
         if constexpr (mode == JSC::SubspaceAccess::Concurrently)
             return nullptr;
-        return WebCore::subspaceForImpl<JSMockFunction, UseCustomHeapCellType::No>(
+        return WebCore::subspaceForImpl<JSMockFunction, UseCustomHeapCellType::Yes>(
             vm,
-            [](auto& spaces) { return spaces.m_clientSubspaceForJSMockFunction.get(); },
-            [](auto& spaces, auto&& space) { spaces.m_clientSubspaceForJSMockFunction = std::forward<decltype(space)>(space); },
-            [](auto& spaces) { return spaces.m_subspaceForJSMockFunction.get(); },
-            [](auto& spaces, auto&& space) { spaces.m_subspaceForJSMockFunction = std::forward<decltype(space)>(space); });
+            BUN_SUBSPACE_SLOTS(m_clientSubspaceForJSMockFunction, m_subspaceForJSMockFunction),
+            [](WebCore::JSHeapData&) -> JSC::HeapCellType& {
+                static NeverDestroyed<JSC::IsoHeapCellType> heapCellType { JSC::IsoHeapCellType::Args<JSMockFunction>() };
+                return heapCellType.get();
+            });
     }
 
-    JSMockFunction(JSC::VM& vm, JSC::Structure* structure, CallbackKind wrapKind)
+    JSMockFunction(JSC::VM& vm, JSC::Structure* structure)
         : Base(vm, structure, jsMockFunctionCall, jsMockFunctionConstruct)
     {
-        initMock();
     }
+
+private:
+    enum class List : uint8_t {
+        Called = 1 << 0,
+        Configured = 1 << 1,
+        Spies = 1 << 2,
+    };
+
+    static JSC::WriteBarrier<JSC::Unknown>& setOf(JSMockModule& mockModule, List list)
+    {
+        switch (list) {
+        case List::Called:
+            return mockModule.calledMocks;
+        case List::Configured:
+            return mockModule.configuredMocks;
+        case List::Spies:
+            return mockModule.activeSpies;
+        }
+        RELEASE_ASSERT_NOT_REACHED();
+    }
+
+    template<typename Functor> static void forEachIn(Zig::GlobalObject*, List, const Functor&);
+
+    ALWAYS_INLINE void enter(List list)
+    {
+        if (!(m_lists & static_cast<uint8_t>(list))) [[unlikely]]
+            enterSlow(list);
+    }
+
+    NEVER_INLINE void enterSlow(List list)
+    {
+        auto& vm = this->vm();
+        auto& set = setOf(mockModule(), list);
+        if (!set)
+            set.set(vm, globalObject(), ActiveSpySet::create(vm, mockModule().activeSpySetStructure.getInitializedOnMainThread(globalObject())));
+        uncheckedDowncast<ActiveSpySet>(set.get())->add(vm, this, this);
+        m_lists |= static_cast<uint8_t>(list);
+    }
+
+    // Only clears the flag. The set keeps a stale entry, which forEachIn() skips, because removing one costs a rehash.
+    void leave(List list)
+    {
+        m_lists &= ~static_cast<uint8_t>(list);
+    }
+
+    void didUninstall()
+    {
+        m_spyTarget.clear();
+        m_spyOriginal.clear();
+        m_spyIdentifier = JSC::Identifier();
+        m_spyAttributes = 0;
+        leave(List::Spies);
+    }
+
+    void setFallbackImplementation(JSMockImplementation::Kind kind, JSValue value)
+    {
+        auto& vm = this->vm();
+        if (auto* current = tryJSDynamicCast<JSMockImplementation*, Unknown>(m_configuration.fallbackImplmentation)) {
+            current->underlyingValue.set(vm, current, value);
+            current->kind = kind;
+            current->function.clear();
+            return;
+        }
+
+        JSMockImplementation* impl = JSMockImplementation::create(globalObject(), mockModule().mockImplementationStructure.getInitializedOnMainThread(globalObject()), kind, value, false);
+        m_configuration.fallbackImplmentation.set(vm, this, impl);
+        if (auto* tail = tryJSDynamicCast<JSMockImplementation*, Unknown>(m_configuration.tail)) {
+            tail->nextValueOrSentinel.set(vm, tail, impl);
+        } else {
+            m_configuration.implementation.set(vm, this, impl);
+        }
+    }
+
+    void putBackOriginal(JSGlobalObject* globalObject, JSObject* target)
+    {
+        auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
+        JSValue original = m_spyOriginal.get();
+        JSC::Identifier identifier = m_spyIdentifier;
+        unsigned attributes = m_spyAttributes;
+        bool isOpaque = attributes & SpyAttributeOpaque;
+
+        if (attributes & SpyAttributeESModuleNamespace) {
+            if (!original)
+                return;
+            ThroughLockOfBuiltins throughLock(globalObject->vm(), isOpaque);
+#if ENABLE(AOT)
+            if (JSC::AOT::isModuleNamespace(target)) {
+                bool isBack = JSC::AOT::tryReplaceExport(target, identifier.impl(), original);
+                RETURN_IF_EXCEPTION(scope, );
+                // The spy was laid there, so the export takes a value. A spy that stays answers undefined to every later test of the process, and nobody hears of it.
+                if (!isBack)
+                    throwTypeError(globalObject, scope, makeString("Cannot restore the spy on '"_s, identifier.string(), "': the module no longer takes a value for it. This is a bug in bun test --aot"_s));
+                return;
+            }
+#endif
+            scope.release();
+            if (auto* moduleNamespaceObject = tryJSDynamicCast<JSModuleNamespaceObject*>(target))
+                moduleNamespaceObject->overrideExportValue(globalObject, identifier, original);
+            return;
+        }
+
+        if (attributes & SpyAttributeAccessor) {
+            // Restoring the spy on the accessor's other half already put both halves back.
+            unsigned currentAttributes = 0;
+            JSValue current = getOwnPropertyStorage(globalObject, target, identifier, currentAttributes);
+            RETURN_IF_EXCEPTION(scope, );
+            auto* accessor = tryJSDynamicCast<GetterSetter*>(current);
+            if (!accessor || !this->isAccessorOf(accessor))
+                return;
+        }
+
+        // Behind the lookup above: the global of a node:vm context asks its sandbox, which may be a Proxy.
+        ThroughLockOfBuiltins throughLock(globalObject->vm(), isOpaque);
+        scope.release();
+        if (original) {
+            putOwnPropertyStorage(globalObject, target, identifier, original, attributes & ~(SpyAttributeAccessor | SpyAttributeOpaque), isOpaque);
+        } else if (!isOpaque && target->inherits<NodeVMGlobalObject>()) {
+            // NodeVMGlobalObject::deleteProperty() deletes from the contextified object, where the spy never was.
+            DeletePropertySlot slot;
+            NodeVMGlobalObject::Base::deleteProperty(target, globalObject, identifier, slot);
+        } else {
+            JSCell::deleteProperty(target, globalObject, identifier);
+        }
+    }
+
+    Recorded m_recorded;
+    Configuration m_configuration;
+    JSC::WriteBarrier<JSC::Unknown> m_initialImplementation;
+    JSC::WriteBarrier<JSC::Unknown> m_spyOriginal;
+    JSC::Weak<JSObject> m_spyTarget;
+    JSC::Identifier m_spyIdentifier;
+    unsigned m_spyAttributes { 0 };
+    uint8_t m_lists { 0 };
 };
 
 template<typename Visitor>
@@ -609,21 +1106,21 @@ void JSMockFunction::visitAdditionalChildrenInGCThread(Visitor& visitor)
     JSMockFunction* fn = this;
     ASSERT_GC_OBJECT_INHERITS(fn, info());
 
-    visitor.append(fn->implementation);
-    visitor.append(fn->tail);
-    visitor.append(fn->fallbackImplmentation);
-    visitor.append(fn->calls);
-    visitor.append(fn->contexts);
-    visitor.append(fn->instances);
-    visitor.append(fn->returnValues);
-    visitor.append(fn->invocationCallOrder);
-    visitor.append(fn->spyOriginal);
-    visitor.append(fn->initialImplementation);
-    visitor.append(fn->m_mockName);
-    visitor.append(fn->m_defaultMockName);
-    visitor.append(fn->m_defaultPrototype);
-    visitor.append(fn->m_expectedPrototypeParent);
-    fn->mock.visit(visitor);
+    visitor.append(fn->m_configuration.implementation);
+    visitor.append(fn->m_configuration.tail);
+    visitor.append(fn->m_configuration.fallbackImplmentation);
+    visitor.append(fn->m_configuration.mockName);
+    visitor.append(fn->m_recorded.calls);
+    visitor.append(fn->m_recorded.contexts);
+    visitor.append(fn->m_recorded.instances);
+    visitor.append(fn->m_recorded.returnValues);
+    visitor.append(fn->m_recorded.invocationCallOrder);
+    visitor.append(fn->m_recorded.state);
+    visitor.append(fn->m_spyOriginal);
+    visitor.append(fn->prototypeMock);
+    visitor.append(fn->ownPrototype);
+    visitor.append(fn->ownPrototypeParent);
+    visitor.append(fn->m_initialImplementation);
 }
 
 template<typename Visitor>
@@ -647,149 +1144,13 @@ DEFINE_VISIT_CHILDREN(JSMockFunction);
 DEFINE_VISIT_ADDITIONAL_CHILDREN_IN_GC_THREAD(JSMockFunction);
 DEFINE_VISIT_OUTPUT_CONSTRAINTS(JSMockFunction);
 
-static bool canUpdateMockPrototype(JSMockFunction* fn, JSObject* mockProtoObj)
-{
-    JSObject* defaultProto = fn->m_defaultPrototype.get();
-    if (!defaultProto || mockProtoObj != defaultProto)
-        return false;
-    JSObject* expectedParent = fn->m_expectedPrototypeParent.get();
-    return expectedParent && mockProtoObj->getPrototypeDirect() == JSValue(expectedParent);
-}
-
-static void syncMockPrototype(JSMockFunction* fn, Zig::GlobalObject* globalObject, JSC::VM& vm, JSMockImplementation::Kind kind, JSValue value)
-{
-    if (kind != JSMockImplementation::Kind::Call || !value.isObject()) {
-        return;
-    }
-    if (JSC::getConstructData(value).type == JSC::CallData::Type::None) {
-        return;
-    }
-    auto scope = DECLARE_THROW_SCOPE(vm);
-    JSObject* implObj = value.getObject();
-    JSValue implProto = implObj->get(globalObject, vm.propertyNames->prototype);
-    if (!scope.exception() && implProto.isObject()) {
-        JSValue mockProto = fn->get(globalObject, vm.propertyNames->prototype);
-        if (!scope.exception() && mockProto.isObject()) {
-            JSObject* mockProtoObj = mockProto.getObject();
-            JSObject* implProtoObj = implProto.getObject();
-            if (mockProtoObj != implProtoObj && canUpdateMockPrototype(fn, mockProtoObj)) {
-                (void)mockProtoObj->setPrototype(vm, globalObject, implProtoObj);
-                fn->m_expectedPrototypeParent.set(vm, fn, implProtoObj);
-            }
-        }
-    }
-    (void)scope.tryClearException();
-}
-
-static void syncMockPrototypeForCurrentImpl(JSMockFunction* fn, Zig::GlobalObject* globalObject, JSC::VM& vm)
-{
-    if (auto* impl = tryJSDynamicCast<JSMockImplementation*, Unknown>(fn->implementation)) {
-        syncMockPrototype(fn, globalObject, vm, impl->kind, impl->underlyingValue.get());
-        return;
-    }
-    auto scope = DECLARE_THROW_SCOPE(vm);
-    JSValue mockProto = fn->get(globalObject, vm.propertyNames->prototype);
-    if (!scope.exception() && mockProto.isObject()) {
-        JSObject* mockProtoObj = mockProto.getObject();
-        if (canUpdateMockPrototype(fn, mockProtoObj)) {
-            (void)mockProtoObj->setPrototype(vm, globalObject, globalObject->objectPrototype());
-            fn->m_expectedPrototypeParent.set(vm, fn, globalObject->objectPrototype());
-        }
-    }
-    (void)scope.tryClearException();
-}
-
-static void pushImpl(JSMockFunction* fn, JSGlobalObject* jsGlobalObject, JSMockImplementation::Kind kind, JSValue value, bool isImplicitUndefined = false)
-{
-    Zig::GlobalObject* globalObject = uncheckedDowncast<Zig::GlobalObject>(jsGlobalObject);
-    auto& vm = JSC::getVM(globalObject);
-
-    syncMockPrototype(fn, globalObject, vm, kind, value);
-
-    if (auto* current = tryJSDynamicCast<JSMockImplementation*, Unknown>(fn->fallbackImplmentation)) {
-        current->underlyingValue.set(vm, current, value);
-        current->kind = kind;
-        current->isImplicitUndefined = isImplicitUndefined;
-        current->cachedWrapper.clear();
-        return;
-    }
-
-    JSMockImplementation* impl = JSMockImplementation::create(globalObject, globalObject->mockModule.mockImplementationStructure.getInitializedOnMainThread(globalObject), kind, value, false);
-    impl->isImplicitUndefined = isImplicitUndefined;
-    fn->fallbackImplmentation.set(vm, fn, impl);
-    if (auto* tail = tryJSDynamicCast<JSMockImplementation*, Unknown>(fn->tail)) {
-        tail->nextValueOrSentinel.set(vm, tail, impl);
-    } else {
-        fn->implementation.set(vm, fn, impl);
-    }
-}
-
-void JSMockFunction::reset()
-{
-    this->clear();
-    this->implementation.clear();
-    this->fallbackImplmentation.clear();
-    this->tail.clear();
-    if (this->m_flavor == MockFlavor::Jest || this->m_flavor == MockFlavor::Vitest) {
-        if (auto* defaultName = this->m_defaultMockName.get()) {
-            this->m_mockName.set(this->vm(), this, defaultName);
-        }
-    }
-
-    if (auto* initial = tryJSDynamicCast<JSMockImplementation*, Unknown>(this->initialImplementation)) {
-        auto* go = globalObject();
-        auto& vm = this->vm();
-        syncMockPrototype(this, uncheckedDowncast<Zig::GlobalObject>(go), vm, initial->kind, initial->underlyingValue.get());
-        if (!this->implementation && !this->fallbackImplmentation) {
-            pushImpl(this, go, initial->kind, initial->underlyingValue.get());
-        }
-    } else {
-        auto* go = globalObject();
-        auto& vm = this->vm();
-        auto scope = DECLARE_THROW_SCOPE(vm);
-        JSValue mockProto = this->get(go, vm.propertyNames->prototype);
-        if (!scope.exception() && mockProto.isObject()) {
-            JSObject* mockProtoObj = mockProto.getObject();
-            if (canUpdateMockPrototype(this, mockProtoObj)) {
-                (void)mockProtoObj->setPrototype(vm, go, go->objectPrototype());
-                this->m_expectedPrototypeParent.set(vm, this, go->objectPrototype());
-            }
-        }
-        (void)scope.tryClearException();
-    }
-}
-
-static void pushImplOnce(JSMockFunction* fn, JSGlobalObject* jsGlobalObject, JSMockImplementation::Kind kind, JSValue value, bool isImplicitUndefined = false)
-{
-    Zig::GlobalObject* globalObject = uncheckedDowncast<Zig::GlobalObject>(jsGlobalObject);
-    auto& vm = JSC::getVM(globalObject);
-
-    syncMockPrototype(fn, globalObject, vm, kind, value);
-
-    JSMockImplementation* impl = JSMockImplementation::create(globalObject, globalObject->mockModule.mockImplementationStructure.getInitializedOnMainThread(globalObject), kind, value, true);
-    impl->isImplicitUndefined = isImplicitUndefined;
-
-    if (!fn->implementation) {
-        fn->implementation.set(vm, fn, impl);
-    }
-    if (auto* tail = tryJSDynamicCast<JSMockImplementation*, Unknown>(fn->tail)) {
-        tail->nextValueOrSentinel.set(vm, tail, impl);
-    } else {
-        fn->implementation.set(vm, fn, impl);
-    }
-    if (auto fallback = fn->fallbackImplmentation.get()) {
-        impl->nextValueOrSentinel.set(vm, impl, fallback);
-    }
-    fn->tail.set(vm, fn, impl);
-}
-
 class JSMockFunctionPrototype final : public JSC::JSNonFinalObject {
 public:
     using Base = JSC::JSNonFinalObject;
 
     static JSMockFunctionPrototype* create(JSC::VM& vm, JSGlobalObject* globalObject, JSC::Structure* structure)
     {
-        JSMockFunctionPrototype* ptr = new (NotNull, JSC::allocateCell<JSMockFunctionPrototype>(vm)) JSMockFunctionPrototype(vm, globalObject, structure);
+        JSMockFunctionPrototype* ptr = new (NotNull, Bun::allocatePlainObjectCell(vm, sizeof(JSMockFunctionPrototype))) JSMockFunctionPrototype(vm, globalObject, structure);
         ptr->finishCreation(vm, globalObject);
         return ptr;
     }
@@ -803,7 +1164,7 @@ public:
     }
     static JSC::Structure* createStructure(JSC::VM& vm, JSC::JSGlobalObject* globalObject, JSC::JSValue prototype)
     {
-        return JSC::Structure::create(vm, globalObject, prototype, JSC::TypeInfo(JSC::ObjectType, StructureFlags), info());
+        return Bun::createClassStructure(vm, globalObject, prototype, JSC::TypeInfo(JSC::ObjectType, StructureFlags), info());
     }
 
 private:
@@ -851,64 +1212,134 @@ static SpyWeakHandleOwner& weakValueHandleOwner()
     return jscWeakValueHandleOwner;
 }
 
+void JSMockFunction::didInstall(JSObject* target, const Identifier& key, JSValue original, unsigned attributes)
+{
+    enter(List::Spies);
+    this->isSpy = true;
+    m_spyTarget = JSC::Weak<JSObject>(target, &weakValueHandleOwner(), nullptr);
+    m_spyIdentifier = key;
+    m_spyAttributes = attributes;
+    if (original)
+        m_spyOriginal.set(vm(), this, original);
+}
+
 const ClassInfo JSMockFunctionPrototype::s_info = { "Mock"_s, &Base::s_info, nullptr, nullptr, CREATE_METHOD_TABLE(JSMockFunctionPrototype) };
 
-extern "C" void JSMock__resetSpies(Zig::GlobalObject* globalObject)
+// Detaches the set first, which drops its stale entries and lets script that `apply` runs register mocks in a new set.
+// Every mock leaves, so `apply` must enter() the ones that stay. Keeps going after an exception and rethrows the first one at the end.
+template<typename Functor>
+void JSMockFunction::forEachIn(Zig::GlobalObject* globalObject, List list, const Functor& apply)
 {
-    if (!globalObject->mockModule.activeSpies) {
+    auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
+    auto& set = setOf(globalObject->mockModule, list);
+    if (!set)
         return;
-    }
-    auto& vm = globalObject->vm();
-    auto scope = DECLARE_THROW_SCOPE(vm);
-    auto spiesValue = globalObject->mockModule.activeSpies.get();
 
-    ActiveSpySet* activeSpies = uncheckedDowncast<ActiveSpySet>(spiesValue);
-    MarkedArgumentBuffer active;
-    activeSpies->takeSnapshot(active);
-    size_t size = active.size();
+    MarkedArgumentBuffer mocks;
+    uncheckedDowncast<ActiveSpySet>(set.get())->takeSnapshot(mocks);
+    set.clear();
     JSC::Exception* firstException = nullptr;
-
-    for (size_t i = 0; i < size; ++i) {
-        JSValue spy = active.at(i);
-        if (!spy.isObject())
+    for (size_t i = 0; i < mocks.size(); ++i) {
+        auto* mock = uncheckedDowncast<JSMockFunction>(mocks.at(i));
+        if (!(mock->m_lists & static_cast<uint8_t>(list)))
             continue;
-
-        auto* spyObject = uncheckedDowncast<JSMockFunction>(spy);
-        if (spyObject->clearSpy()) {
-            activeSpies->remove(spyObject);
-        } else if (scope.exception()) {
+        mock->leave(list);
+        apply(mock);
+        if (auto* exception = scope.exception()) [[unlikely]] {
+            if (!scope.tryClearException())
+                return;
             if (!firstException)
-                firstException = scope.exception();
-            (void)scope.tryClearException();
+                firstException = exception;
         }
     }
-    if (firstException) {
+    if (firstException)
         throwException(globalObject, scope, firstException);
+}
+
+void JSMockFunction::restoreAll(Zig::GlobalObject* globalObject)
+{
+    // vi.restoreAllMocks() keeps a spy's calls and implementation.
+    forEachIn(globalObject, List::Spies, [globalObject](JSMockFunction* spy) { spy->clearSpy(globalObject, !spy->isVitest); });
+}
+
+void JSMockFunction::clearAll(Zig::GlobalObject* globalObject)
+{
+    forEachIn(globalObject, List::Called, [](JSMockFunction* mock) { mock->clear(); });
+}
+
+void JSMockFunction::resetAll(Zig::GlobalObject* globalObject)
+{
+    auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
+    clearAll(globalObject);
+    RETURN_IF_EXCEPTION(scope, );
+    scope.release();
+    forEachIn(globalObject, List::Configured, [globalObject](JSMockFunction* mock) { mock->resetConfiguration(globalObject); });
+}
+
+// The next test file shares the global object, so this file's spies and recorded calls have to go.
+// Configured mocks stay registered, because a module shared with the next file may own them.
+__attribute__((minsize)) void JSMockFunction::didFinishTestFile(Zig::GlobalObject* globalObject)
+{
+    auto& vm = globalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    MarkedArgumentBuffer spiesOfPreload;
+    JSC::Exception* firstException = nullptr;
+    // Loop, because a Proxy trap hit while restoring one spy may install another.
+    while (globalObject->mockModule.activeSpies) {
+        forEachIn(globalObject, List::Spies, [&](JSMockFunction* spy) {
+            if (spy->isMadeByPreload) {
+                spiesOfPreload.append(spy);
+                return;
+            }
+            auto scope = DECLARE_THROW_SCOPE(vm);
+            spy->clearSpy(globalObject, !spy->isVitest);
+            // Only this file gets the error. Forget the spy, so later files don't retry it.
+            if (scope.exception()) [[unlikely]]
+                spy->didUninstall();
+        });
+        if (auto* exception = scope.exception()) [[unlikely]] {
+            if (!scope.tryClearException())
+                return;
+            if (!firstException)
+                firstException = exception;
+        }
     }
+    for (size_t i = 0; i < spiesOfPreload.size(); ++i) {
+        auto* spy = uncheckedDowncast<JSMockFunction>(spiesOfPreload.at(i));
+        if (spy->m_spyTarget)
+            spy->enter(List::Spies);
+    }
+
+    // Must run after restoring spies, since a Proxy trap may call a mock.
+    forEachIn(globalObject, List::Called, [](JSMockFunction* mock) {
+        if (mock->isMadeByPreload)
+            mock->enter(List::Called);
+        else
+            mock->clear();
+    });
+    RETURN_IF_EXCEPTION(scope, );
+    if (firstException)
+        throwException(globalObject, scope, firstException);
+}
+
+extern "C" void JSMock__restoreAllMocks(Zig::GlobalObject* globalObject)
+{
+    JSMockFunction::restoreAll(globalObject);
 }
 
 extern "C" void JSMock__clearAllMocks(Zig::GlobalObject* globalObject)
 {
-    if (!globalObject->mockModule.activeMocks) {
-        return;
-    }
-    auto spiesValue = globalObject->mockModule.activeMocks.get();
+    JSMockFunction::clearAll(globalObject);
+}
 
-    ActiveSpySet* activeSpies = uncheckedDowncast<ActiveSpySet>(spiesValue);
-    MarkedArgumentBuffer active;
-    activeSpies->takeSnapshot(active);
-    size_t size = active.size();
+extern "C" void JSMock__resetAllMocks(Zig::GlobalObject* globalObject)
+{
+    JSMockFunction::resetAll(globalObject);
+}
 
-    for (size_t i = 0; i < size; ++i) {
-        JSValue spy = active.at(i);
-        if (!spy.isObject())
-            continue;
-
-        auto* spyObject = uncheckedDowncast<JSMockFunction>(spy);
-        // seems similar to what we do in JSMock__resetSpies,
-        // but we actually only clear calls, context, instances and results
-        spyObject->clear();
-    }
+extern "C" void JSMock__didFinishTestFile(Zig::GlobalObject* globalObject)
+{
+    JSMockFunction::didFinishTestFile(globalObject);
 }
 
 JSMockModule JSMockModule::create(JSC::JSGlobalObject* globalObject)
@@ -1028,6 +1459,18 @@ JSMockModule JSMockModule::create(JSC::JSGlobalObject* globalObject)
 
             init.set(structure);
         });
+    mock.lazyPrototype.initLater(
+        [](const JSC::LazyProperty<JSC::JSGlobalObject, JSC::JSCell>::Initializer& init) {
+            init.set(JSC::CustomGetterSetter::create(init.vm, jsMockFunctionGetter_prototype, jsMockFunctionSetter_prototype));
+        });
+    mock.defaultName.initLater(
+        [](const JSC::LazyProperty<JSC::JSGlobalObject, JSC::JSString>::Initializer& init) {
+            init.set(JSC::jsNontrivialString(init.vm, "mockConstructor"_s));
+        });
+    mock.vitestName.initLater(
+        [](const JSC::LazyProperty<JSC::JSGlobalObject, JSC::JSString>::Initializer& init) {
+            init.set(JSC::jsNontrivialString(init.vm, "Mock"_s));
+        });
     mock.withImplementationCleanupFunction.initLater(
         [](const JSC::LazyProperty<JSC::JSGlobalObject, JSC::JSFunction>::Initializer& init) {
             init.set(JSC::JSFunction::create(init.vm, init.owner, 2, String(), jsMockFunctionWithImplementationCleanup, ImplementationVisibility::Public));
@@ -1046,44 +1489,291 @@ template<typename Visitor> void JSMockModule::visit(Visitor& visitor)
     FOR_EACH_JSMOCKMODULE_GC_MEMBER(VISIT_JSMOCKMODULE_GC_MEMBER)
 #undef VISIT_JSMOCKMODULE_GC_MEMBER
     visitor.append(activeSpies);
-    visitor.append(activeMocks);
+    visitor.append(calledMocks);
+    visitor.append(configuredMocks);
+    visitor.append(stubbedEnvs);
+    visitor.append(stubbedGlobals);
+    visitor.append(envsOfPreload);
+    visitor.append(globalsOfPreload);
     visitor.append(dynamicImports);
 }
 
 template void JSMockModule::visit(JSC::AbstractSlotVisitor&);
 template void JSMockModule::visit(JSC::SlotVisitor&);
 
-extern Structure* createMockResultStructure(JSC::VM& vm, JSC::JSGlobalObject* globalObject)
+// The `type` of a `mock.results[i]` entry: "return", "throw" or "incomplete".
+enum class MockResultType : uint8_t {
+    Return,
+    Throw,
+    Incomplete,
+};
+
+static JSC::JSString* mockResultTypeString(JSC::VM& vm, MockResultType type)
 {
-    JSC::Structure* structure = globalObject->structureCache().emptyObjectStructureForPrototype(
-        globalObject,
-        globalObject->objectPrototype(),
-        2);
-    JSC::PropertyOffset offset;
-
-    structure = structure->addPropertyTransition(
-        vm,
-        structure,
-        vm.propertyNames->type,
-        0,
-        offset);
-
-    structure = structure->addPropertyTransition(
-        vm,
-        structure,
-        vm.propertyNames->value,
-        0, offset);
-    return structure;
+    switch (type) {
+    case MockResultType::Return:
+        return JSC::jsNontrivialString(vm, "return"_s);
+    case MockResultType::Throw:
+        return JSC::jsNontrivialString(vm, "throw"_s);
+    case MockResultType::Incomplete:
+        return JSC::jsNontrivialString(vm, "incomplete"_s);
+    }
+    RELEASE_ASSERT_NOT_REACHED();
 }
 
-static JSValue createMockResult(JSC::VM& vm, Zig::GlobalObject* globalObject, const WTF::String& type, JSC::JSValue value)
+static JSC::JSObject* createMockResult(JSC::VM& vm, Zig::GlobalObject* globalObject, JSC::JSString* type, JSC::JSValue value)
 {
     JSC::Structure* structure = globalObject->mockModule.mockResultStructure.getInitializedOnMainThread(globalObject);
-
     JSC::JSObject* result = JSC::constructEmptyObject(vm, structure);
-    result->putDirectOffset(vm, 0, jsString(vm, type));
+    result->putDirectOffset(vm, 0, type);
     result->putDirectOffset(vm, 1, value);
     return result;
+}
+
+// Script has had access to `result` since createMockResult(), so its structure may have changed.
+static ALWAYS_INLINE void completeMockResult(JSC::VM& vm, Zig::GlobalObject* globalObject, JSC::JSObject* result, MockResultType type, JSC::JSValue value)
+{
+    JSC::Structure* structure = result->structure();
+    if (structure != globalObject->mockModule.mockResultStructure.getInitializedOnMainThread(globalObject)) [[unlikely]] {
+        result->putDirect(vm, vm.propertyNames->type, mockResultTypeString(vm, type));
+        result->putDirect(vm, vm.propertyNames->value, value);
+        return;
+    }
+    structure->didReplaceProperty(0);
+    result->putDirectOffset(vm, 0, mockResultTypeString(vm, type));
+    structure->didReplaceProperty(1);
+    result->putDirectOffset(vm, 1, value);
+}
+
+static JSMockFunction* createMockFunction(JSC::VM& vm, Zig::GlobalObject* globalObject, bool isVitest)
+{
+    auto* mock = JSMockFunction::create(vm, globalObject);
+    mock->isVitest = isVitest;
+    if (globalObject->mockModule.preloadMayBeRunning) [[unlikely]]
+        mock->isMadeByPreload = JSMock__isInPreload(globalObject);
+    return mock;
+}
+
+extern "C" void JSMock__willRunTest(Zig::GlobalObject* globalObject)
+{
+    globalObject->mockModule.preloadMayBeRunning = false;
+}
+
+static ALWAYS_INLINE JSC::JSArray* createArgumentsArray(JSC::VM& vm, Zig::GlobalObject* globalObject, const JSC::ArgList& args)
+{
+    JSC::ObjectInitializationScope object(vm);
+    JSC::JSArray* array = JSC::JSArray::tryCreateUninitializedRestricted(
+        object,
+        globalObject->arrayStructureForIndexingTypeDuringAllocation(JSC::ArrayWithContiguous),
+        args.size());
+    if (!array) [[unlikely]]
+        return nullptr;
+    if (array->indexingType() == JSC::ArrayWithContiguous) [[likely]] {
+        for (size_t i = 0; i < args.size(); i++)
+            array->initializeIndexWithoutBarrier(object, i, args.at(i), JSC::ArrayWithContiguous);
+    } else {
+        for (size_t i = 0; i < args.size(); i++)
+            array->initializeIndex(object, i, args.at(i));
+    }
+    return array;
+}
+
+static NEVER_INLINE JSC::JSArray* appendToMockStateSlow(Zig::GlobalObject* globalObject, JSMockFunction* fn, JSC::WriteBarrier<JSC::JSArray>& state, JSC::JSValue value)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    if (JSC::JSArray* array = state.get()) {
+        scope.release();
+        array->push(globalObject, value);
+        return array;
+    }
+
+    JSC::JSArray* array = nullptr;
+    {
+        JSC::ObjectInitializationScope object(vm);
+        array = JSC::JSArray::tryCreateUninitializedRestricted(
+            object,
+            globalObject->arrayStructureForIndexingTypeDuringAllocation(JSC::ArrayWithContiguous),
+            1);
+        if (array) [[likely]]
+            array->initializeIndex(object, 0, value);
+    }
+    if (!array) [[unlikely]] {
+        throwOutOfMemoryError(globalObject, scope);
+        return nullptr;
+    }
+    state.set(vm, fn, array);
+    return array;
+}
+
+struct MockInvocation {
+    JSC::JSArray* contexts { nullptr };
+    JSC::JSArray* instances { nullptr };
+    unsigned contextIndex { 0 };
+    unsigned instanceIndex { 0 };
+
+    void setInstance(JSC::JSGlobalObject* globalObject, JSC::JSObject* instance)
+    {
+        auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
+        contexts->putDirectIndex(globalObject, contextIndex, instance);
+        RETURN_IF_EXCEPTION(scope, );
+        scope.release();
+        instances->putDirectIndex(globalObject, instanceIndex, instance);
+    }
+};
+
+static ALWAYS_INLINE void recordInvocation(Zig::GlobalObject* globalObject, JSMockFunction* fn, JSC::JSArray* arguments, JSC::JSValue thisValue, uint64_t invocationId, JSC::JSObject* result, MockInvocation* invocationOfNew = nullptr)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSMockFunction::Recorded& recorded = fn->willRecord();
+
+    // Only an unmodified contiguous array with spare capacity can take an element with no chance of running script.
+    JSC::StructureID plainArray = globalObject->originalArrayStructureForIndexingType(JSC::ArrayWithContiguous)->id();
+    auto append = [&](JSC::WriteBarrier<JSC::JSArray>& state, JSC::JSValue value) ALWAYS_INLINE_LAMBDA -> JSC::JSArray* {
+        JSC::JSArray* array = state.get();
+        if (array && array->structureID() == plainArray) [[likely]] {
+            JSC::Butterfly* butterfly = array->butterfly();
+            unsigned length = butterfly->publicLength();
+            if (length < butterfly->vectorLength()) [[likely]] {
+                butterfly->contiguous().at(array, length).setWithoutWriteBarrier(value);
+                butterfly->setPublicLength(length + 1);
+                vm.writeBarrier(array, value);
+                return array;
+            }
+        }
+        array = appendToMockStateSlow(globalObject, fn, state, value);
+        // Script may have run and cleared the mock, so register it again.
+        fn->willRecord();
+        return scope.exception() ? nullptr : array;
+    };
+
+    if (invocationOfNew) {
+        fn->materializeInstances(recorded);
+        RETURN_IF_EXCEPTION(scope, );
+    }
+    if (!append(recorded.calls, arguments))
+        return;
+    JSC::JSArray* contexts = append(recorded.contexts, thisValue);
+    if (!contexts)
+        return;
+    if (invocationOfNew) {
+        invocationOfNew->contexts = contexts;
+        invocationOfNew->contextIndex = contexts->length() - 1;
+    }
+    if (invocationOfNew || recorded.instances) {
+        JSC::JSArray* instances = append(recorded.instances, thisValue);
+        if (!instances)
+            return;
+        if (invocationOfNew) {
+            invocationOfNew->instances = instances;
+            invocationOfNew->instanceIndex = instances->length() - 1;
+        }
+    }
+    if (!append(recorded.invocationCallOrder, jsNumber(invocationId)))
+        return;
+    append(recorded.returnValues, result);
+}
+
+static NEVER_INLINE void recordInvocationOutOfLine(Zig::GlobalObject* globalObject, JSMockFunction* fn, JSC::JSArray* arguments, JSC::JSValue thisValue, uint64_t invocationId, JSC::JSObject* result, MockInvocation* invocationOfNew)
+{
+    recordInvocation(globalObject, fn, arguments, thisValue, invocationId, result, invocationOfNew);
+}
+
+// The other kinds can't throw or observe their own "incomplete" result, so their final result is recorded up front.
+static ALWAYS_INLINE bool runsScriptOrThrows(JSMockImplementation* impl)
+{
+    return impl->kind == JSMockImplementation::Kind::Call || impl->kind == JSMockImplementation::Kind::ThrowValue;
+}
+
+static ALWAYS_INLINE JSC::JSValue valueOfMockImplementation(JSC::JSGlobalObject* globalObject, JSMockImplementation* impl, JSC::JSValue thisValue)
+{
+    switch (impl->kind) {
+    case JSMockImplementation::Kind::ReturnValue:
+    case JSMockImplementation::Kind::Nothing:
+        return impl->underlyingValue.get();
+    case JSMockImplementation::Kind::ReturnThis:
+        return thisValue;
+    case JSMockImplementation::Kind::RejectedValue:
+        return JSC::JSPromise::rejectedPromise(globalObject, impl->underlyingValue.get());
+    case JSMockImplementation::Kind::Call:
+    case JSMockImplementation::Kind::ThrowValue:
+        break;
+    }
+    RELEASE_ASSERT_NOT_REACHED();
+}
+
+static NEVER_INLINE JSC::JSValue runMockImplementationThatIsNoFunction(JSC::JSGlobalObject* globalObject, JSMockImplementation* impl, JSC::JSValue thisValue)
+{
+    auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
+    if (impl->kind == JSMockImplementation::Kind::ThrowValue) {
+        throwException(globalObject, scope, impl->underlyingValue.get());
+        return {};
+    }
+    RELEASE_AND_RETURN(scope, valueOfMockImplementation(globalObject, impl, thisValue));
+}
+
+// Handles every kind: script that ran while the call was recorded may have reconfigured the mock, which mutates `impl` in place.
+static ALWAYS_INLINE JSC::JSValue runMockImplementation(JSC::JSGlobalObject* globalObject, JSMockImplementation* impl, JSC::JSValue thisValue, const JSC::ArgList& args)
+{
+    auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
+    if (impl->kind != JSMockImplementation::Kind::Call) [[unlikely]]
+        RELEASE_AND_RETURN(scope, runMockImplementationThatIsNoFunction(globalObject, impl, thisValue));
+    JSValue function = impl->underlyingValue.get();
+    JSC::CallData callData = JSC::getCallData(function);
+    if (callData.type == JSC::CallData::Type::None) [[unlikely]] {
+        throwTypeError(globalObject, scope, "Expected mock implementation to be callable"_s);
+        return {};
+    }
+    RELEASE_AND_RETURN(scope, JSC::call(globalObject, function, callData, thisValue, args));
+}
+
+static void mockInstanceMethods(Zig::GlobalObject* globalObject, JSMockFunction* fn, JSC::JSObject* instance)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    JSValue prototypeValue = fn->prototypeProperty(globalObject);
+    RETURN_IF_EXCEPTION(scope, );
+    if (!prototypeValue || !prototypeValue.isObject())
+        return;
+    JSObject* prototype = asObject(prototypeValue);
+
+    JSC::PropertyNameArrayBuilder keys(vm, JSC::PropertyNameMode::StringsAndSymbols, JSC::PrivateSymbolMode::Exclude);
+    prototype->methodTable()->getOwnPropertyNames(prototype, globalObject, keys, JSC::DontEnumPropertiesMode::Include);
+    RETURN_IF_EXCEPTION(scope, );
+
+    for (const auto& key : keys) {
+        if (key == vm.propertyNames->constructor)
+            continue;
+
+        JSC::PropertySlot slot(prototype, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
+        bool found = prototype->methodTable()->getOwnPropertySlot(prototype, globalObject, key, slot);
+        RETURN_IF_EXCEPTION(scope, );
+        if (!found || !slot.isValue())
+            continue;
+        JSValue method = slot.getValue(globalObject, key);
+        RETURN_IF_EXCEPTION(scope, );
+        auto* prototypeMock = dynamicDowncast<JSMockFunction>(method);
+        if (!prototypeMock)
+            continue;
+
+        JSValue inherited = instance->get(globalObject, key);
+        RETURN_IF_EXCEPTION(scope, );
+        if (inherited != method)
+            continue;
+
+        auto* mock = createMockFunction(vm, globalObject, prototypeMock->isVitest);
+        mock->isJest = prototypeMock->isJest;
+        mock->copyNameAndLength(vm, globalObject, prototypeMock);
+        RETURN_IF_EXCEPTION(scope, );
+        mock->prototypeMock.set(vm, mock, prototypeMock);
+
+        JSC::PutPropertySlot putSlot(instance);
+        instance->methodTable()->put(instance, globalObject, key, mock, putSlot);
+        RETURN_IF_EXCEPTION(scope, );
+    }
 }
 
 JSC_DEFINE_HOST_FUNCTION(jsMockFunctionCall, (JSGlobalObject * lexicalGlobalObject, CallFrame* callframe))
@@ -1099,469 +1789,150 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionCall, (JSGlobalObject * lexicalGlobalObje
 
     JSC::ArgList args = JSC::ArgList(callframe);
     JSValue thisValue = callframe->thisValue().toThis(globalObject, ECMAMode::strict());
-    JSC::JSArray* argumentsArray = nullptr;
-    {
-        JSC::ObjectInitializationScope object(vm);
-        argumentsArray = JSC::JSArray::tryCreateUninitializedRestricted(
-            object,
-            globalObject->arrayStructureForIndexingTypeDuringAllocation(JSC::ArrayWithContiguous),
-            callframe->argumentCount());
-        for (size_t i = 0; i < args.size(); i++) {
-            argumentsArray->initializeIndex(object, i, args.at(i));
-        }
-    }
-
-    JSC::JSArray* calls = fn->calls.get();
-    if (calls) {
-        calls->push(globalObject, argumentsArray);
-        RETURN_IF_EXCEPTION(scope, {});
-    } else {
-        JSC::ObjectInitializationScope object(vm);
-        calls = JSC::JSArray::tryCreateUninitializedRestricted(
-            object,
-            globalObject->arrayStructureForIndexingTypeDuringAllocation(JSC::ArrayWithContiguous),
-            1);
-        calls->initializeIndex(object, 0, argumentsArray);
-        fn->calls.set(vm, fn, calls);
-    }
-
-    JSC::JSArray* contexts = fn->contexts.get();
-    if (contexts) {
-        contexts->push(globalObject, thisValue);
-        RETURN_IF_EXCEPTION(scope, {});
-    } else {
-        JSC::ObjectInitializationScope object(vm);
-        contexts = JSC::JSArray::tryCreateUninitializedRestricted(
-            object,
-            globalObject->arrayStructureForIndexingTypeDuringAllocation(JSC::ArrayWithContiguous),
-            1);
-        contexts->initializeIndex(object, 0, thisValue);
-        fn->contexts.set(vm, fn, contexts);
-    }
-
-    auto invocationId = JSMockModule::nextInvocationId();
-    JSC::JSArray* invocationCallOrder = fn->invocationCallOrder.get();
-    if (invocationCallOrder) {
-        invocationCallOrder->push(globalObject, jsNumber(invocationId));
-        RETURN_IF_EXCEPTION(scope, {});
-    } else {
-        JSC::ObjectInitializationScope object(vm);
-        invocationCallOrder = JSC::JSArray::tryCreateUninitializedRestricted(
-            object,
-            globalObject->arrayStructureForIndexingTypeDuringAllocation(JSC::ArrayWithContiguous),
-            1);
-        invocationCallOrder->initializeIndex(object, 0, jsNumber(invocationId));
-        fn->invocationCallOrder.set(vm, fn, invocationCallOrder);
-    }
-
-    unsigned int returnValueIndex = 0;
-    auto setReturnValue = [&](JSC::JSValue value) -> bool {
-        if (auto* returnValuesArray = fn->returnValues.get()) {
-            returnValuesArray->push(globalObject, value);
-            RETURN_IF_EXCEPTION(scope, false);
-            returnValueIndex = returnValuesArray->length() - 1;
-        } else {
-            JSC::ObjectInitializationScope object(vm);
-            returnValuesArray = JSC::JSArray::tryCreateUninitializedRestricted(
-                object,
-                globalObject->arrayStructureForIndexingTypeDuringAllocation(JSC::ArrayWithContiguous),
-                1);
-            returnValuesArray->initializeIndex(object, 0, value);
-            fn->returnValues.set(vm, fn, returnValuesArray);
-        }
-        return true;
-    };
-
-    if (auto* impl = tryJSDynamicCast<JSMockImplementation*, Unknown>(fn->implementation)) {
-        if (impl->isOnce()) {
-            auto next = impl->nextValueOrSentinel.get();
-            fn->implementation.set(vm, fn, next);
-            if (next.isNumber() || !dynamicDowncast<JSMockImplementation>(next)->isOnce()) {
-                fn->tail.clear();
-            }
-            syncMockPrototypeForCurrentImpl(fn, globalObject, vm);
-        }
-
-        switch (impl->kind) {
-        case JSMockImplementation::Kind::Call: {
-            JSValue result = impl->underlyingValue.get();
-            JSC::CallData callData = JSC::getCallData(result);
-            if (callData.type == JSC::CallData::Type::None) [[unlikely]] {
-                throwTypeError(globalObject, scope, "Expected mock implementation to be callable"_s);
-                return {};
-            }
-
-            if (!setReturnValue(createMockResult(vm, globalObject, "incomplete"_s, jsUndefined()))) {
-                return {};
-            }
-
-            auto topExceptionScope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
-
-            JSValue returnValue = Bun::call(globalObject, result, callData, thisValue, args);
-
-            if (auto* exc = topExceptionScope.exception()) {
-                if (auto* returnValuesArray = fn->returnValues.get()) {
-                    returnValuesArray->putDirectIndex(globalObject, returnValueIndex, createMockResult(vm, globalObject, "throw"_s, exc->value()));
-                    fn->returnValues.set(vm, fn, returnValuesArray);
-                    (void)topExceptionScope.tryClearException();
-                    JSC::throwException(globalObject, scope, exc);
-                    return {};
-                }
-            }
-
-            if (!returnValue) [[unlikely]] {
-                returnValue = jsUndefined();
-            }
-
-            if (auto* returnValuesArray = fn->returnValues.get()) {
-                returnValuesArray->putDirectIndex(globalObject, returnValueIndex, createMockResult(vm, globalObject, "return"_s, returnValue));
-                fn->returnValues.set(vm, fn, returnValuesArray);
-            }
-
-            return JSValue::encode(returnValue);
-        }
-        case JSMockImplementation::Kind::ReturnValue: {
-            JSValue returnValue = impl->underlyingValue.get();
-            if (!setReturnValue(createMockResult(vm, globalObject, "return"_s, returnValue))) {
-                return {};
-            }
-            return JSValue::encode(returnValue);
-        }
-        case JSMockImplementation::Kind::ReturnThis: {
-            if (!setReturnValue(createMockResult(vm, globalObject, "return"_s, thisValue))) {
-                return {};
-            }
-            return JSValue::encode(thisValue);
-        }
-        case JSMockImplementation::Kind::RejectedValue: {
-            JSValue rejectedPromise = JSC::JSPromise::rejectedPromise(globalObject, impl->underlyingValue.get());
-            RETURN_IF_EXCEPTION(scope, {});
-            if (!setReturnValue(createMockResult(vm, globalObject, "return"_s, rejectedPromise))) {
-                return {};
-            }
-            return JSValue::encode(rejectedPromise);
-        }
-        case JSMockImplementation::Kind::Throw: {
-            JSValue thrown = impl->underlyingValue.get();
-            if (!setReturnValue(createMockResult(vm, globalObject, "throw"_s, thrown))) {
-                return {};
-            }
-            JSC::throwException(globalObject, scope, thrown);
-            return {};
-        }
-        default: {
-            RELEASE_ASSERT_NOT_REACHED();
-        }
-        }
-    }
-
-    if (!setReturnValue(createMockResult(vm, globalObject, "return"_s, jsUndefined()))) {
+    JSC::JSArray* argumentsArray = createArgumentsArray(vm, globalObject, args);
+    if (!argumentsArray) [[unlikely]] {
+        throwOutOfMemoryError(globalObject, scope);
         return {};
     }
-    return JSValue::encode(jsUndefined());
+
+    JSMockFunction* prototypeMock = fn->prototypeMock.get();
+    JSMockImplementation* impl = fn->takeNextImplementation();
+    if (!impl && prototypeMock) [[unlikely]]
+        impl = prototypeMock->takeNextImplementation();
+
+    bool isIncomplete = impl && runsScriptOrThrows(impl);
+    JSValue returnValue = jsUndefined();
+    if (impl && !isIncomplete) {
+        returnValue = valueOfMockImplementation(globalObject, impl, thisValue);
+        RETURN_IF_EXCEPTION(scope, {});
+    }
+
+    JSObject* result = createMockResult(vm, globalObject, mockResultTypeString(vm, isIncomplete ? MockResultType::Incomplete : MockResultType::Return), returnValue);
+    auto invocationId = JSMockModule::nextInvocationId();
+    recordInvocation(globalObject, fn, argumentsArray, thisValue, invocationId, result);
+    RETURN_IF_EXCEPTION(scope, {});
+    if (prototypeMock) [[unlikely]] {
+        recordInvocationOutOfLine(globalObject, prototypeMock, argumentsArray, thisValue, invocationId, result, nullptr);
+        RETURN_IF_EXCEPTION(scope, {});
+    }
+    if (!isIncomplete)
+        return JSValue::encode(returnValue);
+
+    returnValue = runMockImplementation(globalObject, impl, thisValue, args);
+    if (auto* exception = scope.exception()) [[unlikely]] {
+        completeMockResult(vm, globalObject, result, MockResultType::Throw, exception->value());
+        return {};
+    }
+    completeMockResult(vm, globalObject, result, MockResultType::Return, returnValue);
+    return JSValue::encode(returnValue);
 }
 
-JSC_DEFINE_HOST_FUNCTION(jsMockFunctionConstruct, (JSGlobalObject * lexicalGlobalObject, CallFrame* callframe))
+JSC_DEFINE_HOST_FUNCTION_WITH_ATTRIBUTES(jsMockFunctionConstruct, __attribute__((minsize)), (JSGlobalObject * lexicalGlobalObject, CallFrame* callframe))
 {
     Zig::GlobalObject* globalObject = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
     auto& vm = JSC::getVM(globalObject);
-    auto scope = DECLARE_THROW_SCOPE(vm);
-
     JSMockFunction* fn = dynamicDowncast<JSMockFunction>(callframe->jsCallee());
+    auto scope = DECLARE_THROW_SCOPE(vm);
     if (!fn) [[unlikely]] {
         throwTypeError(globalObject, scope, "Expected callee to be mock function"_s);
         return {};
     }
 
-    JSValue newTargetValue = callframe->newTarget();
-    JSObject* newTarget = newTargetValue.isObject() ? newTargetValue.getObject() : static_cast<JSObject*>(fn);
-    JSValue protoValue = newTarget->get(globalObject, vm.propertyNames->prototype);
-    RETURN_IF_EXCEPTION(scope, {});
-    JSObject* proto = protoValue.isObject() ? protoValue.getObject() : globalObject->objectPrototype();
-    JSObject* instance = JSC::constructEmptyObject(globalObject, proto);
-    RETURN_IF_EXCEPTION(scope, {});
-
     JSC::ArgList args = JSC::ArgList(callframe);
-    JSC::JSArray* argumentsArray = nullptr;
-    {
-        JSC::ObjectInitializationScope object(vm);
-        argumentsArray = JSC::JSArray::tryCreateUninitializedRestricted(
-            object,
-            globalObject->arrayStructureForIndexingTypeDuringAllocation(JSC::ArrayWithContiguous),
-            callframe->argumentCount());
-        for (size_t i = 0; i < args.size(); i++) {
-            argumentsArray->initializeIndex(object, i, args.at(i));
-        }
-    }
-
-    if (auto* calls = fn->calls.get()) {
-        calls->push(globalObject, argumentsArray);
-        RETURN_IF_EXCEPTION(scope, {});
-    } else {
-        JSC::ObjectInitializationScope object(vm);
-        calls = JSC::JSArray::tryCreateUninitializedRestricted(
-            object,
-            globalObject->arrayStructureForIndexingTypeDuringAllocation(JSC::ArrayWithContiguous),
-            1);
-        calls->initializeIndex(object, 0, argumentsArray);
-        fn->calls.set(vm, fn, calls);
-    }
-
-    if (auto* contexts = fn->contexts.get()) {
-        contexts->push(globalObject, instance);
-        RETURN_IF_EXCEPTION(scope, {});
-    } else {
-        JSC::ObjectInitializationScope object(vm);
-        contexts = JSC::JSArray::tryCreateUninitializedRestricted(
-            object,
-            globalObject->arrayStructureForIndexingTypeDuringAllocation(JSC::ArrayWithContiguous),
-            1);
-        contexts->initializeIndex(object, 0, instance);
-        fn->contexts.set(vm, fn, contexts);
-    }
-
-    unsigned int instanceIndex = 0;
-    if (auto* instances = fn->instances.get()) {
-        instanceIndex = instances->length();
-        instances->push(globalObject, instance);
-        RETURN_IF_EXCEPTION(scope, {});
-    } else {
-        JSC::ObjectInitializationScope object(vm);
-        instances = JSC::JSArray::tryCreateUninitializedRestricted(
-            object,
-            globalObject->arrayStructureForIndexingTypeDuringAllocation(JSC::ArrayWithContiguous),
-            1);
-        instances->initializeIndex(object, 0, instance);
-        fn->instances.set(vm, fn, instances);
-    }
-
-    auto invocationId = JSMockModule::nextInvocationId();
-    if (auto* invocationCallOrder = fn->invocationCallOrder.get()) {
-        invocationCallOrder->push(globalObject, jsNumber(invocationId));
-        RETURN_IF_EXCEPTION(scope, {});
-    } else {
-        JSC::ObjectInitializationScope object(vm);
-        invocationCallOrder = JSC::JSArray::tryCreateUninitializedRestricted(
-            object,
-            globalObject->arrayStructureForIndexingTypeDuringAllocation(JSC::ArrayWithContiguous),
-            1);
-        invocationCallOrder->initializeIndex(object, 0, jsNumber(invocationId));
-        fn->invocationCallOrder.set(vm, fn, invocationCallOrder);
-    }
-
-    unsigned int returnValueIndex = 0;
-    auto setReturnValue = [&](JSC::JSValue value) -> bool {
-        if (auto* returnValuesArray = fn->returnValues.get()) {
-            returnValuesArray->push(globalObject, value);
-            RETURN_IF_EXCEPTION(scope, false);
-            returnValueIndex = returnValuesArray->length() - 1;
-        } else {
-            JSC::ObjectInitializationScope object(vm);
-            returnValuesArray = JSC::JSArray::tryCreateUninitializedRestricted(
-                object,
-                globalObject->arrayStructureForIndexingTypeDuringAllocation(JSC::ArrayWithContiguous),
-                1);
-            returnValuesArray->initializeIndex(object, 0, value);
-            fn->returnValues.set(vm, fn, returnValuesArray);
-        }
-        return true;
-    };
-
-    if (auto* impl = tryJSDynamicCast<JSMockImplementation*, Unknown>(fn->implementation)) {
-        if (impl->isOnce()) {
-            auto next = impl->nextValueOrSentinel.get();
-            fn->implementation.set(vm, fn, next);
-            if (next.isNumber() || !dynamicDowncast<JSMockImplementation>(next)->isOnce()) {
-                fn->tail.clear();
-            }
-            syncMockPrototypeForCurrentImpl(fn, globalObject, vm);
-        }
-
-        switch (impl->kind) {
-        case JSMockImplementation::Kind::Call: {
-            JSValue result = impl->underlyingValue.get();
-            JSC::CallData callData = JSC::getCallData(result);
-            if (callData.type == JSC::CallData::Type::None) [[unlikely]] {
-                throwTypeError(globalObject, scope, "Expected mock implementation to be callable"_s);
-                return {};
-            }
-
-            if (!setReturnValue(createMockResult(vm, globalObject, "incomplete"_s, jsUndefined()))) {
-                return {};
-            }
-
-            auto topExceptionScope = DECLARE_TOP_EXCEPTION_SCOPE(vm);
-            JSC::CallData constructData = JSC::getConstructData(result);
-            JSValue returnValue;
-            if (constructData.type != JSC::CallData::Type::None) {
-                returnValue = JSC::construct(globalObject, result, constructData, args, newTargetValue);
-            } else {
-                returnValue = Bun::call(globalObject, result, callData, instance, args);
-            }
-
-            if (auto* exc = topExceptionScope.exception()) {
-                if (auto* instances = fn->instances.get()) {
-                    instances->putDirectIndex(globalObject, instanceIndex, jsUndefined());
-                }
-                if (auto* contexts = fn->contexts.get()) {
-                    contexts->putDirectIndex(globalObject, instanceIndex, jsUndefined());
-                }
-                if (auto* returnValuesArray = fn->returnValues.get()) {
-                    returnValuesArray->putDirectIndex(globalObject, returnValueIndex, createMockResult(vm, globalObject, "throw"_s, exc->value()));
-                    fn->returnValues.set(vm, fn, returnValuesArray);
-                    (void)topExceptionScope.tryClearException();
-                    JSC::throwException(globalObject, scope, exc);
-                    return {};
-                }
-            }
-
-            if (!returnValue) [[unlikely]] {
-                returnValue = jsUndefined();
-            }
-
-            JSValue finalValue = returnValue.isObject() ? returnValue : JSValue(instance);
-            if (constructData.type != JSC::CallData::Type::None) {
-                if (auto* instances = fn->instances.get()) {
-                    instances->putDirectIndex(globalObject, instanceIndex, finalValue);
-                }
-                if (auto* contexts = fn->contexts.get()) {
-                    contexts->putDirectIndex(globalObject, instanceIndex, finalValue);
-                }
-            }
-            if (auto* returnValuesArray = fn->returnValues.get()) {
-                returnValuesArray->putDirectIndex(globalObject, returnValueIndex, createMockResult(vm, globalObject, "return"_s, finalValue));
-                fn->returnValues.set(vm, fn, returnValuesArray);
-            }
-
-            return JSValue::encode(finalValue);
-        }
-        case JSMockImplementation::Kind::ReturnValue: {
-            JSValue returnValue = impl->underlyingValue.get();
-            JSValue finalValue = returnValue.isObject() ? returnValue : JSValue(instance);
-            if (auto* instances = fn->instances.get()) {
-                instances->putDirectIndex(globalObject, instanceIndex, finalValue);
-            }
-            if (!setReturnValue(createMockResult(vm, globalObject, "return"_s, finalValue))) {
-                return {};
-            }
-            return JSValue::encode(finalValue);
-        }
-        case JSMockImplementation::Kind::ReturnThis: {
-            if (!setReturnValue(createMockResult(vm, globalObject, "return"_s, instance))) {
-                return {};
-            }
-            return JSValue::encode(instance);
-        }
-        case JSMockImplementation::Kind::RejectedValue: {
-            JSValue rejectedPromise = JSC::JSPromise::rejectedPromise(globalObject, impl->underlyingValue.get());
-            RETURN_IF_EXCEPTION(scope, {});
-            if (!setReturnValue(createMockResult(vm, globalObject, "return"_s, rejectedPromise))) {
-                return {};
-            }
-            return JSValue::encode(rejectedPromise);
-        }
-        case JSMockImplementation::Kind::Throw: {
-            JSValue thrown = impl->underlyingValue.get();
-            if (!setReturnValue(createMockResult(vm, globalObject, "throw"_s, thrown))) {
-                return {};
-            }
-            JSC::throwException(globalObject, scope, thrown);
-            return {};
-        }
-        default: {
-            RELEASE_ASSERT_NOT_REACHED();
-        }
-        }
-    }
-
-    if (!setReturnValue(createMockResult(vm, globalObject, "return"_s, instance))) {
+    JSObject* newTarget = asObject(callframe->newTarget());
+    JSC::JSArray* argumentsArray = createArgumentsArray(vm, globalObject, args);
+    if (!argumentsArray) [[unlikely]] {
+        throwOutOfMemoryError(globalObject, scope);
         return {};
     }
-    return JSValue::encode(instance);
+
+    JSMockFunction* prototypeMock = fn->prototypeMock.get();
+    JSMockImplementation* impl = fn->takeNextImplementation();
+    if (!impl && prototypeMock)
+        impl = prototypeMock->takeNextImplementation();
+
+    JSValue constructor;
+    if (impl && impl->kind == JSMockImplementation::Kind::Call)
+        constructor = impl->underlyingValue.get();
+    fn->setPrototypeParent(globalObject, constructor);
+    RETURN_IF_EXCEPTION(scope, {});
+    JSC::CallData constructData;
+    if (constructor)
+        constructData = JSC::getConstructData(constructor);
+    // Jest calls the implementation on the new object instead of constructing it, except for a class, which can't be called.
+    bool isPlainFunction = constructData.type == JSC::CallData::Type::JS && !constructData.js.functionExecutable->isClassConstructorFunction();
+#if ENABLE(AOT)
+    isPlainFunction |= constructor && constructor.isCell() && constructor.asCell()->vm().hasCompiledCode() && JSC::AOT::declaredAs(constructor.asCell()) == JSC::AOT::DeclaredAs::Function;
+#endif
+    if (!fn->isVitest && isPlainFunction)
+        constructData = {};
+    bool constructs = constructData.type != JSC::CallData::Type::None;
+    JSValue thisValue = jsUndefined();
+    if (!constructs) {
+        // Not constructible (arrow function, method, mockReturnValue(), nothing): act like `new` on a plain function that wraps it.
+        JSC::Structure* structure = JSC::InternalFunction::createSubclassStructure(globalObject, newTarget, globalObject->objectStructureForObjectConstructor());
+        RETURN_IF_EXCEPTION(scope, {});
+        thisValue = JSC::constructEmptyObject(vm, structure);
+    }
+
+    JSObject* result = createMockResult(vm, globalObject, mockResultTypeString(vm, MockResultType::Incomplete), jsUndefined());
+    auto invocationId = JSMockModule::nextInvocationId();
+    MockInvocation invocation;
+    recordInvocationOutOfLine(globalObject, fn, argumentsArray, thisValue, invocationId, result, &invocation);
+    RETURN_IF_EXCEPTION(scope, {});
+    MockInvocation prototypeInvocation;
+    if (prototypeMock) {
+        recordInvocationOutOfLine(globalObject, prototypeMock, argumentsArray, thisValue, invocationId, result, &prototypeInvocation);
+        RETURN_IF_EXCEPTION(scope, {});
+    }
+
+    JSValue returnValue = jsUndefined();
+    if (constructs)
+        returnValue = JSC::construct(globalObject, constructor, constructData, args, newTarget);
+    else if (impl)
+        returnValue = runMockImplementation(globalObject, impl, thisValue, args);
+    // For `new`, Jest records what the implementation returned and Vitest records the instance.
+    JSValue resultValue = returnValue;
+    if (!scope.exception()) {
+        if (!returnValue.isObject())
+            returnValue = thisValue;
+        if (fn->isVitest)
+            resultValue = returnValue;
+        if (fn->isAutomock)
+            mockInstanceMethods(globalObject, fn, asObject(returnValue));
+    }
+    if (auto* exception = scope.exception()) [[unlikely]] {
+        completeMockResult(vm, globalObject, result, MockResultType::Throw, exception->value());
+        return {};
+    }
+    completeMockResult(vm, globalObject, result, MockResultType::Return, resultValue);
+
+    if (constructs) {
+        invocation.setInstance(globalObject, asObject(returnValue));
+        RETURN_IF_EXCEPTION(scope, {});
+        if (prototypeMock) {
+            prototypeInvocation.setInstance(globalObject, asObject(returnValue));
+            RETURN_IF_EXCEPTION(scope, {});
+        }
+    }
+
+    return JSValue::encode(returnValue);
 }
 
 void JSMockFunctionPrototype::finishCreation(JSC::VM& vm, JSC::JSGlobalObject* globalObject)
 {
     Base::finishCreation(vm);
-    reifyStaticProperties(vm, JSMockFunction::info(), JSMockFunctionPrototypeTableValues, *this);
-    JSC_TO_STRING_TAG_WITHOUT_TRANSITION();
+    Bun::reifyStaticPropertyTable(vm, JSMockFunction::info(), JSMockFunctionPrototypeTableValues, *this);
+    Bun::putToStringTagWithoutTransition(vm, this, info());
 
-    this->putDirect(vm, Identifier::fromString(vm, "_isMockFunction"_s), jsBoolean(true), 0);
+    Bun::putDirectNamed(vm, this, "_isMockFunction"_s, jsBoolean(true));
 
     // Support `using spy = spyOn(...)` — auto-restores when leaving scope.
     JSValue restoreFn = this->getDirect(vm, Identifier::fromString(vm, "mockRestore"_s));
     this->putDirect(vm, vm.propertyNames->disposeSymbol, restoreFn, static_cast<unsigned>(JSC::PropertyAttribute::Function | JSC::PropertyAttribute::DontEnum));
 }
 
-JSC_DEFINE_HOST_FUNCTION(mockImplReturnThisWrapper, (JSC::JSGlobalObject* globalObject, JSC::CallFrame* callframe))
-{
-    return JSValue::encode(callframe->thisValue().toThis(globalObject, ECMAMode::strict()));
-}
-
-JSC_DEFINE_HOST_FUNCTION(mockImplReturnValueWrapper, (JSC::JSGlobalObject*, JSC::CallFrame* callframe))
-{
-    return JSValue::encode(callframe->thisValue());
-}
-
-JSC_DEFINE_HOST_FUNCTION(mockImplRejectedValueWrapper, (JSC::JSGlobalObject* globalObject, JSC::CallFrame* callframe))
-{
-    auto& vm = JSC::getVM(globalObject);
-    auto scope = DECLARE_THROW_SCOPE(vm);
-    RELEASE_AND_RETURN(scope, JSValue::encode(JSC::JSPromise::rejectedPromise(globalObject, callframe->thisValue())));
-}
-
-JSC_DEFINE_HOST_FUNCTION(mockImplThrowWrapper, (JSC::JSGlobalObject* globalObject, JSC::CallFrame* callframe))
-{
-    auto& vm = JSC::getVM(globalObject);
-    auto scope = DECLARE_THROW_SCOPE(vm);
-    JSC::throwException(globalObject, scope, callframe->thisValue());
-    return {};
-}
-
-static JSValue getOrCreateMockImplWrapper(JSC::JSGlobalObject* globalObject, JSMockImplementation* impl)
-{
-    auto& vm = JSC::getVM(globalObject);
-    auto scope = DECLARE_THROW_SCOPE(vm);
-
-    if (impl->kind == JSMockImplementation::Kind::Call)
-        return impl->underlyingValue.get();
-
-    if (impl->isImplicitUndefined)
-        return jsUndefined();
-
-    if (JSValue cached = impl->cachedWrapper.get())
-        return cached;
-
-    JSObject* wrapper = nullptr;
-    switch (impl->kind) {
-    case JSMockImplementation::Kind::ReturnThis:
-        wrapper = JSC::JSFunction::create(vm, globalObject, 0, String(), mockImplReturnThisWrapper, ImplementationVisibility::Public);
-        break;
-    case JSMockImplementation::Kind::ReturnValue: {
-        auto* target = JSC::JSFunction::create(vm, globalObject, 0, String(), mockImplReturnValueWrapper, ImplementationVisibility::Public);
-        wrapper = JSC::JSBoundFunction::create(vm, globalObject, target, impl->underlyingValue.get(), ArgList(), 0, jsEmptyString(vm), makeSource(""_s, SourceOrigin(), SourceTaintedOrigin::Untainted));
-        break;
-    }
-    case JSMockImplementation::Kind::RejectedValue: {
-        auto* target = JSC::JSFunction::create(vm, globalObject, 0, String(), mockImplRejectedValueWrapper, ImplementationVisibility::Public);
-        wrapper = JSC::JSBoundFunction::create(vm, globalObject, target, impl->underlyingValue.get(), ArgList(), 0, jsEmptyString(vm), makeSource(""_s, SourceOrigin(), SourceTaintedOrigin::Untainted));
-        break;
-    }
-    case JSMockImplementation::Kind::Throw: {
-        auto* target = JSC::JSFunction::create(vm, globalObject, 0, String(), mockImplThrowWrapper, ImplementationVisibility::Public);
-        wrapper = JSC::JSBoundFunction::create(vm, globalObject, target, impl->underlyingValue.get(), ArgList(), 0, jsEmptyString(vm), makeSource(""_s, SourceOrigin(), SourceTaintedOrigin::Untainted));
-        break;
-    }
-    case JSMockImplementation::Kind::Call:
-        RELEASE_ASSERT_NOT_REACHED();
-    }
-    RETURN_IF_EXCEPTION(scope, {});
-
-    impl->cachedWrapper.set(vm, impl, wrapper);
-    return wrapper;
-}
-
-JSC_DEFINE_HOST_FUNCTION(jsMockFunctionGetMockImplementation, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
+JSC_DEFINE_HOST_FUNCTION_WITH_ATTRIBUTES(jsMockFunctionGetMockImplementation, __attribute__((minsize)), (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
     JSValue thisValue = callframe->thisValue();
     JSMockFunction* thisObject = dynamicDowncast<JSMockFunction>(thisValue);
@@ -1570,24 +1941,58 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionGetMockImplementation, (JSC::JSGlobalObje
     auto scope = DECLARE_THROW_SCOPE(vm);
     CHECK_IS_MOCK_FUNCTION(thisValue);
 
-    JSMockImplementation* implementation = nullptr;
-    if (thisObject->initialImplementation) {
-        implementation = tryJSDynamicCast<JSMockImplementation*, Unknown>(thisObject->implementation);
-    } else {
-        implementation = tryJSDynamicCast<JSMockImplementation*, Unknown>(thisObject->fallbackImplmentation);
-        if (!implementation) {
-            if (auto* head = tryJSDynamicCast<JSMockImplementation*, Unknown>(thisObject->implementation)) {
-                if (!head->isOnce())
-                    implementation = head;
-            }
-        }
+    using Kind = JSMockImplementation::Kind;
+    auto* implementation = tryJSDynamicCast<JSMockImplementation*, Unknown>(thisObject->configuration().implementation);
+    if (implementation && implementation->isOnce()) {
+        // Vitest returns what the next call runs, Jest what stays. Outside Vitest, mockImplementationOnce()'s function has always been returned too.
+        bool isReturnedBeforeItsCall = implementation->kind == Kind::Call || (thisObject->isVitest && implementation->kind != Kind::Nothing);
+        if (!isReturnedBeforeItsCall)
+            implementation = tryJSDynamicCast<JSMockImplementation*, Unknown>(thisObject->configuration().fallbackImplmentation);
     }
+    if (!implementation || implementation->kind == Kind::Nothing)
+        return JSValue::encode(jsUndefined());
+    if (implementation->kind == Kind::Call)
+        return JSValue::encode(implementation->underlyingValue.get());
+    if (JSObject* function = implementation->function.get())
+        return JSValue::encode(function);
 
-    if (implementation) {
-        RELEASE_AND_RETURN(scope, JSValue::encode(getOrCreateMockImplWrapper(globalObject, implementation)));
+    JSC::NativeFunction body = jsMockFunctionReturnBoundThis;
+    if (implementation->kind == Kind::ReturnThis)
+        body = jsMockFunctionReturnThis;
+    else if (implementation->kind == Kind::RejectedValue)
+        body = jsMockFunctionRejectWithThis;
+    else if (implementation->kind == Kind::ThrowValue)
+        body = jsMockFunctionThrowThis;
+    JSObject* function = JSC::JSFunction::create(vm, globalObject, 0, String(), body, ImplementationVisibility::Public);
+    if (implementation->kind != Kind::ReturnThis) {
+        function = JSC::JSBoundFunction::create(vm, globalObject, function, implementation->underlyingValue.get(), ArgList(), 0, nullptr, makeSource(String(), SourceOrigin(), SourceTaintedOrigin::Untainted));
+        RETURN_IF_EXCEPTION(scope, {});
     }
+    implementation->function.set(vm, implementation, function);
+    return JSValue::encode(function);
+}
 
-    RELEASE_AND_RETURN(scope, JSValue::encode(jsUndefined()));
+JSC_DEFINE_HOST_FUNCTION(jsMockFunctionReturnThis, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
+{
+    return JSValue::encode(callframe->thisValue().toThis(globalObject, ECMAMode::strict()));
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsMockFunctionReturnBoundThis, (JSC::JSGlobalObject*, JSC::CallFrame* callframe))
+{
+    return JSValue::encode(callframe->thisValue());
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsMockFunctionRejectWithThis, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
+{
+    auto scope = DECLARE_THROW_SCOPE(JSC::getVM(globalObject));
+    RELEASE_AND_RETURN(scope, JSValue::encode(JSC::JSPromise::rejectedPromise(globalObject, callframe->thisValue())));
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsMockFunctionThrowThis, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
+{
+    auto scope = DECLARE_THROW_SCOPE(JSC::getVM(globalObject));
+    throwException(globalObject, scope, callframe->thisValue());
+    return {};
 }
 
 JSC_DEFINE_CUSTOM_GETTER(jsMockFunctionGetter_mock, (JSC::JSGlobalObject * globalObject, JSC::EncodedJSValue thisValue, JSC::PropertyName))
@@ -1596,7 +2001,22 @@ JSC_DEFINE_CUSTOM_GETTER(jsMockFunctionGetter_mock, (JSC::JSGlobalObject * globa
     auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
     CHECK_IS_MOCK_FUNCTION(JSValue::decode(thisValue))
 
-    RELEASE_AND_RETURN(scope, JSValue::encode(thisObject->mock.getInitializedOnMainThread(thisObject)));
+    RELEASE_AND_RETURN(scope, JSValue::encode(thisObject->state()));
+}
+
+JSC_DEFINE_CUSTOM_GETTER(jsMockFunctionGetter_prototype, (JSC::JSGlobalObject * globalObject, JSC::EncodedJSValue thisValue, JSC::PropertyName))
+{
+    // For a CustomValue, `thisValue` is the object that holds the property, not the receiver.
+    auto* mock = dynamicDowncast<JSMockFunction>(JSValue::decode(thisValue));
+    return JSValue::encode(mock ? mock->prototypeProperty(globalObject) : jsUndefined());
+}
+
+JSC_DEFINE_CUSTOM_SETTER(jsMockFunctionSetter_prototype, (JSC::JSGlobalObject * globalObject, JSC::EncodedJSValue thisValue, JSC::EncodedJSValue value, JSC::PropertyName))
+{
+    auto* mock = dynamicDowncast<JSMockFunction>(JSValue::decode(thisValue));
+    if (mock)
+        mock->setPrototypeProperty(JSC::getVM(globalObject), JSValue::decode(value));
+    return !!mock;
 }
 
 JSC_DEFINE_CUSTOM_GETTER(jsMockFunctionGetter_protoImpl, (JSC::JSGlobalObject * globalObject, JSC::EncodedJSValue thisValue, JSC::PropertyName))
@@ -1605,7 +2025,7 @@ JSC_DEFINE_CUSTOM_GETTER(jsMockFunctionGetter_protoImpl, (JSC::JSGlobalObject * 
     auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
     CHECK_IS_MOCK_FUNCTION(JSValue::decode(thisValue))
 
-    if (auto* impl = tryJSDynamicCast<JSMockImplementation*, Unknown>(thisObject->implementation)) {
+    if (auto* impl = tryJSDynamicCast<JSMockImplementation*, Unknown>(thisObject->configuration().implementation)) {
         if (impl->kind == JSMockImplementation::Kind::Call) {
             if (impl->underlyingValue) {
                 return JSValue::encode(impl->underlyingValue.get());
@@ -1621,7 +2041,9 @@ extern "C" [[ZIG_EXPORT(zero_is_throw)]] JSC::EncodedJSValue JSMockFunction__get
     auto scope = DECLARE_THROW_SCOPE(globalThis->vm());
     JSValue value = JSValue::decode(encodedValue);
     if (auto* mock = tryJSDynamicCast<JSMockFunction*>(value)) {
-        RELEASE_AND_RETURN(scope, JSValue::encode(mock->getCalls()));
+        if (JSArray* calls = mock->recorded().calls.get())
+            return JSValue::encode(calls);
+        RELEASE_AND_RETURN(scope, JSValue::encode(JSC::constructEmptyArray(globalThis, nullptr)));
     }
     return encodedJSUndefined();
 }
@@ -1630,7 +2052,9 @@ extern "C" [[ZIG_EXPORT(zero_is_throw)]] JSC::EncodedJSValue JSMockFunction__get
     auto scope = DECLARE_THROW_SCOPE(globalThis->vm());
     JSValue value = JSValue::decode(encodedValue);
     if (auto* mock = tryJSDynamicCast<JSMockFunction*>(value)) {
-        RELEASE_AND_RETURN(scope, JSValue::encode(mock->getReturnValues()));
+        if (JSArray* returnValues = mock->recorded().returnValues.get())
+            return JSValue::encode(returnValues);
+        RELEASE_AND_RETURN(scope, JSValue::encode(JSC::constructEmptyArray(globalThis, nullptr)));
     }
     return encodedJSUndefined();
 }
@@ -1644,7 +2068,15 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionGetMockName, (JSC::JSGlobalObject * globa
     auto scope = DECLARE_THROW_SCOPE(vm);
     CHECK_IS_MOCK_FUNCTION(thisValue)
 
-    auto* jsName = thisObject->getMockNameString();
+    auto* jsName = thisObject->jsName();
+    if (thisObject->isJest || thisObject->isVitest) {
+        auto* mockName = thisObject->configuration().mockName.get();
+        if (!mockName && thisObject->isVitest && thisObject->isSpy)
+            mockName = jsName;
+        if (mockName && mockName->length())
+            return JSValue::encode(mockName);
+        return JSValue::encode(jsNontrivialString(vm, thisObject->isVitest ? "vi.fn()"_s : "jest.fn()"_s));
+    }
     if (!jsName) {
         return JSValue::encode(jsEmptyString(vm));
     }
@@ -1661,8 +2093,9 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockClear, (JSC::JSGlobalObject * globalO
     CHECK_IS_MOCK_FUNCTION(thisValue);
 
     thisObject->clear();
+    RETURN_IF_EXCEPTION(scope, {});
 
-    RELEASE_AND_RETURN(scope, JSValue::encode(thisObject));
+    return JSValue::encode(thisObject);
 }
 JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockReset, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
@@ -1673,9 +2106,10 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockReset, (JSC::JSGlobalObject * globalO
     auto scope = DECLARE_THROW_SCOPE(vm);
     CHECK_IS_MOCK_FUNCTION(thisValue);
 
-    thisObject->reset();
+    thisObject->reset(globalObject);
+    RETURN_IF_EXCEPTION(scope, {});
 
-    RELEASE_AND_RETURN(scope, JSValue::encode(thisObject));
+    return JSValue::encode(thisObject);
 }
 JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockRestore, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
@@ -1686,9 +2120,9 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockRestore, (JSC::JSGlobalObject * globa
     auto scope = DECLARE_THROW_SCOPE(vm);
     CHECK_IS_MOCK_FUNCTION(thisValue);
 
-    thisObject->clearSpy();
-
-    RELEASE_AND_RETURN(scope, JSValue::encode(thisObject));
+    thisObject->clearSpy(globalObject);
+    RETURN_IF_EXCEPTION(scope, {});
+    return JSValue::encode(thisObject);
 }
 JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockImplementation, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
 {
@@ -1705,10 +2139,11 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockImplementation, (JSC::JSGlobalObject 
 
     // This check is for a jest edge case, truthy values will throw but not immediatly, and falsy values return undefined.
     if (value.toBoolean(globalObject)) {
-        pushImpl(thisObject, globalObject, JSMockImplementation::Kind::Call, value);
+        thisObject->pushImpl(globalObject, JSMockImplementation::Kind::Call, value);
     } else {
-        pushImpl(thisObject, globalObject, JSMockImplementation::Kind::ReturnValue, jsUndefined(), true);
+        thisObject->pushImpl(globalObject, JSMockImplementation::Kind::Nothing, jsUndefined());
     }
+    RETURN_IF_EXCEPTION(scope, {});
 
     return JSValue::encode(thisObject);
 }
@@ -1727,10 +2162,11 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockImplementationOnce, (JSC::JSGlobalObj
 
     // This check is for a jest edge case, truthy values will throw but not immediatly, and falsy values return undefined.
     if (value.toBoolean(globalObject)) {
-        pushImplOnce(thisObject, globalObject, JSMockImplementation::Kind::Call, value);
+        thisObject->pushImplOnce(globalObject, JSMockImplementation::Kind::Call, value);
     } else {
-        pushImplOnce(thisObject, globalObject, JSMockImplementation::Kind::ReturnValue, jsUndefined(), true);
+        thisObject->pushImplOnce(globalObject, JSMockImplementation::Kind::Nothing, jsUndefined());
     }
+    RETURN_IF_EXCEPTION(scope, {});
 
     return JSValue::encode(thisObject);
 }
@@ -1743,24 +2179,21 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockName, (JSC::JSGlobalObject * globalOb
     auto scope = DECLARE_THROW_SCOPE(vm);
     CHECK_IS_MOCK_FUNCTION(thisValue);
 
-    JSValue arg0 = callframe->argument(0);
-    if (thisObject->m_flavor == JSMockFunction::MockFlavor::Vitest) {
-        if (arg0.isString()) {
-            WTF::String name = arg0.toWTFString(globalObject);
-            RETURN_IF_EXCEPTION(scope, {});
-            auto* nameStr = name.isEmpty() ? jsString(vm, String("vi.fn()"_s)) : jsString(vm, name);
-            thisObject->m_mockName.set(vm, thisObject, nameStr);
-        }
-        RELEASE_AND_RETURN(scope, JSValue::encode(thisObject));
-    }
-
     // https://github.com/jestjs/jest/blob/bd1c6db7c15c23788ca3e09c919138e48dd3b28a/packages/jest-mock/src/index.ts#L849-L856
-    if (arg0.toBoolean(globalObject)) {
-        WTF::String name = arg0.toWTFString(globalObject);
+    if (thisObject->isVitest) {
+        if (callframe->argument(0).isString()) {
+            thisObject->willConfigure().mockName.set(vm, thisObject, asString(callframe->argument(0)));
+        }
+    } else if (callframe->argument(0).toBoolean(globalObject)) {
+        JSString* name = callframe->argument(0).toString(globalObject);
         RETURN_IF_EXCEPTION(scope, {});
-        if (thisObject->m_flavor == JSMockFunction::MockFlavor::Bun)
-            thisObject->setName(name);
-        thisObject->m_mockName.set(vm, thisObject, jsString(vm, name));
+        if (thisObject->isJest) {
+            thisObject->willConfigure().mockName.set(vm, thisObject, name);
+        } else {
+            auto nameString = name->value(globalObject);
+            RETURN_IF_EXCEPTION(scope, {});
+            thisObject->setName(nameString);
+        }
     } else {
         RETURN_IF_EXCEPTION(scope, {});
     }
@@ -1776,9 +2209,10 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockReturnThis, (JSC::JSGlobalObject * gl
     auto scope = DECLARE_THROW_SCOPE(vm);
     CHECK_IS_MOCK_FUNCTION(thisValue);
 
-    pushImpl(thisObject, globalObject, JSMockImplementation::Kind::ReturnThis, jsUndefined());
+    thisObject->pushImpl(globalObject, JSMockImplementation::Kind::ReturnThis, jsUndefined());
+    RETURN_IF_EXCEPTION(scope, {});
 
-    RELEASE_AND_RETURN(scope, JSValue::encode(thisObject));
+    return JSValue::encode(thisObject);
 }
 JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockReturnValue, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
@@ -1789,9 +2223,10 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockReturnValue, (JSC::JSGlobalObject * g
     auto scope = DECLARE_THROW_SCOPE(vm);
     CHECK_IS_MOCK_FUNCTION(thisValue);
 
-    pushImpl(thisObject, globalObject, JSMockImplementation::Kind::ReturnValue, callframe->argument(0));
+    thisObject->pushImpl(globalObject, JSMockImplementation::Kind::ReturnValue, callframe->argument(0));
+    RETURN_IF_EXCEPTION(scope, {});
 
-    RELEASE_AND_RETURN(scope, JSValue::encode(thisObject));
+    return JSValue::encode(thisObject);
 }
 JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockReturnValueOnce, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
@@ -1802,9 +2237,10 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockReturnValueOnce, (JSC::JSGlobalObject
     auto scope = DECLARE_THROW_SCOPE(vm);
     CHECK_IS_MOCK_FUNCTION(thisValue);
 
-    pushImplOnce(thisObject, globalObject, JSMockImplementation::Kind::ReturnValue, callframe->argument(0));
+    thisObject->pushImplOnce(globalObject, JSMockImplementation::Kind::ReturnValue, callframe->argument(0));
+    RETURN_IF_EXCEPTION(scope, {});
 
-    RELEASE_AND_RETURN(scope, JSValue::encode(thisObject));
+    return JSValue::encode(thisObject);
 }
 JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockResolvedValue, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
@@ -1815,11 +2251,12 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockResolvedValue, (JSC::JSGlobalObject *
     auto scope = DECLARE_THROW_SCOPE(vm);
     CHECK_IS_MOCK_FUNCTION(thisValue);
 
-    JSValue resolved = JSC::JSPromise::resolvedPromise(globalObject, callframe->argument(0));
+    auto* promise = JSC::JSPromise::resolvedPromise(globalObject, callframe->argument(0));
     RETURN_IF_EXCEPTION(scope, {});
-    pushImpl(thisObject, globalObject, JSMockImplementation::Kind::ReturnValue, resolved);
+    thisObject->pushImpl(globalObject, JSMockImplementation::Kind::ReturnValue, promise);
+    RETURN_IF_EXCEPTION(scope, {});
 
-    RELEASE_AND_RETURN(scope, JSValue::encode(thisObject));
+    return JSValue::encode(thisObject);
 }
 JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockResolvedValueOnce, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
@@ -1830,11 +2267,12 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockResolvedValueOnce, (JSC::JSGlobalObje
     auto scope = DECLARE_THROW_SCOPE(vm);
     CHECK_IS_MOCK_FUNCTION(thisValue);
 
-    JSValue resolved = JSC::JSPromise::resolvedPromise(globalObject, callframe->argument(0));
+    auto* promise = JSC::JSPromise::resolvedPromise(globalObject, callframe->argument(0));
     RETURN_IF_EXCEPTION(scope, {});
-    pushImplOnce(thisObject, globalObject, JSMockImplementation::Kind::ReturnValue, resolved);
+    thisObject->pushImplOnce(globalObject, JSMockImplementation::Kind::ReturnValue, promise);
+    RETURN_IF_EXCEPTION(scope, {});
 
-    RELEASE_AND_RETURN(scope, JSValue::encode(thisObject));
+    return JSValue::encode(thisObject);
 }
 JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockRejectedValue, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
@@ -1845,9 +2283,10 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockRejectedValue, (JSC::JSGlobalObject *
     auto scope = DECLARE_THROW_SCOPE(vm);
     CHECK_IS_MOCK_FUNCTION(thisValue);
 
-    pushImpl(thisObject, globalObject, JSMockImplementation::Kind::RejectedValue, callframe->argument(0));
+    thisObject->pushImpl(globalObject, JSMockImplementation::Kind::RejectedValue, callframe->argument(0));
+    RETURN_IF_EXCEPTION(scope, {});
 
-    RELEASE_AND_RETURN(scope, JSValue::encode(thisObject));
+    return JSValue::encode(thisObject);
 }
 JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockRejectedValueOnce, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
@@ -1858,9 +2297,10 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockRejectedValueOnce, (JSC::JSGlobalObje
     auto scope = DECLARE_THROW_SCOPE(vm);
     CHECK_IS_MOCK_FUNCTION(thisValue);
 
-    pushImplOnce(thisObject, globalObject, JSMockImplementation::Kind::RejectedValue, callframe->argument(0));
+    thisObject->pushImplOnce(globalObject, JSMockImplementation::Kind::RejectedValue, callframe->argument(0));
+    RETURN_IF_EXCEPTION(scope, {});
 
-    RELEASE_AND_RETURN(scope, JSValue::encode(thisObject));
+    return JSValue::encode(thisObject);
 }
 JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockThrow, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
@@ -1871,9 +2311,10 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockThrow, (JSC::JSGlobalObject * globalO
     auto scope = DECLARE_THROW_SCOPE(vm);
     CHECK_IS_MOCK_FUNCTION(thisValue);
 
-    pushImpl(thisObject, globalObject, JSMockImplementation::Kind::Throw, callframe->argument(0));
+    thisObject->pushImpl(globalObject, JSMockImplementation::Kind::ThrowValue, callframe->argument(0));
+    RETURN_IF_EXCEPTION(scope, {});
 
-    RELEASE_AND_RETURN(scope, JSValue::encode(thisObject));
+    return JSValue::encode(thisObject);
 }
 JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockThrowOnce, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
@@ -1884,9 +2325,10 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockThrowOnce, (JSC::JSGlobalObject * glo
     auto scope = DECLARE_THROW_SCOPE(vm);
     CHECK_IS_MOCK_FUNCTION(thisValue);
 
-    pushImplOnce(thisObject, globalObject, JSMockImplementation::Kind::Throw, callframe->argument(0));
+    thisObject->pushImplOnce(globalObject, JSMockImplementation::Kind::ThrowValue, callframe->argument(0));
+    RETURN_IF_EXCEPTION(scope, {});
 
-    RELEASE_AND_RETURN(scope, JSValue::encode(thisObject));
+    return JSValue::encode(thisObject);
 }
 JSC_DEFINE_HOST_FUNCTION(jsMockFunctionGetter_mockGetLastCall, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
@@ -1902,109 +2344,109 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionGetter_mockGetLastCall, (JSC::JSGlobalObj
     if (auto callsArray = dynamicDowncast<JSC::JSArray>(callsValue)) {
         auto len = callsArray->length();
         if (len > 0) {
-            return JSValue::encode(callsArray->getIndex(globalObject, len - 1));
+            RELEASE_AND_RETURN(throwScope, JSValue::encode(callsArray->getIndex(globalObject, len - 1)));
         }
     }
     return JSValue::encode(jsUndefined());
 }
 
-static JSValue toSettledMockResult(JSC::VM& vm, Zig::GlobalObject* globalObject, JSC::JSValue entry)
+// With ArrayStorage, or on a non-JSArray, `length` can be huge with few elements, so only the indices that exist are visited.
+template<typename Functor>
+static void forEachElement(JSGlobalObject* globalObject, JSObject* array, unsigned length, const Functor& apply)
 {
-    auto throwScope = DECLARE_THROW_SCOPE(vm);
-    if (!entry.isObject()) {
-        return createMockResult(vm, globalObject, "incomplete"_s, jsUndefined());
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    if (JSC::isJSArray(array) && !JSC::hasAnyArrayStorage(array->indexingType())) {
+        for (unsigned i = 0; i < length; ++i) {
+            apply(i);
+            RETURN_IF_EXCEPTION(scope, );
+        }
+        return;
     }
 
-    JSC::JSObject* obj = entry.getObject();
-    JSValue typeValue = obj->get(globalObject, vm.propertyNames->type);
-    RETURN_IF_EXCEPTION(throwScope, {});
-
-    if (typeValue.isString()) {
-        WTF::String type = typeValue.toWTFString(globalObject);
-        RETURN_IF_EXCEPTION(throwScope, {});
-
-        if (type == "throw"_s) {
-            JSValue value = obj->get(globalObject, vm.propertyNames->value);
-            RETURN_IF_EXCEPTION(throwScope, {});
-            return createMockResult(vm, globalObject, "rejected"_s, value);
-        }
-        if (type == "return"_s) {
-            JSValue value = obj->get(globalObject, vm.propertyNames->value);
-            RETURN_IF_EXCEPTION(throwScope, {});
-            if (auto* promise = dynamicDowncast<JSC::JSPromise>(value)) {
-                switch (promise->status()) {
-                case JSC::JSPromise::Status::Fulfilled:
-                    return createMockResult(vm, globalObject, "fulfilled"_s, promise->result());
-                case JSC::JSPromise::Status::Rejected:
-                    return createMockResult(vm, globalObject, "rejected"_s, promise->result());
-                case JSC::JSPromise::Status::Pending:
-                    return createMockResult(vm, globalObject, "incomplete"_s, jsUndefined());
-                }
-            }
-            return createMockResult(vm, globalObject, "fulfilled"_s, value);
-        }
+    JSC::PropertyNameArrayBuilder keys(vm, JSC::PropertyNameMode::Strings, JSC::PrivateSymbolMode::Exclude);
+    array->methodTable()->getOwnPropertyNames(array, globalObject, keys, JSC::DontEnumPropertiesMode::Include);
+    RETURN_IF_EXCEPTION(scope, );
+    for (const auto& key : keys) {
+        auto index = parseIndex(key);
+        if (!index || *index >= length)
+            continue;
+        apply(*index);
+        RETURN_IF_EXCEPTION(scope, );
     }
-
-    return createMockResult(vm, globalObject, "incomplete"_s, jsUndefined());
 }
 
-JSC_DEFINE_HOST_FUNCTION(jsMockFunctionGetter_mockGetSettledResults, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+JSC_DEFINE_HOST_FUNCTION_WITH_ATTRIBUTES(jsMockFunctionGetter_mockGetSettledResults, __attribute__((minsize)), (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
 {
-    Zig::GlobalObject* globalObject = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
+    auto* globalObject = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
     auto& vm = JSC::getVM(globalObject);
-    auto throwScope = DECLARE_THROW_SCOPE(vm);
-
-    JSValue thisObject = callframe->thisValue().toThis(globalObject, ECMAMode::strict());
-    if (!thisObject.isObject()) [[unlikely]] {
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    JSValue thisValue = callframe->thisValue().toThis(globalObject, ECMAMode::strict());
+    if (!thisValue.isObject()) [[unlikely]] {
+        return JSValue::encode(jsUndefined());
+    }
+    JSValue resultsValue = thisValue.get(globalObject, Identifier::fromString(vm, "results"_s));
+    RETURN_IF_EXCEPTION(scope, {});
+    auto* results = dynamicDowncast<JSC::JSArray>(resultsValue);
+    if (!results) {
         return JSValue::encode(jsUndefined());
     }
 
-    JSValue resultsValue = thisObject.get(globalObject, Identifier::fromString(vm, "results"_s));
-    RETURN_IF_EXCEPTION(throwScope, {});
+    JSString* incomplete = mockResultTypeString(vm, MockResultType::Incomplete);
+    JSString* fulfilled = jsNontrivialString(vm, "fulfilled"_s);
+    JSString* rejected = jsNontrivialString(vm, "rejected"_s);
 
-    auto* resultsArray = dynamicDowncast<JSC::JSArray>(resultsValue);
-    if (!resultsArray) {
-        return JSValue::encode(jsUndefined());
-    }
-
-    uint32_t length = resultsArray->length();
-    JSC::JSArray* settled = JSC::constructEmptyArray(globalObject, nullptr, 0);
-    RETURN_IF_EXCEPTION(throwScope, {});
-
-    if (length == 0) {
-        return JSValue::encode(settled);
-    }
-
-    if (hasAnyArrayStorage(resultsArray->indexingType())) [[unlikely]] {
-        JSC::PropertyNameArrayBuilder keys(vm, JSC::PropertyNameMode::Strings, JSC::PrivateSymbolMode::Exclude);
-        resultsArray->methodTable()->getOwnPropertyNames(resultsArray, globalObject, keys, JSC::DontEnumPropertiesMode::Exclude);
-        RETURN_IF_EXCEPTION(throwScope, {});
-        for (const auto& key : keys) {
-            auto index = JSC::parseIndex(key);
-            if (!index)
-                continue;
-            JSValue entry = resultsArray->getIndex(globalObject, *index);
-            RETURN_IF_EXCEPTION(throwScope, {});
-            JSValue item = toSettledMockResult(vm, globalObject, entry);
-            RETURN_IF_EXCEPTION(throwScope, {});
-            settled->putDirectIndex(globalObject, *index, item);
-            RETURN_IF_EXCEPTION(throwScope, {});
+    JSC::JSArray* settledResults = JSC::constructEmptyArray(globalObject, nullptr);
+    RETURN_IF_EXCEPTION(scope, {});
+    unsigned length = results->length();
+    forEachElement(globalObject, results, length, [&](unsigned i) {
+        JSValue result = results->getIndex(globalObject, i);
+        if (scope.exception())
+            return;
+        JSValue type = jsUndefined();
+        JSValue value = jsUndefined();
+        if (result.isObject()) {
+            type = asObject(result)->get(globalObject, vm.propertyNames->type);
+            if (scope.exception())
+                return;
+            value = asObject(result)->get(globalObject, vm.propertyNames->value);
+            if (scope.exception())
+                return;
         }
-        settled->setLength(globalObject, length);
-        RETURN_IF_EXCEPTION(throwScope, {});
-        return JSValue::encode(settled);
-    }
 
-    for (uint32_t i = 0; i < length; i++) {
-        JSValue entry = resultsArray->getIndex(globalObject, i);
-        RETURN_IF_EXCEPTION(throwScope, {});
-        JSValue item = toSettledMockResult(vm, globalObject, entry);
-        RETURN_IF_EXCEPTION(throwScope, {});
-        settled->push(globalObject, item);
-        RETURN_IF_EXCEPTION(throwScope, {});
-    }
+        bool didThrow = false;
+        bool didReturn = false;
+        if (type.isString()) {
+            didThrow = asString(type)->equal(globalObject, mockResultTypeString(vm, MockResultType::Throw));
+            if (scope.exception())
+                return;
+            didReturn = asString(type)->equal(globalObject, mockResultTypeString(vm, MockResultType::Return));
+            if (scope.exception())
+                return;
+        }
 
-    return JSValue::encode(settled);
+        JSString* settledType = incomplete;
+        JSValue settledValue = jsUndefined();
+        if (didThrow) {
+            settledType = rejected;
+            settledValue = value;
+        } else if (didReturn) {
+            auto* promise = dynamicDowncast<JSC::JSPromise>(value);
+            if (!promise) {
+                settledType = fulfilled;
+                settledValue = value;
+            } else if (promise->status() != JSC::JSPromise::Status::Pending) {
+                settledType = promise->status() == JSC::JSPromise::Status::Fulfilled ? fulfilled : rejected;
+                settledValue = promise->result();
+            }
+        }
+        settledResults->putDirectIndex(globalObject, i, createMockResult(vm, globalObject, settledType, settledValue));
+    });
+    RETURN_IF_EXCEPTION(scope, {});
+    settledResults->setLength(globalObject, length, true);
+    RETURN_IF_EXCEPTION(scope, {});
+    return JSValue::encode(settledResults);
 }
 
 const JSC::ClassInfo MockWithImplementationCleanupData::s_info = { "MockWithImplementationCleanupData"_s, &Base::s_info, nullptr, nullptr, CREATE_METHOD_TABLE(MockWithImplementationCleanupData) };
@@ -2012,12 +2454,7 @@ const JSC::ClassInfo MockWithImplementationCleanupData::s_info = { "MockWithImpl
 template<typename, JSC::SubspaceAccess mode>
 JSC::GCClient::IsoSubspace* MockWithImplementationCleanupData::subspaceFor(JSC::VM& vm)
 {
-    return WebCore::subspaceForImpl<MockWithImplementationCleanupData, WebCore::UseCustomHeapCellType::No>(
-        vm,
-        [](auto& spaces) { return spaces.m_clientSubspaceForMockWithImplementationCleanupData.get(); },
-        [](auto& spaces, auto&& space) { spaces.m_clientSubspaceForMockWithImplementationCleanupData = std::forward<decltype(space)>(space); },
-        [](auto& spaces) { return spaces.m_subspaceForMockWithImplementationCleanupData.get(); },
-        [](auto& spaces, auto&& space) { spaces.m_subspaceForMockWithImplementationCleanupData = std::forward<decltype(space)>(space); });
+    return WebCore::subspaceForImpl<MockWithImplementationCleanupData, WebCore::UseCustomHeapCellType::No>(vm, BUN_SUBSPACE_SLOTS(m_clientSubspaceForMockWithImplementationCleanupData, m_subspaceForMockWithImplementationCleanupData));
 }
 
 MockWithImplementationCleanupData* MockWithImplementationCleanupData::create(VM& vm, Structure* structure)
@@ -2027,7 +2464,7 @@ MockWithImplementationCleanupData* MockWithImplementationCleanupData::create(VM&
 }
 Structure* MockWithImplementationCleanupData::createStructure(VM& vm, JSGlobalObject* globalObject, JSValue prototype)
 {
-    return Structure::create(vm, globalObject, prototype, TypeInfo(ObjectType, StructureFlags), info());
+    return Bun::createClassStructure(vm, globalObject, prototype, JSC::TypeInfo(ObjectType, StructureFlags), info());
 }
 
 MockWithImplementationCleanupData::MockWithImplementationCleanupData(VM& vm, Structure* structure)
@@ -2064,20 +2501,19 @@ MockWithImplementationCleanupData* MockWithImplementationCleanupData::create(JSC
 JSC_DEFINE_HOST_FUNCTION(jsMockFunctionWithImplementationCleanup, (JSC::JSGlobalObject * jsGlobalObject, JSC::CallFrame* callframe))
 {
     auto& vm = jsGlobalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
     auto ctx = dynamicDowncast<MockWithImplementationCleanupData>(callframe->argument(1));
     if (!ctx) {
         return JSValue::encode(jsUndefined());
     }
 
     auto fn = dynamicDowncast<JSMockFunction>(ctx->internalField(0).get());
-    fn->implementation.set(vm, fn, ctx->internalField(1).get());
-    fn->tail.set(vm, fn, ctx->internalField(2).get());
-    fn->fallbackImplmentation.set(vm, fn, ctx->internalField(3).get());
-    syncMockPrototypeForCurrentImpl(fn, uncheckedDowncast<Zig::GlobalObject>(jsGlobalObject), vm);
+    fn->setImplementations(jsGlobalObject, ctx->internalField(1).get(), ctx->internalField(2).get(), ctx->internalField(3).get());
+    RETURN_IF_EXCEPTION(scope, {});
 
     return JSValue::encode(jsUndefined());
 }
-JSC_DEFINE_HOST_FUNCTION(jsMockFunctionWithImplementation, (JSC::JSGlobalObject * jsGlobalObject, JSC::CallFrame* callframe))
+JSC_DEFINE_HOST_FUNCTION_WITH_ATTRIBUTES(jsMockFunctionWithImplementation, __attribute__((minsize)), (JSC::JSGlobalObject * jsGlobalObject, JSC::CallFrame* callframe))
 {
     Zig::GlobalObject* globalObject = uncheckedDowncast<Zig::GlobalObject>(jsGlobalObject);
 
@@ -2096,9 +2532,9 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionWithImplementation, (JSC::JSGlobalObject 
         return {};
     }
 
-    auto lastImpl = thisObject->implementation.get();
-    auto lastTail = thisObject->tail.get();
-    auto lastFallback = thisObject->fallbackImplmentation.get();
+    auto lastImpl = thisObject->configuration().implementation.get();
+    auto lastTail = thisObject->configuration().tail.get();
+    auto lastFallback = thisObject->configuration().fallbackImplmentation.get();
 
     JSMockImplementation* impl = JSMockImplementation::create(
         globalObject,
@@ -2107,17 +2543,20 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionWithImplementation, (JSC::JSGlobalObject 
         tempImplValue,
         false);
 
-    thisObject->implementation.set(vm, thisObject, impl);
-    thisObject->fallbackImplmentation.clear();
-    thisObject->tail.clear();
-    syncMockPrototype(thisObject, globalObject, vm, JSMockImplementation::Kind::Call, tempImplValue);
+    thisObject->setImplementations(globalObject, impl, JSValue(), JSValue());
+    RETURN_IF_EXCEPTION(scope, {});
 
     MarkedArgumentBuffer args;
     NakedPtr<JSC::Exception> exception;
     JSValue returnValue = JSC::call(globalObject, callback, callData, jsUndefined(), args, exception);
+    if (exception) [[unlikely]] {
+        throwException(globalObject, scope, exception.get());
+        return {};
+    }
 
     if (auto promise = tryJSDynamicCast<JSC::JSPromise*>(returnValue)) {
         auto capability = JSC::JSPromise::createNewPromiseCapability(globalObject, globalObject->promiseConstructor());
+        RETURN_IF_EXCEPTION(scope, {});
         auto ctx = MockWithImplementationCleanupData::create(globalObject, thisObject, lastImpl, lastTail, lastFallback);
 
         JSFunction* cleanup = globalObject->mockModule.withImplementationCleanupFunction.getInitializedOnMainThread(globalObject);
@@ -2136,130 +2575,500 @@ JSC_DEFINE_HOST_FUNCTION(jsMockFunctionWithImplementation, (JSC::JSGlobalObject 
         return JSC::JSValue::encode(promise);
     }
 
-    thisObject->implementation.set(vm, thisObject, lastImpl);
-    thisObject->tail.set(vm, thisObject, lastTail);
-    thisObject->fallbackImplmentation.set(vm, thisObject, lastFallback);
-    syncMockPrototypeForCurrentImpl(thisObject, globalObject, vm);
+    thisObject->setImplementations(globalObject, lastImpl, lastTail, lastFallback);
+    RETURN_IF_EXCEPTION(scope, {});
 
-    if (exception) [[unlikely]] {
-        throwException(globalObject, scope, exception);
-        return {};
+    return JSC::JSValue::encode(thisObject->isVitest ? JSValue(thisObject) : jsUndefined());
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsAutomockedAccessor, (JSC::JSGlobalObject*, JSC::CallFrame*))
+{
+    return JSValue::encode(jsUndefined());
+}
+
+enum class AutomockKind : uint8_t {
+    Keep,
+    Array,
+    Object,
+    Module,
+    Function,
+};
+
+enum class AutomockRole : uint8_t {
+    Member,
+    Exports,
+    Prototype,
+};
+
+struct Automocker {
+    Zig::GlobalObject* globalObject;
+    bool spy;
+    bool leaveOriginalAlone;
+    JSC::JSMap* replacements;
+    // Work list of (original, replacement, AutomockKind) triples.
+    JSC::MarkedArgumentBuffer pending {};
+    JSC::JSFunction* accessor { nullptr };
+
+    AutomockKind kindOf(JSValue);
+    JSValue replacementFor(JSValue, AutomockRole = AutomockRole::Member);
+    void mockElements(JSObject* original, JSC::JSArray* replacement);
+    void mockMembers(JSObject* original, JSObject* replacement, AutomockKind);
+};
+
+// JSC inlines all 5 KB of objectPrototypeToString() into every caller.
+static __attribute__((minsize)) NEVER_INLINE JSString* objectPrototypeToStringOutOfLine(JSGlobalObject* globalObject, JSValue value)
+{
+    return JSC::objectPrototypeToString(globalObject, value);
+}
+
+AutomockKind Automocker::kindOf(JSValue value)
+{
+    auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
+
+    if (!value.isObject() || dynamicDowncast<JSMockFunction>(value))
+        return AutomockKind::Keep;
+    // A global object has no Symbol.toStringTag that would make the check below keep it.
+    if (asObject(value)->isGlobalObject() || asObject(value)->type() == JSC::GlobalProxyType)
+        return AutomockKind::Keep;
+
+    bool isArray = JSC::isArray(globalObject, value);
+    RETURN_IF_EXCEPTION(scope, AutomockKind::Keep);
+    if (isArray)
+        return AutomockKind::Array;
+
+    // Goes by Object.prototype.toString(), so a Map, Date, Promise or instance with a Symbol.toStringTag is kept as it is.
+    JSString* tag = objectPrototypeToStringOutOfLine(globalObject, value);
+    if (scope.exception()) [[unlikely]] {
+        // A Symbol.toStringTag getter may throw when it's read on the prototype itself. Treat that as no tag.
+        if (!scope.tryClearException())
+            return AutomockKind::Keep;
+        tag = std::get<JSString*>(JSC::inferBuiltinTag(globalObject, asObject(value)));
+        RETURN_IF_EXCEPTION(scope, AutomockKind::Keep);
+    }
+    auto tagView = tag->view(globalObject);
+    RETURN_IF_EXCEPTION(scope, AutomockKind::Keep);
+
+    if (tagView.data == "[object Object]"_s)
+        return AutomockKind::Object;
+    if (tagView.data == "[object Module]"_s)
+        return AutomockKind::Module;
+    if (value.isCallable() && tagView->contains("Function"_s))
+        return AutomockKind::Function;
+    return AutomockKind::Keep;
+}
+
+__attribute__((minsize)) JSValue Automocker::replacementFor(JSValue value, AutomockRole role)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    if (!value.isObject())
+        return value;
+
+    JSValue known = replacements->get(globalObject, value);
+    RETURN_IF_EXCEPTION(scope, {});
+    if (!known.isUndefined())
+        return known;
+
+    AutomockKind kind = kindOf(value);
+    RETURN_IF_EXCEPTION(scope, {});
+
+    JSObject* original = asObject(value);
+    JSObject* replacement = nullptr;
+    switch (kind) {
+    case AutomockKind::Keep:
+        return value;
+    case AutomockKind::Array:
+        replacement = JSC::constructEmptyArray(globalObject, nullptr);
+        RETURN_IF_EXCEPTION(scope, {});
+        break;
+    case AutomockKind::Object: {
+        // Spy in place, so that spied methods still find the private fields, internal slots and prototype of their `this`.
+        bool inPlace = spy;
+        if (spy && leaveOriginalAlone && role == AutomockRole::Prototype) {
+            replacement = JSC::constructEmptyObject(globalObject, original);
+            break;
+        }
+        if (role == AutomockRole::Exports || (spy && leaveOriginalAlone)) {
+            JSValue prototype = original->getPrototype(globalObject);
+            RETURN_IF_EXCEPTION(scope, {});
+            if (!prototype.isObject() || prototype == globalObject->objectPrototype()) {
+                inPlace = false;
+                if (role == AutomockRole::Exports)
+                    kind = AutomockKind::Module;
+            } else if (spy && leaveOriginalAlone) {
+                return value;
+            }
+        }
+        replacement = inPlace ? original : JSC::constructEmptyObject(globalObject);
+        break;
+    }
+    case AutomockKind::Module:
+        replacement = JSC::constructEmptyObject(vm, globalObject->nullPrototypeObjectStructure());
+        replacement->putDirect(vm, vm.propertyNames->toStringTagSymbol, jsNontrivialString(vm, "Module"_s), static_cast<unsigned>(JSC::PropertyAttribute::DontEnum));
+        break;
+    case AutomockKind::Function: {
+        auto* mock = createMockFunction(vm, globalObject, true);
+        mock->isAutomock = true;
+        mock->copyNameAndLength(vm, globalObject, value);
+        RETURN_IF_EXCEPTION(scope, {});
+        if (spy) {
+            mock->setInitialImplementation(globalObject, value);
+            RETURN_IF_EXCEPTION(scope, {});
+        }
+        replacement = mock;
+        break;
+    }
     }
 
-    return JSC::JSValue::encode(jsUndefined());
+    JSC__JSMap__set(replacements, globalObject, JSValue::encode(value), JSValue::encode(replacement));
+    RETURN_IF_EXCEPTION(scope, {});
+
+    if (kind != AutomockKind::Array || spy) {
+        pending.append(original);
+        pending.append(replacement);
+        pending.append(jsNumber(static_cast<uint8_t>(kind)));
+        if (pending.hasOverflowed()) [[unlikely]] {
+            throwOutOfMemoryError(globalObject, scope);
+            return {};
+        }
+    }
+    return replacement;
 }
+
+void Automocker::mockElements(JSObject* original, JSC::JSArray* replacement)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    JSValue lengthValue = original->get(globalObject, vm.propertyNames->length);
+    RETURN_IF_EXCEPTION(scope, );
+    unsigned length = lengthValue.toUInt32(globalObject);
+    RETURN_IF_EXCEPTION(scope, );
+
+    forEachElement(globalObject, original, length, [&](unsigned i) {
+        JSC::PropertySlot slot(original, JSC::PropertySlot::InternalMethodType::Get);
+        bool found = original->getPropertySlot(globalObject, i, slot);
+        if (scope.exception() || !found)
+            return;
+        JSValue element = slot.getValue(globalObject, i);
+        if (scope.exception())
+            return;
+        JSValue mocked = replacementFor(element);
+        if (scope.exception())
+            return;
+        replacement->putDirectIndex(globalObject, i, mocked);
+    });
+    RETURN_IF_EXCEPTION(scope, );
+
+    scope.release();
+    replacement->setLength(globalObject, length, true);
+}
+
+__attribute__((minsize)) void Automocker::mockMembers(JSObject* original, JSObject* replacement, AutomockKind kind)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    // A transpiled module (`__esModule`) exports through getters, so those are read. No other getter is called.
+    bool isModule = kind == AutomockKind::Module;
+    if (!isModule) {
+        JSValue esModule = original->get(globalObject, vm.propertyNames->__esModule);
+        RETURN_IF_EXCEPTION(scope, );
+        isModule = esModule.toBoolean(globalObject);
+    }
+    bool isFunction = kind == AutomockKind::Function;
+    bool inPlace = original == replacement;
+
+    // One builder for the whole prototype chain, so a key that a closer holder shadows isn't added twice.
+    JSC::PropertyNameArrayBuilder keys(vm, JSC::PropertyNameMode::StringsAndSymbols, JSC::PrivateSymbolMode::Exclude);
+    JSObject* holder = original;
+    while (holder != globalObject->objectPrototype() && holder != globalObject->functionPrototype() && holder != globalObject->regExpPrototype()) {
+        size_t firstKey = keys.size();
+        holder->methodTable()->getOwnPropertyNames(holder, globalObject, keys, JSC::DontEnumPropertiesMode::Include);
+        RETURN_IF_EXCEPTION(scope, );
+
+        for (size_t i = firstKey; i < keys.size(); ++i) {
+            Identifier key = keys[i];
+            if (isFunction && (key == vm.propertyNames->length || key == vm.propertyNames->name || key == vm.propertyNames->arguments || key == vm.propertyNames->caller))
+                continue;
+            if (kind == AutomockKind::Module && key == vm.propertyNames->toStringTagSymbol)
+                continue;
+
+            JSC::PropertyDescriptor descriptor;
+            bool found = holder->getOwnPropertyDescriptor(globalObject, key, descriptor);
+            RETURN_IF_EXCEPTION(scope, );
+            if (!found)
+                continue;
+
+            JSValue value;
+            if (descriptor.isDataDescriptor()) {
+                value = descriptor.value();
+            } else if (isModule || !descriptor.getter().isObject()) {
+                value = original->get(globalObject, key);
+                RETURN_IF_EXCEPTION(scope, );
+            } else {
+                if (inPlace)
+                    continue;
+                if (!spy && !accessor)
+                    accessor = JSC::JSFunction::create(vm, globalObject, 0, String(), jsAutomockedAccessor, ImplementationVisibility::Public);
+                if (!spy) {
+                    descriptor.setGetter(accessor);
+                    if (descriptor.setter().isObject())
+                        descriptor.setSetter(accessor);
+                }
+                putOwnProperty(globalObject, replacement, key, descriptor);
+                RETURN_IF_EXCEPTION(scope, );
+                continue;
+            }
+
+            JSValue mocked = replacementFor(value, isFunction && key == vm.propertyNames->prototype ? AutomockRole::Prototype : AutomockRole::Member);
+            RETURN_IF_EXCEPTION(scope, );
+
+            if (inPlace) {
+                if (mocked == value)
+                    continue;
+                JSC::PutPropertySlot slot(replacement);
+                replacement->methodTable()->put(replacement, globalObject, key, mocked, slot);
+            } else if (isFunction && key == vm.propertyNames->prototype) {
+                uncheckedDowncast<JSMockFunction>(replacement)->setPrototypeProperty(vm, mocked);
+            } else {
+                replacement->putDirectMayBeIndex(globalObject, key, mocked);
+            }
+            RETURN_IF_EXCEPTION(scope, );
+        }
+
+        // A module namespace object's prototype only exists to serve `__esModule` to CommonJS interop.
+        if (kind == AutomockKind::Module)
+            break;
+        JSValue next = holder->getPrototype(globalObject);
+        RETURN_IF_EXCEPTION(scope, );
+        if (!next.isObject())
+            break;
+        holder = asObject(next);
+    }
+}
+
+__attribute__((minsize)) static JSValue automock(Zig::GlobalObject* globalObject, JSValue value, AutomockRole role, bool spy, bool leaveOriginalAlone)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    Automocker automocker { globalObject, spy, leaveOriginalAlone, JSC::JSMap::create(vm, globalObject->mapStructure()) };
+    JSValue result = automocker.replacementFor(value, role);
+    RETURN_IF_EXCEPTION(scope, {});
+
+    while (automocker.pending.size()) {
+        auto kind = static_cast<AutomockKind>(automocker.pending.takeLast().asInt32());
+        JSObject* replacement = asObject(automocker.pending.takeLast());
+        JSObject* original = asObject(automocker.pending.takeLast());
+        if (kind == AutomockKind::Array)
+            automocker.mockElements(original, uncheckedDowncast<JSC::JSArray>(replacement));
+        else
+            automocker.mockMembers(original, replacement, kind);
+        RETURN_IF_EXCEPTION(scope, {});
+    }
+
+    return result;
+}
+
+JSC::JSValue mockObject(Zig::GlobalObject* globalObject, JSC::JSValue value, bool spy, bool leaveOriginalAlone)
+{
+    return automock(globalObject, value, AutomockRole::Exports, spy, leaveOriginalAlone);
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMockObject, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+{
+    auto* globalObject = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    JSValue options = callframe->argument(1);
+    bool spy = false;
+    if (options.isObject()) {
+        JSValue spyValue = asObject(options)->get(globalObject, Identifier::fromString(vm, "spy"_s));
+        RETURN_IF_EXCEPTION(scope, {});
+        spy = spyValue.toBoolean(globalObject);
+    }
+
+    RELEASE_AND_RETURN(scope, JSValue::encode(automock(globalObject, callframe->argument(0), AutomockRole::Member, spy, false)));
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsMockFunctionIsMockFunction, (JSC::JSGlobalObject*, JSC::CallFrame* callframe))
+{
+    return JSValue::encode(jsBoolean(!!dynamicDowncast<JSMockFunction>(callframe->argument(0))));
+}
+
+JSC_DEFINE_HOST_FUNCTION(jsMockFunctionMocked, (JSC::JSGlobalObject*, JSC::CallFrame* callframe))
+{
+    return JSValue::encode(callframe->argument(0));
+}
+
 } // namespace Bun
 
 using namespace Bun;
 using namespace JSC;
 
-BUN_DEFINE_HOST_FUNCTION(JSMock__jsUseRealTimers, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
-{
-    globalObject->overridenDateNow = PNaN;
-    return JSValue::encode(callframe->thisValue());
-}
-
-// Helper function for Zig to set the overriden Date.now() time
+// Helper function for native code to set the overriden Date.now() time
 extern "C" [[ZIG_EXPORT(nothrow)]] void JSMock__setOverridenDateNow(JSC::JSGlobalObject* globalObject, double time_ms)
 {
     globalObject->overridenDateNow = time_ms;
 }
 
-// Helper function for Zig to get the current Unix epoch time in milliseconds
+// Helper function for native code to get the current Unix epoch time in milliseconds
 extern "C" [[ZIG_EXPORT(nothrow)]] double JSMock__getCurrentUnixTimeMs()
 {
     return WTF::WallTime::now().secondsSinceEpoch().milliseconds();
+}
+
+// Calling a host function through a bare identifier passes the scope it was found in as `this`, which must never reach script.
+extern "C" [[ZIG_EXPORT(nothrow)]] JSC::EncodedJSValue JSMock__strictThis(JSC::JSGlobalObject* globalObject, JSC::EncodedJSValue thisValue)
+{
+    return JSValue::encode(JSValue::decode(thisValue).toThis(globalObject, ECMAMode::strict()));
 }
 
 BUN_DEFINE_HOST_FUNCTION(JSMock__jsNow, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
     return JSValue::encode(jsNumber(globalObject->jsDateNow()));
 }
+
+extern "C" bool JSMock__isRestoredSpy(JSC::EncodedJSValue value)
+{
+    auto* mock = dynamicDowncast<JSMockFunction>(JSValue::decode(value));
+    return mock && mock->isRestoredSpy();
+}
+
 BUN_DEFINE_HOST_FUNCTION(JSMock__jsSetSystemTime, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
     JSValue argument0 = callframe->argument(0);
 
+    // JSGlobalObject::overridenDateNow's "no override" sentinel is NaN (see
+    // JSGlobalObject::jsDateNow()), so every real timestamp, including 0 and
+    // pre-epoch negatives, overrides; an omitted arg, NaN, or invalid Date resets.
+    double ms;
     if (auto* dateInstance = dynamicDowncast<DateInstance>(argument0)) {
-        if (std::isfinite(dateInstance->internalNumber())) {
-            globalObject->overridenDateNow = dateInstance->internalNumber();
+        ms = dateInstance->internalNumber();
+    } else if (argument0.isString()) {
+        auto dateString = argument0.toWTFString(globalObject);
+        RETURN_IF_EXCEPTION(scope, {});
+        ms = WTF::timeClip(vm.dateCache.parseDate(globalObject, vm, dateString));
+        RETURN_IF_EXCEPTION(scope, {});
+        if (std::isnan(ms)) {
+            return Bun::throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_TYPE, makeString("setSystemTime() expects a finite number, a Date or a date string. Received \""_s, dateString, '"'));
         }
-        return JSValue::encode(callframe->thisValue());
+    } else {
+        ms = argument0.isNumber() ? argument0.asNumber() : PNaN;
     }
-    // finite number (including 0 and pre-epoch negative timestamps) is a valid date; otherwise reset to real clock (PNaN)
-    globalObject->overridenDateNow = (argument0.isNumber() && std::isfinite(argument0.asNumber())) ? argument0.asNumber() : PNaN;
+    if (std::isinf(ms)) {
+        return Bun::throwError(globalObject, scope, ErrorCode::ERR_INVALID_ARG_TYPE, makeString("setSystemTime() expects a finite number, a Date or a date string. Received "_s, ms > 0 ? "Infinity"_s : "-Infinity"_s));
+    }
+    globalObject->overridenDateNow = ms;
 
-    return JSValue::encode(callframe->thisValue());
+    return JSMock__strictThis(globalObject, JSValue::encode(callframe->thisValue()));
 }
 
 BUN_DEFINE_HOST_FUNCTION(JSMock__jsRestoreAllMocks, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
-    JSMock__resetSpies(uncheckedDowncast<Zig::GlobalObject>(globalObject));
-    return JSValue::encode(callframe->thisValue());
+    auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
+    JSMock__restoreAllMocks(uncheckedDowncast<Zig::GlobalObject>(globalObject));
+    RETURN_IF_EXCEPTION(scope, {});
+    return JSMock__strictThis(globalObject, JSValue::encode(callframe->thisValue()));
 }
 
 BUN_DEFINE_HOST_FUNCTION(JSMock__jsClearAllMocks, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
+    auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
     JSMock__clearAllMocks(uncheckedDowncast<Zig::GlobalObject>(globalObject));
-    return JSValue::encode(callframe->thisValue());
+    RETURN_IF_EXCEPTION(scope, {});
+    return JSMock__strictThis(globalObject, JSValue::encode(callframe->thisValue()));
 }
 
-BUN_DEFINE_HOST_FUNCTION(JSMock__jsResetAllMocks, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+BUN_DEFINE_HOST_FUNCTION(JSMock__jsResetAllMocks, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
-    auto* globalObject = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
-    if (!globalObject->mockModule.activeMocks) {
-        return JSValue::encode(callframe->thisValue());
-    }
-    auto spiesValue = globalObject->mockModule.activeMocks.get();
-    ActiveSpySet* activeSpies = uncheckedDowncast<ActiveSpySet>(spiesValue);
-    MarkedArgumentBuffer active;
-    activeSpies->takeSnapshot(active);
-    size_t size = active.size();
-
-    for (size_t i = 0; i < size; ++i) {
-        JSValue spy = active.at(i);
-        if (!spy.isObject())
-            continue;
-        auto* spyObject = uncheckedDowncast<JSMockFunction>(spy);
-        spyObject->reset();
-    }
-    return JSValue::encode(callframe->thisValue());
+    auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
+    JSMock__resetAllMocks(uncheckedDowncast<Zig::GlobalObject>(globalObject));
+    RETURN_IF_EXCEPTION(scope, {});
+    return JSMock__strictThis(globalObject, JSValue::encode(callframe->thisValue()));
 }
 
-static WTF::String formatSpyPropertyName(const JSC::PropertyName& propertyKey, const WTF::String& prefix = emptyString())
+__attribute__((minsize)) static void wrapFunction(Zig::GlobalObject* globalObject, JSMockFunction* mock, JSValue function, JSString* name = nullptr)
 {
-    WTF::String base;
-    if (propertyKey.isSymbol()) {
-        auto* uid = propertyKey.uid();
-        WTF::String desc = uid ? String(uid) : emptyString();
-        base = !desc.isEmpty() ? WTF::makeString('[', desc, ']') : emptyString();
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    if (name) {
+        mock->copyLength(vm, globalObject, function);
+        RETURN_IF_EXCEPTION(scope, );
+        mock->setName(name);
     } else {
-        base = String(propertyKey.publicName());
+        mock->copyNameAndLength(vm, globalObject, function);
+        RETURN_IF_EXCEPTION(scope, );
     }
-    if (prefix.isEmpty() || base.isEmpty())
-        return base;
-    return WTF::makeString(prefix, base);
+    mock->copyStaticProperties(globalObject, asObject(function));
+    RETURN_IF_EXCEPTION(scope, );
+    scope.release();
+    if (!mock->isVitest) {
+        mock->pushImpl(globalObject, JSMockImplementation::Kind::Call, function);
+        return;
+    }
+    mock->setInitialImplementation(globalObject, function);
 }
 
-static EncodedJSValue createSpyOn(JSC::JSGlobalObject* lexicalGlobalObject, JSC::CallFrame* callframe, JSMockFunction::MockFlavor flavor)
+static String propertyKeyForMessage(const Identifier& key)
+{
+    return key.isSymbol() ? makeString("Symbol("_s, key.string(), ')') : key.string();
+}
+
+static String propertyKeyForFunctionName(const Identifier& key)
+{
+    return key.isSymbol() ? makeString('[', key.string(), ']') : key.string();
+}
+
+static JSObject* findPropertyDescriptor(JSGlobalObject* globalObject, JSObject* object, PropertyName key, PropertyDescriptor& descriptor)
+{
+    auto scope = DECLARE_THROW_SCOPE(globalObject->vm());
+    for (JSObject* holder = object;;) {
+        bool found = holder->getOwnPropertyDescriptor(globalObject, key, descriptor);
+        RETURN_IF_EXCEPTION(scope, nullptr);
+        if (found)
+            return holder;
+        JSValue prototype = holder->getPrototype(globalObject);
+        RETURN_IF_EXCEPTION(scope, nullptr);
+        if (!prototype.isObject())
+            return nullptr;
+        holder = asObject(prototype);
+    }
+}
+
+enum class SpyAccess : uint8_t {
+    Value,
+    Get,
+    Set,
+};
+
+__attribute__((minsize)) static JSC::EncodedJSValue spyOn(JSC::JSGlobalObject* lexicalGlobalObject, JSC::CallFrame* callframe, bool isVitest)
 {
     auto& vm = JSC::getVM(lexicalGlobalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
 
     auto* globalObject = dynamicDowncast<Zig::GlobalObject>(lexicalGlobalObject);
     if (!globalObject) [[unlikely]] {
-        throwVMError(globalObject, scope, "Cannot run spyOn from a different global context"_s);
+        throwVMError(lexicalGlobalObject, scope, "Cannot run spyOn from a different global context"_s);
         return {};
     }
 
     JSValue objectValue = callframe->argument(0);
     JSValue propertyKeyValue = callframe->argument(1);
+    JSValue accessTypeValue = callframe->argument(2);
 
     if (callframe->argumentCount() < 2 || !objectValue.isObject()) {
         throwVMError(globalObject, scope, "spyOn(target, prop) expects a target object and a property key"_s);
         return {};
     }
 
-    PropertyName propertyKey = propertyKeyValue.toPropertyKey(globalObject);
+    Identifier propertyKey = propertyKeyValue.toPropertyKey(globalObject);
     RETURN_IF_EXCEPTION(scope, {});
 
     if (propertyKey.isNull()) {
@@ -2267,82 +3076,156 @@ static EncodedJSValue createSpyOn(JSC::JSGlobalObject* lexicalGlobalObject, JSC:
         return {};
     }
 
+    SpyAccess access = SpyAccess::Value;
+    if (accessTypeValue.toBoolean(globalObject)) {
+        if (accessTypeValue.isString()) {
+            auto accessType = asString(accessTypeValue)->view(globalObject);
+            RETURN_IF_EXCEPTION(scope, {});
+            if (accessType.data == "get"_s)
+                access = SpyAccess::Get;
+            else if (accessType.data == "set"_s)
+                access = SpyAccess::Set;
+        }
+        if (access == SpyAccess::Value) {
+            throwTypeError(globalObject, scope, "spyOn(target, prop, accessType) expects accessType to be \"get\" or \"set\""_s);
+            return {};
+        }
+    }
+
     JSC::JSObject* object = objectValue.getObject();
     if (object->type() == JSC::JSType::GlobalProxyType)
         object = uncheckedDowncast<JSC::JSGlobalProxy>(object)->target();
-    JSC::JSObject* installTarget = object;
-    if (auto* vmGlobal = dynamicDowncast<Bun::NodeVMGlobalObject>(object)) {
-        if (auto* sandbox = vmGlobal->isNotContextified() ? static_cast<JSC::JSObject*>(vmGlobal->specialSandbox()) : vmGlobal->contextifiedObject()) {
-            bool sandboxHas = sandbox->hasProperty(globalObject, propertyKey);
+
+    // A WebAssembly GC object's Structure can't change, so the direct stores below would abort.
+    if (object->type() == JSC::JSType::WebAssemblyGCObjectType) {
+        throwTypeError(globalObject, scope, "spyOn(target, prop) does not support WebAssembly GC objects"_s);
+        return {};
+    }
+
+    // A node:vm global reads a key that the contextified object inherits from that object, but says it has no such key. So spy there.
+    if (auto* contextGlobal = dynamicDowncast<NodeVMGlobalObject>(object)) {
+        if (JSObject* contextified = contextGlobal->contextifiedObject()) {
+            bool isOwn = contextified->hasOwnProperty(globalObject, propertyKey);
             RETURN_IF_EXCEPTION(scope, {});
-            if (sandboxHas)
-                installTarget = sandbox;
+            bool isInherited = !isOwn && contextified->hasProperty(globalObject, propertyKey);
+            RETURN_IF_EXCEPTION(scope, {});
+            if (isInherited)
+                object = contextified;
         }
     }
-    if (object->type() == JSC::WebAssemblyGCObjectType) {
-        throwVMTypeError(globalObject, scope, "spyOn(target, prop) does not support WebAssembly GC objects"_s);
-        return {};
+
+    // In tests `import.meta.env` is backed by `process.env`, so spy there.
+    if (object->structure()->typeInfo().prohibitsPropertyCaching()) [[unlikely]] {
+        if (JSObject* env = processEnvOfImportMetaEnvForTests(globalObject, object))
+            object = env;
+        RETURN_IF_EXCEPTION(scope, {});
+    }
+
+    // A module mock's exports are read live from the object its factory returned, so spy on that object.
+#if ENABLE(AOT)
+    while (globalObject->aotInstance()) {
+        JSObject* exports = Bun::compiledMockExportHolder(globalObject, object, propertyKey);
+        RETURN_IF_EXCEPTION(scope, {});
+        if (!exports)
+            break;
+        object = exports;
+    }
+#endif
+    while (auto* moduleNamespaceObject = dynamicDowncast<JSModuleNamespaceObject>(object)) {
+        JSObject* exports = Bun::objectHoldingExportOfModuleMock(globalObject, moduleNamespaceObject, propertyKey);
+        RETURN_IF_EXCEPTION(scope, {});
+        if (!exports)
+            break;
+        object = exports;
+    }
+
+    if (auto* target = dynamicDowncast<JSMockFunction>(object); target && propertyKey == vm.propertyNames->prototype) {
+        target->prototypeProperty(globalObject);
+        RETURN_IF_EXCEPTION(scope, {});
+    }
+
+    // A builtin module's lazy export (fs.ReadStream) is an accessor until its first read. Read it, then spy on the value.
+    if (access == SpyAccess::Value && object->type() != JSC::JSType::ProxyObjectType) {
+        JSC::PropertySlot probe(object, JSC::PropertySlot::InternalMethodType::HasProperty);
+        bool has = object->getPropertySlot(globalObject, propertyKey, probe);
+        RETURN_IF_EXCEPTION(scope, {});
+        if (has && probe.isAccessor() && probe.slotBase() == object) {
+            JSObject* getter = probe.getterSetter()->getter();
+            // A getter in C++ (Map.prototype.size) asks its receiver, which a prototype is not.
+            auto* function = dynamicDowncast<JSFunction>(getter);
+            if (Zig::isBunDefinedGetter(getter) && !(function && function->isNonBoundHostFunction())) {
+                probe.getValue(globalObject, propertyKey);
+                RETURN_IF_EXCEPTION(scope, {});
+            }
+        }
     }
 
     JSC::PropertySlot slot(object, JSC::PropertySlot::InternalMethodType::HasProperty);
     bool hasValue = object->getPropertySlot(globalObject, propertyKey, slot);
     RETURN_IF_EXCEPTION(scope, {});
-
-    JSValue accessTypeValue = callframe->argument(2);
-    bool hasAccessType = !accessTypeValue.isUndefined();
-    bool isGetter = true;
-    if (hasAccessType) {
-        if (!accessTypeValue.isString()) {
-            throwVMTypeError(globalObject, scope, "spyOn(target, prop, accessType) expects accessType to be \"get\" or \"set\""_s);
-            return {};
-        }
-        WTF::String accessType = accessTypeValue.toWTFString(globalObject);
+    // A String object's indices and `length` are own properties, but come without a slotBase().
+    bool isOwn = hasValue && (!slot.slotBase() || slot.slotBase() == object);
+    // An object of compiled code has what its layout lacks, such as an index key, in a second object, which is then the slotBase().
+    if (hasValue && !isOwn && vm.hasCompiledCode()) [[unlikely]] {
+        isOwn = object->hasOwnProperty(globalObject, propertyKey);
         RETURN_IF_EXCEPTION(scope, {});
-        if (accessType == "get"_s) {
-            isGetter = true;
-        } else if (accessType == "set"_s) {
-            isGetter = false;
-        } else {
-            throwVMTypeError(globalObject, scope, "spyOn(target, prop, accessType) expects accessType to be \"get\" or \"set\""_s);
-            return {};
-        }
+    }
+    unsigned slotAttributes = hasValue ? slot.attributes() : 0;
+    bool isEasy = access == SpyAccess::Value && (!hasValue || slot.isValue());
 
-        if (tryJSDynamicCast<JSModuleNamespaceObject*>(object)) {
-            throwVMTypeError(globalObject, scope, WTF::makeString("Cannot spy on the "_s, isGetter ? "getter"_s : "setter"_s, " of the `"_s, propertyKey.publicName(), "` export because the exports of a module namespace object are not accessors"_s));
-            return {};
-        }
-
-        if (!hasValue) {
-            throwVMTypeError(globalObject, scope, WTF::makeString("spyOn(target, prop, accessType) expects target to have the property `"_s, propertyKey.isSymbol() ? WTF::makeString("Symbol("_s, String(propertyKey.uid()), ")"_s) : String(propertyKey.publicName()), "`"_s));
-            return {};
-        }
-
-        if (propertyKey == vm.propertyNames->prototype && object->inherits<JSC::JSFunction>()) {
-            throwVMError(globalObject, scope, "Cannot spy on the `prototype` property because it is not a function"_s);
-            return {};
-        }
-
-        JSC::PropertySlot ownSlot(installTarget, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
-        bool hasOwn = installTarget->getOwnPropertySlot(installTarget, globalObject, propertyKey, ownSlot);
+    PropertyDescriptor descriptor;
+    bool isOpaque = isOpaqueProperty(globalObject, object, propertyKey);
+    RETURN_IF_EXCEPTION(scope, {});
+    if (hasValue && (!isEasy || isOpaque)) {
+        JSObject* holder = findPropertyDescriptor(globalObject, object, propertyKey, descriptor);
         RETURN_IF_EXCEPTION(scope, {});
-        bool isMockFunctionPrototype = (propertyKey == vm.propertyNames->prototype) && installTarget->inherits<JSMockFunction>();
-        if (hasOwn && !isMockFunctionPrototype && (ownSlot.attributes() & PropertyAttribute::DontDelete)) {
-            throwVMTypeError(globalObject, scope, WTF::makeString("Cannot spy on the "_s, isGetter ? "getter"_s : "setter"_s, " of the `"_s, propertyKey.publicName(), "` property because it cannot be redefined"_s));
-            return {};
+        // An opaque property's slot only says that the property exists, so go by the descriptor.
+        if (isOpaque) {
+            isOwn = holder == object;
+            slotAttributes = descriptor.attributes() & descriptorAttributes;
+            isEasy = access == SpyAccess::Value && descriptor.isDataDescriptor();
         }
     }
 
-    if (!hasValue && !hasAccessType) {
-        if (tryJSDynamicCast<JSModuleNamespaceObject*>(object)) {
-            throwVMTypeError(globalObject, scope, WTF::makeString("spyOn(target, prop) expects the module namespace object to export `"_s, propertyKey.publicName(), "`"_s));
-            return {};
-        }
+#if ENABLE(AOT)
+    // The lock of a built-in object lists the members that a program could change. A member that the language makes read-only and not configurable is not listed, and putDirect asks no attribute.
+    constexpr unsigned fixedByLanguage = PropertyAttribute::ReadOnly | PropertyAttribute::DontDelete;
+    bool isFixedMember = vm.hasCompiledCode() && hasValue && slot.slotBase() == object && (slot.attributes() & fixedByLanguage) == fixedByLanguage;
+    bool isLocked = object->structure()->mayHaveImmutableProperties();
+    bool isFixedMemberOfLockedObject = isFixedMember && isLocked && !JSC::AOT::isMemberUnlockedForTests(object, propertyKey.impl());
+    // A constructor need not be locked for compiled code to take its `prototype` or a constant on it for what the realm was created with.
+    bool isFixedMemberOfOpenObject = isFixedMember && !isLocked && JSC::AOT::isMemberFoldedAsConstant(object, propertyKey.impl());
+    if (vm.hasCompiledCode() && (object->structure()->isImmutableProperty(propertyKey.impl()) || isFixedMemberOfLockedObject || isFixedMemberOfOpenObject || JSC::AOT::rejectsOwnPropertyOnLibraryFunction(object, propertyKey.impl()))) {
+        String message = JSC::AOT::rejectedSpyMessage(globalObject, object, propertyKey.impl());
+        if (message.isNull())
+            message = makeString("Cannot spy on '"_s, String(propertyKey.impl()), "' because this property of a built-in object is read-only in a compiled executable. Spy on a function of your own that calls it (https://bun.com/docs/compiler/compatibility#built-in-objects-are-read-only)"_s);
+        throwTypeError(globalObject, scope, message);
+        return {};
     }
 
-    // easymode: regular property, custom property (e.g. Bun.sql), or missing property
-    if (!hasAccessType && (!hasValue || slot.isValue() || slot.isCustom())) {
+#endif
+
+    // True if the object is a module namespace object. Its exports are replaced in the module that declares them.
+    auto replaceExport = [&](JSValue replacement) {
+        if (JSModuleNamespaceObject* moduleNamespaceObject = tryJSDynamicCast<JSModuleNamespaceObject*>(object)) {
+            moduleNamespaceObject->overrideExportValue(globalObject, propertyKey, replacement);
+            return true;
+        }
+#if ENABLE(AOT)
+        if (JSC::AOT::isModuleNamespace(object)) {
+            bool isReplaced = JSC::AOT::tryReplaceExport(object, propertyKey.impl(), replacement);
+            RETURN_IF_EXCEPTION(scope, true);
+            if (!isReplaced)
+                throwTypeError(globalObject, scope, JSC::AOT::spyOnExportErrorMessage(object, propertyKey.impl(), Bun::uncompiledCallerFile(vm, callframe)));
+            return true;
+        }
+#endif
+        return false;
+    };
+
+    // easymode: regular property or missing property
+    if (isEasy) {
         JSValue value = jsUndefined();
-        bool hasOwnRegular = false;
         if (hasValue) {
             if (slot.isTaintedByOpaqueObject()) [[unlikely]] {
                 // if it's a Proxy or JSModuleNamespaceObject
@@ -2356,575 +3239,224 @@ static EncodedJSValue createSpyOn(JSC::JSGlobalObject* lexicalGlobalObject, JSC:
             if (dynamicDowncast<JSMockFunction>(value)) {
                 return JSValue::encode(value);
             }
-
-            if (shouldUseDefineOwnProperty(installTarget)) {
-                JSC::PropertyDescriptor ownDesc;
-                hasOwnRegular = installTarget->getOwnPropertyDescriptor(globalObject, propertyKey, ownDesc);
-            } else {
-                JSC::PropertySlot ownSlot(installTarget, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
-                hasOwnRegular = (installTarget == object && (object->isGlobalObject() || object->type() == JSC::GlobalProxyType))
-                    || installTarget->getOwnPropertySlot(installTarget, globalObject, propertyKey, ownSlot);
-            }
-            RETURN_IF_EXCEPTION(scope, {});
         }
 
-        auto* mock = JSMockFunction::create(vm, globalObject, globalObject->mockModule.mockFunctionStructure.getInitializedOnMainThread(globalObject), CallbackKind::GetterSetter);
-        mock->spyTarget = JSC::Weak<JSObject>(installTarget, &weakValueHandleOwner(), nullptr);
-        mock->spyIdentifier = propertyKey.isSymbol() ? Identifier::fromUid(vm, propertyKey.uid()) : Identifier::fromString(vm, propertyKey.publicName());
-        mock->spyAttributes = hasValue ? slot.attributes() : 0;
-        if (!hasOwnRegular) {
-            mock->spyAttributes |= JSMockFunction::SpyAttributeInherited;
+        bool isNamespace = isModuleNamespace(object);
+        if (isNamespace && !hasValue) {
+            throwTypeError(globalObject, scope, makeString("spyOn(target, prop) expects the module namespace object to export `"_s, propertyKeyForMessage(propertyKey), '`'));
+            return {};
         }
-        unsigned attributes = 0;
 
-        if (hasValue && ((slot.attributes() & PropertyAttribute::Function) != 0 || (value.isCell() && value.isCallable()))) {
-            if (hasValue)
-                attributes = slot.attributes() & ~PropertyAttribute::CustomAccessorOrValue;
+        auto* mock = createMockFunction(vm, globalObject, isVitest);
+        unsigned spyAttributes = slotAttributes;
+        // A spy that shadows an inherited property is deleted on restore, so it has to be configurable.
+        unsigned attributes = isOwn ? spyAttributes : spyAttributes & ~PropertyAttribute::DontDelete;
+        if (isNamespace)
+            spyAttributes |= JSMockFunction::SpyAttributeESModuleNamespace;
+        if (isOpaque)
+            spyAttributes |= JSMockFunction::SpyAttributeOpaque;
 
-            mock->copyNameAndLength(vm, globalObject, value);
-            RETURN_IF_EXCEPTION(scope, {});
-            if (propertyKey.isSymbol()) {
-                mock->setName(formatSpyPropertyName(propertyKey));
-            }
-            mock->initFlavorMockName(vm, flavor, true);
-
-            if (JSModuleNamespaceObject* moduleNamespaceObject = tryJSDynamicCast<JSModuleNamespaceObject*>(object)) {
-                moduleNamespaceObject->overrideExportValue(globalObject, propertyKey, mock);
-                mock->spyAttributes |= JSMockFunction::SpyAttributeESModuleNamespace;
-            } else {
-                setSpyDataProperty(vm, globalObject, installTarget, propertyKey, mock, attributes, true);
-            }
-
+        if (hasValue && ((slotAttributes & PropertyAttribute::Function) != 0 || (value.isCell() && value.isCallable()))) {
+            wrapFunction(globalObject, mock, value);
             RETURN_IF_EXCEPTION(scope, {});
 
-            pushImpl(mock, globalObject, JSMockImplementation::Kind::Call, value);
-            if (flavor == JSMockFunction::MockFlavor::Vitest) {
-                JSMockImplementation* initial = JSMockImplementation::create(globalObject, globalObject->mockModule.mockImplementationStructure.getInitializedOnMainThread(globalObject), JSMockImplementation::Kind::Call, value, false);
-                mock->initialImplementation.set(vm, mock, initial);
-            }
+            ThroughLockOfBuiltins throughLock(vm, isOpaque);
+            if (!replaceExport(mock))
+                putOwnPropertyStorage(globalObject, object, propertyKey, mock, attributes, isOpaque);
+            RETURN_IF_EXCEPTION(scope, {});
         } else {
             // JSFunction::getOwnPropertySlot serves `prototype` straight from property storage, ignoring
             // the Accessor attribute, so a GetterSetter installed here would escape to script as a raw cell.
-            if (propertyKey == vm.propertyNames->prototype && object->inherits<JSC::JSFunction>()) {
+            if (propertyKey == vm.propertyNames->prototype && isJSFunctionOrCompiledCallee(object)) {
                 throwVMError(globalObject, scope, "Cannot spy on the `prototype` property because it is not a function"_s);
                 return {};
             }
 
-            if (hasValue)
-                attributes = slot.attributes() & ~PropertyAttribute::CustomAccessorOrValue;
-
-            attributes |= PropertyAttribute::Accessor;
-
-            if (JSModuleNamespaceObject* moduleNamespaceObject = tryJSDynamicCast<JSModuleNamespaceObject*>(object)) {
-                moduleNamespaceObject->overrideExportValue(globalObject, propertyKey, mock);
-                mock->spyAttributes |= JSMockFunction::SpyAttributeESModuleNamespace;
-            } else {
-                setSpyAccessorProperty(vm, globalObject, installTarget, propertyKey, (!hasAccessType || isGetter) ? mock : nullptr, (!hasAccessType || !isGetter) ? mock : nullptr, attributes, true);
-            }
-
-            // mock->setName(propertyKey.publicName());
-            mock->initFlavorMockName(vm, flavor, true);
+            mock->pushImpl(globalObject, JSMockImplementation::Kind::ReturnValue, value);
             RETURN_IF_EXCEPTION(scope, {});
 
-            pushImpl(mock, globalObject, JSMockImplementation::Kind::ReturnValue, value);
-            if (flavor == JSMockFunction::MockFlavor::Vitest) {
-                JSMockImplementation* initial = JSMockImplementation::create(globalObject, globalObject->mockModule.mockImplementationStructure.getInitializedOnMainThread(globalObject), JSMockImplementation::Kind::ReturnValue, value, false);
-                mock->initialImplementation.set(vm, mock, initial);
-            }
+            ThroughLockOfBuiltins throughLock(vm, isOpaque);
+            if (!replaceExport(mock))
+                putOwnPropertyStorage(globalObject, object, propertyKey, JSC::GetterSetter::create(vm, globalObject, mock, mock), attributes | PropertyAttribute::Accessor, isOpaque);
+            RETURN_IF_EXCEPTION(scope, {});
         }
 
-        mock->spyOriginal.set(vm, mock, value);
-
-        {
-            if (!globalObject->mockModule.activeSpies) {
-                ActiveSpySet* activeSpies = ActiveSpySet::create(vm, globalObject->mockModule.activeSpySetStructure.getInitializedOnMainThread(globalObject));
-                globalObject->mockModule.activeSpies.set(vm, globalObject, activeSpies);
-            }
-            ActiveSpySet* activeSpies = uncheckedDowncast<ActiveSpySet>(globalObject->mockModule.activeSpies.get());
-            activeSpies->add(vm, mock, mock);
-        }
-
-        {
-            if (!globalObject->mockModule.activeMocks) {
-                ActiveSpySet* activeMocks = ActiveSpySet::create(vm, globalObject->mockModule.activeSpySetStructure.getInitializedOnMainThread(globalObject));
-                globalObject->mockModule.activeMocks.set(vm, globalObject, activeMocks);
-            }
-            ActiveSpySet* activeMocks = uncheckedDowncast<ActiveSpySet>(globalObject->mockModule.activeMocks.get());
-            activeMocks->add(vm, mock, mock);
-        }
-
+        mock->didInstall(object, propertyKey, isOwn ? value : JSValue(), spyAttributes);
         return JSValue::encode(mock);
     }
 
-    // accessor property (getter/setter)
-    if (slot.isAccessor()) {
-        JSC::PropertySlot ownSlot(installTarget, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
-        bool hasOwn = installTarget->getOwnPropertySlot(installTarget, globalObject, propertyKey, ownSlot);
+    // hardmode: a property's getter or setter, or the method a getter returns
+    if (!hasValue) {
+        throwTypeError(globalObject, scope, makeString("spyOn(target, prop, accessType) expects target to have the property `"_s, propertyKeyForMessage(propertyKey), '`'));
+        return {};
+    }
+    if (isModuleNamespace(object)) {
+        throwTypeError(globalObject, scope, makeString("Cannot spy on the "_s, access == SpyAccess::Get ? "getter"_s : "setter"_s, " of the `"_s, propertyKeyForMessage(propertyKey), "` export because the exports of a module namespace object are not accessors"_s));
+        return {};
+    }
+    if (propertyKey == vm.propertyNames->prototype && isJSFunctionOrCompiledCallee(object)) {
+        throwVMError(globalObject, scope, "Cannot spy on the `prototype` property because it is not a function"_s);
+        return {};
+    }
+
+    JSValue getter = descriptor.isAccessorDescriptor() ? descriptor.getter() : jsUndefined();
+    JSValue setter = descriptor.isAccessorDescriptor() ? descriptor.setter() : jsUndefined();
+
+    JSValue original = access == SpyAccess::Set ? setter : getter;
+    // One mock as both getter and setter is the spy easymode installs for a non-function value. It's returned as is below.
+    if (access == SpyAccess::Value && !(getter == setter && dynamicDowncast<JSMockFunction>(getter))) {
+        original = object->get(globalObject, propertyKey);
         RETURN_IF_EXCEPTION(scope, {});
-
-        JSC::GetterSetter* originalGS = slot.getterSetter();
-        JSObject* origGetter = originalGS ? originalGS->getter() : nullptr;
-        JSObject* origSetter = originalGS ? originalGS->setter() : nullptr;
-        JSValue targetValue;
-        if (!hasAccessType) {
-            if (slot.isTaintedByOpaqueObject()) [[unlikely]] {
-                targetValue = object->get(globalObject, propertyKey);
-                RETURN_IF_EXCEPTION(scope, {});
-            } else if (origGetter) {
-                JSC::CallData callData = JSC::getCallData(origGetter);
-                targetValue = JSC::call(globalObject, origGetter, callData, object, ArgList());
-                RETURN_IF_EXCEPTION(scope, {});
-            } else {
-                targetValue = jsUndefined();
-            }
-
-            if (dynamicDowncast<JSMockFunction>(targetValue)) {
-                return JSValue::encode(targetValue);
-            }
-
-            if (!targetValue.isCell() || !targetValue.isCallable()) {
-                ASCIILiteral typeName = targetValue.isUndefined() ? "undefined"_s
-                    : targetValue.isNull() ? "null"_s
-                    : targetValue.isNumber() ? "number"_s
-                    : targetValue.isBoolean() ? "boolean"_s
-                    : targetValue.isString() ? "string"_s
-                    : targetValue.isSymbol() ? "symbol"_s
-                    : targetValue.isBigInt() ? "bigint"_s
-                    : "object"_s;
-                throwVMTypeError(globalObject, scope, WTF::makeString("Cannot spy on the `"_s, propertyKey.publicName(), "` property because it is not a function; "_s, typeName, " given instead"_s));
-                return {};
-            }
-        } else {
-            JSObject* targetFn = isGetter ? origGetter : origSetter;
-            if (!targetFn) {
-                throwVMTypeError(globalObject, scope, WTF::makeString("Cannot spy on the "_s, isGetter ? "getter"_s : "setter"_s, " of the `"_s, propertyKey.publicName(), "` property because it does not exist"_s));
-                return {};
-            }
-
-            if (dynamicDowncast<JSMockFunction>(targetFn)) {
-                return JSValue::encode(targetFn);
-            }
-            targetValue = targetFn;
-        }
-
-        bool isMockFunctionPrototype = (propertyKey == vm.propertyNames->prototype) && installTarget->inherits<JSMockFunction>();
-        if (hasOwn && !isMockFunctionPrototype && (ownSlot.attributes() & PropertyAttribute::DontDelete)) {
-            if (!hasAccessType)
-                throwVMTypeError(globalObject, scope, WTF::makeString("Cannot spy on the `"_s, propertyKey.publicName(), "` property because it cannot be redefined"_s));
-            else
-                throwVMTypeError(globalObject, scope, WTF::makeString("Cannot spy on the "_s, isGetter ? "getter"_s : "setter"_s, " of the `"_s, propertyKey.publicName(), "` property because it cannot be redefined"_s));
+        if (!original.isCallable()) {
+            JSString* type = original.isNull() ? vm.smallStrings.nullString() : jsTypeStringForValue(globalObject, original);
+            auto typeView = type->view(globalObject);
+            RETURN_IF_EXCEPTION(scope, {});
+            throwTypeError(globalObject, scope, makeString("Cannot spy on the `"_s, propertyKeyForMessage(propertyKey), "` property because it is not a function; "_s, typeView.data, " given instead"_s));
             return {};
         }
-
-        auto* mock = JSMockFunction::create(vm, globalObject, globalObject->mockModule.mockFunctionStructure.getInitializedOnMainThread(globalObject), CallbackKind::GetterSetter);
-        mock->spyTarget = JSC::Weak<JSObject>(installTarget, &weakValueHandleOwner(), nullptr);
-        mock->spyIdentifier = propertyKey.isSymbol() ? Identifier::fromUid(vm, propertyKey.uid()) : Identifier::fromString(vm, propertyKey.publicName());
-        unsigned baseAttrs = slot.attributes() & ~PropertyAttribute::CustomAccessorOrValue;
-        mock->spyAttributes = baseAttrs | ((!hasAccessType || isGetter) ? JSMockFunction::SpyAttributeAccessorGetter : JSMockFunction::SpyAttributeAccessorSetter) | (hasOwn ? 0 : JSMockFunction::SpyAttributeInherited);
-        if (originalGS) {
-            mock->spyOriginal.set(vm, mock, originalGS);
-        }
-
-        mock->copyNameAndLength(vm, globalObject, targetValue);
-        RETURN_IF_EXCEPTION(scope, {});
-        if (!hasAccessType) {
-            if (propertyKey.isSymbol()) {
-                mock->setName(formatSpyPropertyName(propertyKey));
-            }
-        } else if (!mock->jsName() || mock->jsName()->length() == 0 || propertyKey.isSymbol()) {
-            mock->setName(formatSpyPropertyName(propertyKey, isGetter ? "get "_s : "set "_s));
-        }
-        mock->initFlavorMockName(vm, flavor, true);
-
-        JSObject* newGetter = origGetter;
-        JSObject* newSetter = origSetter;
-        if (!hasAccessType) {
-            auto* getterTarget = JSC::JSFunction::create(vm, globalObject, 0, String(), mockImplReturnValueWrapper, ImplementationVisibility::Public);
-            newGetter = JSC::JSBoundFunction::create(vm, globalObject, getterTarget, mock, ArgList(), 0, jsEmptyString(vm), makeSource(""_s, SourceOrigin(), SourceTaintedOrigin::Untainted));
-            RETURN_IF_EXCEPTION(scope, {});
-        } else if (isGetter) {
-            newGetter = static_cast<JSObject*>(mock);
-        } else {
-            newSetter = static_cast<JSObject*>(mock);
-        }
-        setSpyAccessorProperty(vm, globalObject, installTarget, propertyKey, newGetter, newSetter, baseAttrs, true);
-        RETURN_IF_EXCEPTION(scope, {});
-
-        pushImpl(mock, globalObject, JSMockImplementation::Kind::Call, targetValue);
-        if (flavor == JSMockFunction::MockFlavor::Vitest) {
-            JSMockImplementation* initial = JSMockImplementation::create(globalObject, globalObject->mockModule.mockImplementationStructure.getInitializedOnMainThread(globalObject), JSMockImplementation::Kind::Call, targetValue, false);
-            mock->initialImplementation.set(vm, mock, initial);
-        }
-
-        {
-            if (!globalObject->mockModule.activeSpies) {
-                ActiveSpySet* activeSpies = ActiveSpySet::create(vm, globalObject->mockModule.activeSpySetStructure.getInitializedOnMainThread(globalObject));
-                globalObject->mockModule.activeSpies.set(vm, globalObject, activeSpies);
-            }
-            ActiveSpySet* activeSpies = uncheckedDowncast<ActiveSpySet>(globalObject->mockModule.activeSpies.get());
-            activeSpies->add(vm, mock, mock);
-        }
-        {
-            if (!globalObject->mockModule.activeMocks) {
-                ActiveSpySet* activeMocks = ActiveSpySet::create(vm, globalObject->mockModule.activeSpySetStructure.getInitializedOnMainThread(globalObject));
-                globalObject->mockModule.activeMocks.set(vm, globalObject, activeMocks);
-            }
-            ActiveSpySet* activeMocks = uncheckedDowncast<ActiveSpySet>(globalObject->mockModule.activeMocks.get());
-            activeMocks->add(vm, mock, mock);
-        }
-
-        return JSValue::encode(mock);
+    }
+    if (dynamicDowncast<JSMockFunction>(original)) {
+        return JSValue::encode(original);
     }
 
-    throwVMError(globalObject, scope, "spyOn(target, prop) does not support accessor properties yet"_s);
-    return {};
+    unsigned spyAttributes = 0;
+    JSValue storage = getOwnPropertyStorage(globalObject, object, propertyKey, spyAttributes);
+    RETURN_IF_EXCEPTION(scope, {});
+    // The object itself answers for an array's `length` or a typed array's elements, so an accessor in its storage would be ignored.
+    bool answersForItsElements = object->structure()->typeInfo().interceptsGetOwnPropertySlotByIndexEvenWhenLengthIsNotZero();
+#if ENABLE(AOT)
+    if (object->type() == CompiledObjectType)
+        answersForItsElements = false;
+#endif
+    if (storage && !isOpaque && (parseIndex(propertyKey) ? answersForItsElements : !object->getDirect(vm, propertyKey))) {
+        throwTypeError(globalObject, scope, makeString("Cannot spy on the "_s, access == SpyAccess::Set ? "setter"_s : "getter"_s, " of the `"_s, propertyKeyForMessage(propertyKey), "` property because it cannot be redefined"_s));
+        return {};
+    }
+
+    auto* mock = createMockFunction(vm, globalObject, isVitest);
+    if (original.isCallable()) {
+        wrapFunction(globalObject, mock, original);
+    } else if (access == SpyAccess::Get && descriptor.isDataDescriptor()) {
+        mock->pushImpl(globalObject, JSMockImplementation::Kind::ReturnValue, descriptor.value());
+    }
+    RETURN_IF_EXCEPTION(scope, {});
+
+    switch (access) {
+    case SpyAccess::Value: {
+        auto* returnThis = JSC::JSFunction::create(vm, globalObject, 0, String(), jsMockFunctionReturnBoundThis, ImplementationVisibility::Public);
+        getter = JSC::JSBoundFunction::create(vm, globalObject, returnThis, mock, ArgList(), 0, nullptr, makeSource(String(), SourceOrigin(), SourceTaintedOrigin::Untainted));
+        RETURN_IF_EXCEPTION(scope, {});
+        break;
+    }
+    case SpyAccess::Get:
+        mock->setName(makeString("get "_s, propertyKeyForFunctionName(propertyKey)));
+        getter = mock;
+        break;
+    case SpyAccess::Set:
+        mock->setName(makeString("set "_s, propertyKeyForFunctionName(propertyKey)));
+        setter = mock;
+        break;
+    }
+
+    // Always configurable, so that restoring can delete or redefine it.
+    ThroughLockOfBuiltins throughLock(vm, isOpaque);
+    putOwnPropertyStorage(globalObject, object, propertyKey, JSC::GetterSetter::create(vm, globalObject, getter, setter), PropertyAttribute::Accessor | (descriptor.attributes() & PropertyAttribute::DontEnum), isOpaque);
+    RETURN_IF_EXCEPTION(scope, {});
+
+    mock->didInstall(object, propertyKey, storage, spyAttributes | JSMockFunction::SpyAttributeAccessor | (isOpaque ? JSMockFunction::SpyAttributeOpaque : 0));
+    return JSValue::encode(mock);
 }
 
-BUN_DEFINE_HOST_FUNCTION(JSMock__jsSpyOn, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+BUN_DEFINE_HOST_FUNCTION(JSMock__jsSpyOn, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
-    return createSpyOn(lexicalGlobalObject, callframe, JSMockFunction::MockFlavor::Bun);
+    return spyOn(globalObject, callframe, false);
 }
 
-BUN_DEFINE_HOST_FUNCTION(JSMock__jsJestSpyOn, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+JSC_DEFINE_HOST_FUNCTION(jsVitestSpyOn, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
-    return createSpyOn(lexicalGlobalObject, callframe, JSMockFunction::MockFlavor::Jest);
+    return spyOn(globalObject, callframe, true);
 }
 
-BUN_DEFINE_HOST_FUNCTION(JSMock__jsViSpyOn, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
-{
-    return createSpyOn(lexicalGlobalObject, callframe, JSMockFunction::MockFlavor::Vitest);
-}
-
-static EncodedJSValue createMockFn(JSC::JSGlobalObject* lexicalGlobalObject, JSC::CallFrame* callframe, bool saveInitial, JSMockFunction::MockFlavor flavor)
+static JSC::EncodedJSValue mockFn(JSC::JSGlobalObject* lexicalGlobalObject, JSC::CallFrame* callframe, bool isVitest)
 {
     auto& vm = JSC::getVM(lexicalGlobalObject);
     auto* globalObject = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
     auto scope = DECLARE_THROW_SCOPE(vm);
 
-    JSMockFunction* thisObject = JSMockFunction::create(
-        vm,
-        globalObject,
-        globalObject->mockModule.mockFunctionStructure.getInitializedOnMainThread(globalObject));
+    if (isVitest && dynamicDowncast<JSMockFunction>(callframe->argument(0)))
+        return JSValue::encode(callframe->argument(0));
 
-    if (!thisObject) [[unlikely]] {
-        throwOutOfMemoryError(globalObject, scope);
-        return {};
-    }
+    JSMockFunction* thisObject = createMockFunction(vm, globalObject, isVitest);
+    // Vitest names every vi.fn() "Mock", even one that wraps a named function.
+    auto& name = isVitest ? globalObject->mockModule.vitestName : globalObject->mockModule.defaultName;
 
-    if (callframe->argumentCount() > 0) {
-        JSValue value = callframe->argument(0);
-        JSMockImplementation::Kind kind = value.isCallable()
-            ? JSMockImplementation::Kind::Call
-            : JSMockImplementation::Kind::ReturnValue;
+    if (JSValue value = callframe->argument(0); !value.isUndefined()) {
         if (value.isCallable()) {
-            thisObject->copyNameAndLength(vm, lexicalGlobalObject, value);
-            RETURN_IF_EXCEPTION(scope, {});
-            if (flavor == JSMockFunction::MockFlavor::Vitest)
-                thisObject->setName("Mock"_s);
+            wrapFunction(globalObject, thisObject, value, isVitest ? name.getInitializedOnMainThread(globalObject) : nullptr);
         } else {
-            thisObject->setName(flavor == JSMockFunction::MockFlavor::Vitest ? "Mock"_s : "mockConstructor"_s);
+            // jest doesn't support doing `jest.fn(10)`, but we support it.
+            thisObject->pushImpl(globalObject, JSMockImplementation::Kind::ReturnValue, value);
+            thisObject->setName(name.getInitializedOnMainThread(globalObject));
         }
-        pushImpl(thisObject, globalObject, kind, value, !value.isCallable());
-        if (saveInitial) {
-            JSMockImplementation* initial = JSMockImplementation::create(
-                globalObject,
-                globalObject->mockModule.mockImplementationStructure.getInitializedOnMainThread(globalObject),
-                kind,
-                value,
-                false);
-            thisObject->initialImplementation.set(vm, thisObject, initial);
-        }
+        RETURN_IF_EXCEPTION(scope, {});
     } else {
-        thisObject->setName(flavor == JSMockFunction::MockFlavor::Vitest ? "Mock"_s : "mockConstructor"_s);
+        thisObject->setName(name.getInitializedOnMainThread(globalObject));
     }
-    thisObject->initFlavorMockName(vm, flavor, false);
-
-    if (!globalObject->mockModule.activeMocks) {
-        ActiveSpySet* activeMocks = ActiveSpySet::create(vm, globalObject->mockModule.activeSpySetStructure.getInitializedOnMainThread(globalObject));
-        globalObject->mockModule.activeMocks.set(vm, globalObject, activeMocks);
-    }
-
-    ActiveSpySet* activeMocks = uncheckedDowncast<ActiveSpySet>(globalObject->mockModule.activeMocks.get());
-    activeMocks->add(vm, thisObject, thisObject);
 
     return JSValue::encode(thisObject);
 }
 
-BUN_DEFINE_HOST_FUNCTION(JSMock__jsMockFn, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+BUN_DEFINE_HOST_FUNCTION(JSMock__jsMockFn, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
-    return createMockFn(lexicalGlobalObject, callframe, false, JSMockFunction::MockFlavor::Bun);
+    return mockFn(globalObject, callframe, false);
 }
 
-BUN_DEFINE_HOST_FUNCTION(JSMock__jsJestFn, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+JSC_DEFINE_HOST_FUNCTION(jsVitestFn, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
-    return createMockFn(lexicalGlobalObject, callframe, false, JSMockFunction::MockFlavor::Jest);
+    return mockFn(globalObject, callframe, true);
 }
 
-BUN_DEFINE_HOST_FUNCTION(JSMock__jsViFn, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+static JSC::EncodedJSValue madeThroughJest(JSC::JSGlobalObject* globalObject, JSC::EncodedJSValue (*make)(JSC::JSGlobalObject*, JSC::CallFrame*, bool), JSC::CallFrame* callframe)
 {
-    return createMockFn(lexicalGlobalObject, callframe, true, JSMockFunction::MockFlavor::Vitest);
+    auto scope = DECLARE_THROW_SCOPE(JSC::getVM(globalObject));
+    JSValue mock = JSValue::decode(make(globalObject, callframe, false));
+    RETURN_IF_EXCEPTION(scope, {});
+    if (auto* made = dynamicDowncast<JSMockFunction>(mock); made && !made->isVitest)
+        made->isJest = true;
+    return JSValue::encode(mock);
 }
 
-BUN_DEFINE_HOST_FUNCTION(JSMock__jsIsMockFunction, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
+JSC_DEFINE_HOST_FUNCTION(jsJestFn, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
-    if (callframe->argumentCount() < 1) {
-        return JSValue::encode(jsBoolean(false));
-    }
-    JSValue val = callframe->argument(0);
-    return JSValue::encode(jsBoolean(dynamicDowncast<JSMockFunction>(val) != nullptr));
+    return madeThroughJest(globalObject, mockFn, callframe);
 }
 
-static bool shouldKeepAsIs(JSC::VM& vm, JSC::JSGlobalObject* globalObject, JSC::JSObject* obj)
+JSC_DEFINE_HOST_FUNCTION(jsJestSpyOn, (JSC::JSGlobalObject * globalObject, JSC::CallFrame* callframe))
 {
-    if (obj == globalObject)
-        return true;
-    if (dynamicDowncast<JSMockFunction>(obj))
-        return true;
-    if (tryJSDynamicCast<JSModuleNamespaceObject*>(obj))
-        return false;
-    if (obj->isCallable() || JSC::isArray(globalObject, obj))
-        return false;
-
-    switch (obj->type()) {
-    case JSC::JSDateType:
-    case JSC::RegExpObjectType:
-    case JSC::JSMapType:
-    case JSC::JSSetType:
-    case JSC::JSWeakMapType:
-    case JSC::JSWeakSetType:
-    case JSC::JSPromiseType:
-    case JSC::ErrorInstanceType:
-    case JSC::ArrayBufferType:
-    case JSC::ProxyObjectType:
-    case JSC::NumberObjectType:
-    case JSC::StringObjectType:
-    case JSC::BooleanObjectType:
-        return true;
-    default:
-        break;
-    }
-    if (JSC::isTypedView(obj->type()))
-        return true;
-
-    JSC::PropertySlot slot(obj, JSC::PropertySlot::InternalMethodType::GetOwnProperty);
-    if (obj->getPropertySlot(globalObject, vm.propertyNames->toStringTagSymbol, slot) && slot.isValue()) {
-        JSC::JSValue tag = slot.getValue(globalObject, vm.propertyNames->toStringTagSymbol);
-        if (tag.isString()) {
-            WTF::String str = tag.toWTFString(globalObject);
-            if (str != "Object"_s && str != "Module"_s)
-                return true;
-        }
-    }
-    return false;
+    return madeThroughJest(globalObject, spyOn, callframe);
 }
 
-static JSMockFunction* createMockObjectFunction(JSC::VM& vm, Zig::GlobalObject* globalObject, JSC::JSObject* src, bool spy)
-{
-    auto scope = DECLARE_THROW_SCOPE(vm);
-    JSMockFunction* mockFn = JSMockFunction::create(
-        vm,
-        globalObject,
-        globalObject->mockModule.mockFunctionStructure.getInitializedOnMainThread(globalObject));
-    if (!mockFn) [[unlikely]] {
-        throwOutOfMemoryError(globalObject, scope);
-        return nullptr;
-    }
-    mockFn->copyNameAndLength(vm, globalObject, src);
-    RETURN_IF_EXCEPTION(scope, nullptr);
-    if (spy) {
-        pushImpl(mockFn, globalObject, JSMockImplementation::Kind::Call, src, false);
-        JSMockImplementation* initial = JSMockImplementation::create(
-            globalObject,
-            globalObject->mockModule.mockImplementationStructure.getInitializedOnMainThread(globalObject),
-            JSMockImplementation::Kind::Call,
-            src,
-            false);
-        mockFn->initialImplementation.set(vm, mockFn, initial);
-    }
-    mockFn->initFlavorMockName(vm, JSMockFunction::MockFlavor::Vitest, spy);
-
-    if (!globalObject->mockModule.activeMocks) {
-        ActiveSpySet* activeMocks = ActiveSpySet::create(vm, globalObject->mockModule.activeSpySetStructure.getInitializedOnMainThread(globalObject));
-        globalObject->mockModule.activeMocks.set(vm, globalObject, activeMocks);
-    }
-    uncheckedDowncast<ActiveSpySet>(globalObject->mockModule.activeMocks.get())->add(vm, mockFn, mockFn);
-    return mockFn;
-}
-
-namespace Bun {
-JSC::JSValue mockObject(Zig::GlobalObject* globalObject, JSC::JSValue rootVal, bool spy, bool leaveOriginalAlone)
+extern "C" __attribute__((minsize)) void JSMock__putMockFunctionUtilities(Zig::GlobalObject* globalObject, JSC::EncodedJSValue encodedMockFn, JSC::EncodedJSValue encodedJest, JSC::EncodedJSValue encodedVi)
 {
     auto& vm = JSC::getVM(globalObject);
-    auto scope = DECLARE_THROW_SCOPE(vm);
-    (void)leaveOriginalAlone;
+    UNUSED_PARAM(encodedMockFn);
+    JSObject* jest = JSValue::decode(encodedJest).getObject();
+    JSObject* vi = JSValue::decode(encodedVi).getObject();
 
-    if (!rootVal.isObject())
-        return rootVal;
+    auto* isMockFunction = JSC::JSFunction::create(vm, globalObject, 1, "isMockFunction"_s, jsMockFunctionIsMockFunction, ImplementationVisibility::Public);
+    jest->putDirect(vm, Identifier::fromString(vm, "isMockFunction"_s), isMockFunction);
+    vi->putDirect(vm, Identifier::fromString(vm, "isMockFunction"_s), isMockFunction);
 
-    JSObject* rootObj = rootVal.getObject();
-    if (shouldKeepAsIs(vm, globalObject, rootObj))
-        return rootVal;
-    RETURN_IF_EXCEPTION(scope, {});
+    auto* mocked = JSC::JSFunction::create(vm, globalObject, 1, "mocked"_s, jsMockFunctionMocked, ImplementationVisibility::Public);
+    jest->putDirect(vm, Identifier::fromString(vm, "mocked"_s), mocked);
+    vi->putDirect(vm, Identifier::fromString(vm, "mocked"_s), mocked);
 
-    JSMap* seen = JSMap::create(vm, globalObject->mapStructure());
-    MarkedArgumentBuffer seenRoot;
-    seenRoot.append(seen);
-    MarkedArgumentBuffer srcWorklist;
-    MarkedArgumentBuffer dstWorklist;
+    vi->putDirectNativeFunction(vm, globalObject, Identifier::fromString(vm, "mockObject"_s), 1, jsMockFunctionMockObject, ImplementationVisibility::Public, NoIntrinsic, 0);
 
-    auto allocateTarget = [&](JSObject* src, bool& outNeedsWalk) -> JSObject* {
-        outNeedsWalk = false;
-        JSValue existing = seen->get(globalObject, src);
-        if (!existing.isUndefined())
-            return existing.getObject();
-
-        JSObject* dst = nullptr;
-        bool isNamespace = tryJSDynamicCast<JSModuleNamespaceObject*>(src) != nullptr;
-        bool isArr = !isNamespace && JSC::isArray(globalObject, src);
-        if (scope.exception())
-            return nullptr;
-
-        if (isArr) {
-            JSArray* dstArr = JSArray::tryCreate(vm, globalObject->arrayStructureForIndexingTypeDuringAllocation(ArrayWithUndecided), 0);
-            if (!dstArr) [[unlikely]] {
-                throwOutOfMemoryError(globalObject, scope);
-                return nullptr;
-            }
-            if (spy) {
-                JSValue lenVal = src->get(globalObject, vm.propertyNames->length);
-                RETURN_IF_EXCEPTION(scope, nullptr);
-                uint32_t len = lenVal.toUInt32(globalObject);
-                RETURN_IF_EXCEPTION(scope, nullptr);
-                dstArr->setLength(globalObject, len);
-                RETURN_IF_EXCEPTION(scope, nullptr);
-                outNeedsWalk = true;
-            }
-            dst = dstArr;
-        } else if (src->isCallable()) {
-            dst = createMockObjectFunction(vm, globalObject, src, spy);
-            RETURN_IF_EXCEPTION(scope, nullptr);
-            outNeedsWalk = true;
-        } else if (isNamespace) {
-            dst = JSC::constructEmptyObject(vm, globalObject->nullPrototypeObjectStructure());
-            dst->putDirect(vm, vm.propertyNames->toStringTagSymbol, jsString(vm, String("Module"_s)), static_cast<unsigned>(PropertyAttribute::DontEnum));
-            outNeedsWalk = true;
-        } else if (spy) {
-            dst = src;
-            outNeedsWalk = true;
-        } else {
-            dst = JSC::constructEmptyObject(globalObject, globalObject->objectPrototype());
-            outNeedsWalk = true;
-        }
-
-        seen->set(globalObject, src, dst);
-        if (outNeedsWalk) {
-            srcWorklist.append(src);
-            dstWorklist.append(dst);
-        }
-        return dst;
-    };
-
-    bool unused = false;
-    JSObject* result = allocateTarget(rootObj, unused);
-    RETURN_IF_EXCEPTION(scope, {});
-
-    for (size_t i = 0; i < srcWorklist.size(); ++i) {
-        JSObject* src = srcWorklist.at(i).getObject();
-        JSObject* dst = dstWorklist.at(i).getObject();
-        bool dstIsArray = JSC::isArray(globalObject, dst);
-        bool dstInPlace = (src == dst);
-        bool dstIsExtensible = !dstInPlace || dst->isExtensible(globalObject);
-        RETURN_IF_EXCEPTION(scope, {});
-
-        PropertyNameArrayBuilder keys(vm, PropertyNameMode::StringsAndSymbols, PrivateSymbolMode::Exclude);
-        src->methodTable()->getOwnPropertyNames(src, globalObject, keys, DontEnumPropertiesMode::Include);
-        RETURN_IF_EXCEPTION(scope, {});
-
-        for (const Identifier& key : keys) {
-            if (dstIsArray && key == vm.propertyNames->length)
-                continue;
-            if (src->isCallable() && (key == vm.propertyNames->name || key == vm.propertyNames->length || key == vm.propertyNames->arguments || key == vm.propertyNames->caller))
-                continue;
-            if (key == vm.propertyNames->toStringTagSymbol && tryJSDynamicCast<JSModuleNamespaceObject*>(src))
-                continue;
-
-            PropertyDescriptor desc;
-            bool hasOwn = src->getOwnPropertyDescriptor(globalObject, key, desc);
-            RETURN_IF_EXCEPTION(scope, {});
-            if (!hasOwn)
-                continue;
-
-            if (desc.isAccessorDescriptor()) {
-                if (!dstInPlace) {
-                    PropertyDescriptor mockDesc;
-                    mockDesc.setEnumerable(desc.enumerable());
-                    mockDesc.setConfigurable(desc.configurable());
-                    if (desc.getter().isCallable()) {
-                        auto* g = createMockObjectFunction(vm, globalObject, desc.getter().getObject(), false);
-                        RETURN_IF_EXCEPTION(scope, {});
-                        mockDesc.setGetter(g);
-                    }
-                    if (desc.setter().isCallable()) {
-                        auto* s = createMockObjectFunction(vm, globalObject, desc.setter().getObject(), false);
-                        RETURN_IF_EXCEPTION(scope, {});
-                        mockDesc.setSetter(s);
-                    }
-                    dst->methodTable()->defineOwnProperty(dst, globalObject, key, mockDesc, false);
-                    RETURN_IF_EXCEPTION(scope, {});
-                }
-                continue;
-            }
-
-            if (dstInPlace && (!desc.writable() || !dstIsExtensible))
-                continue;
-
-            JSValue val = desc.value();
-            JSValue mapped = val;
-            if (val.isObject()) {
-                JSObject* valObj = val.getObject();
-                if (!shouldKeepAsIs(vm, globalObject, valObj)) {
-                    RETURN_IF_EXCEPTION(scope, {});
-                    bool childWalk = false;
-                    mapped = allocateTarget(valObj, childWalk);
-                    RETURN_IF_EXCEPTION(scope, {});
-                }
-                RETURN_IF_EXCEPTION(scope, {});
-            }
-
-            if (mapped == val && dstInPlace)
-                continue;
-
-            if (auto index = parseIndex(key)) {
-                dst->putDirectIndex(globalObject, *index, mapped, 0, PutDirectIndexLikePutDirect);
-                RETURN_IF_EXCEPTION(scope, {});
-            } else {
-                dst->putDirect(vm, key, mapped, 0);
-            }
-        }
-    }
-
-    return result;
-}
-} // namespace Bun
-
-BUN_DEFINE_HOST_FUNCTION(JSMock__jsMockObject, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callframe))
-{
-    auto& vm = JSC::getVM(lexicalGlobalObject);
-    auto* globalObject = uncheckedDowncast<Zig::GlobalObject>(lexicalGlobalObject);
-    auto scope = DECLARE_THROW_SCOPE(vm);
-
-    if (callframe->argumentCount() < 1)
-        return JSValue::encode(jsUndefined());
-
-    JSValue rootVal = callframe->argument(0);
-    bool spy = false;
-    if (callframe->argumentCount() > 1 && callframe->argument(1).isObject()) {
-        JSValue spyOpt = callframe->argument(1).get(globalObject, Identifier::fromString(vm, "spy"_s));
-        RETURN_IF_EXCEPTION(scope, {});
-        spy = spyOpt.toBoolean(globalObject);
-    }
-
-    RELEASE_AND_RETURN(scope, JSValue::encode(Bun::mockObject(globalObject, rootVal, spy, false)));
+    vi->putDirectNativeFunction(vm, globalObject, Identifier::fromString(vm, "fn"_s), 1, jsVitestFn, ImplementationVisibility::Public, NoIntrinsic, 0);
+    vi->putDirectNativeFunction(vm, globalObject, Identifier::fromString(vm, "spyOn"_s), 2, jsVitestSpyOn, ImplementationVisibility::Public, NoIntrinsic, 0);
+    jest->putDirectNativeFunction(vm, globalObject, Identifier::fromString(vm, "fn"_s), 1, jsJestFn, ImplementationVisibility::Public, NoIntrinsic, 0);
+    jest->putDirectNativeFunction(vm, globalObject, Identifier::fromString(vm, "spyOn"_s), 2, jsJestSpyOn, ImplementationVisibility::Public, NoIntrinsic, 0);
 }
 
 #undef CHECK_IS_MOCK_FUNCTION

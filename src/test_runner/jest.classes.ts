@@ -534,6 +534,10 @@ export default [
         fn: "toMatchSnapshot",
         length: 1,
       },
+      toMatchFileSnapshot: {
+        fn: "toMatchFileSnapshot",
+        length: 1,
+      },
       toMatchInlineSnapshot: {
         fn: "toMatchInlineSnapshot",
         length: 1,

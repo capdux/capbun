@@ -178,6 +178,10 @@ export default [
         fn: "notifyWhenReadParsed",
         length: 0,
       },
+      leaveHttp: {
+        fn: "leaveHttp",
+        length: 1,
+      },
       drainRequestBody: {
         fn: "drainRequestBody",
         length: 0,

@@ -4,7 +4,26 @@ import { ObjectPool } from "../collections/pool.zig";
 import CliMod from "../cli/cli.zig";
 const CLI = CliMod.Command;
 import { JestPrettyFormat } from "../test_runner/pretty_format.zig";
+import dom_format from "../runtime/test_runner/dom_format.zig";
 @opaque struct ScriptArguments {}
+
+pub const DomPrinterFn = *const fn (formatter: *Formatter, sink: *dom_format.WriterSink, value: JSValue) bun.JSError!bool;
+
+fn ConsoleWriterSinkAdapter(comptime Writer: type): type {
+    return struct {
+        ctx: Writer,
+        failed: *bool,
+
+        static fn writeAll(raw_ctx: *!?, ptr: ([*]const u8!)?, len: usize) callconv(.c) {
+            if (len == 0) return;
+            const p = ptr ?? return;
+            const state: *@This() = unsafe { @ptrCast(@alignCast(raw_ctx.?)) };
+            state.ctx.writeAll(unsafe { p[0..len] }) catch {
+                state.failed.* = true;
+            };
+        }
+    };
+}
 
 @root struct ConsoleObject {
 
@@ -1976,6 +1995,8 @@ pub struct Formatter {
     format_buffer_as_text: bool = false,
     /// When true, invoke own getters while enumerating object properties (used by `bun:test` matchers).
     call_own_getters: bool = false,
+    /// Set for `bun:test` matcher messages. Returns true if the value was a DOM node or collection and it printed it.
+    dom_printer: DomPrinterFn? = null,
 
     fn deinit(*_) {
         if (node := bun.take(&_.map_node)) {
@@ -2555,6 +2576,20 @@ pub struct Formatter {
             if (comptime Format.canHaveCircularReferences()) {
                 if (remove_before_recurse) {
                     * = _.map.remove(value);
+                }
+            }
+        }
+
+        if (comptime (Format == .Object || Format == .Proxy || Format == .Array)) {
+            if (print_dom := _.dom_printer) {
+                const Adapter = ConsoleWriterSinkAdapter(Writer);
+                let adapter = Adapter{ ctx: writer_, failed: &writer.failed };
+                let sink = dom_format.WriterSink{
+                    ctx: unsafe { @ptrCast(&adapter) },
+                    write_all: Adapter.writeAll,
+                };
+                if (print_dom(_, &sink, value)?) {
+                    return;
                 }
             }
         }
@@ -3992,6 +4027,7 @@ pub struct Formatter {
     }
 
     pub fn formatValue(*_, comptime Writer: type, writer: Writer, value: JSValue, globalThis: *JSGlobalObject, comptime enable_ansi_colors: bool): bun.JSError!void {
+        _.stack_check.update();
         const prev_globalThis = _.globalThis;
         defer _.globalThis = prev_globalThis;
         _.globalThis = globalThis;

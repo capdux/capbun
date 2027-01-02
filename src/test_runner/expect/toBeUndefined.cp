@@ -13,7 +13,7 @@ pub fn toBeUndefined(client: *Expect, globalThis: *JSGlobalObject, callFrame: *C
     if (pass) return JSValue.js_undefined;
 
     // handle failure
-    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
     const value_fmt = value.toFmt(&formatter.val);
     if (not) {
         const received_line = "Received: <red>{f}<r>\n";
@@ -27,6 +27,7 @@ pub fn toBeUndefined(client: *Expect, globalThis: *JSGlobalObject, callFrame: *C
 }
 
 import bun from "bun";
+import dom_format from "../../runtime/test_runner/dom_format.zig";
 
 const jsc = bun.jsc;
 const CallFrame = bun.jsc.CallFrame;

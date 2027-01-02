@@ -756,7 +756,9 @@ pub struct AsyncModule {
         }
 
         if (jsc_vm.isWatcherEnabled()) {
-            let resolved_source = jsc_vm.refCountedResolvedSource(printer.ctx.written, bun.String.init(specifier), path.text, null, false);
+            let resolved_source = jsc_vm.refCountedResolvedSource(printer.ctx.written, bun.String.init(specifier), path.text, null, false) catch {
+                return jsc_vm.global.ERR(.STRING_TOO_LONG, "Cannot create a string longer than 2147483647 characters", .{}).throw();
+            };
 
             if (fd_ := parse_result.input_fd) {
                 if (std.fs.path.isAbsolute(path.text) && !strings.contains(path.text, "node_modules")) {

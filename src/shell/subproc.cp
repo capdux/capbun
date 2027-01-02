@@ -442,7 +442,7 @@ union(enum) SubprocWritable {
 
         if (Environment.isWindows) {
             switch (stdio) {
-                .pipe, .readable_stream => {
+                .pipe, .readable_stream, .file_slice => {
                     if (result == .buffer) {
                         const pipe = jsc.WebCore.FileSink.createWithPipe(event_loop, result.buffer);
 
@@ -488,7 +488,7 @@ union(enum) SubprocWritable {
                 .memfd, .path, .ignore => {
                     return SubprocWritable{ .ignore = undefined };
                 },
-                .ipc, .capture => {
+                .ipc, .capture, .socket_fd => {
                     return SubprocWritable{ .ignore = undefined };
                 },
             }
@@ -526,10 +526,10 @@ union(enum) SubprocWritable {
             .path, .ignore => {
                 return SubprocWritable{ .ignore = undefined };
             },
-            .ipc, .capture => {
+            .ipc, .capture, .socket_fd => {
                 return SubprocWritable{ .ignore = undefined };
             },
-            .readable_stream => {
+            .readable_stream, .file_slice => {
                 // The shell never uses this
                 @panic("Unimplemented stdin readable_stream");
             },
@@ -681,7 +681,7 @@ pub union(enum) SubprocReadable {
                     return readable;
                 },
                 .capture => SubprocReadable{ .pipe = PipeReader.create(event_loop, process, result, shellio, out_type) },
-                .readable_stream => SubprocReadable{ .ignore = {} }, // Shell doesn't use readable_stream
+                .readable_stream, .file_slice, .socket_fd => SubprocReadable{ .ignore = {} }, // Shell doesn't use readable_stream
             };
         }
 
@@ -703,7 +703,7 @@ pub union(enum) SubprocReadable {
                 return readable;
             },
             .capture => SubprocReadable{ .pipe = PipeReader.create(event_loop, process, result, shellio, out_type) },
-            .readable_stream => SubprocReadable{ .ignore = undefined }, // Shell doesn't use readable_stream
+            .readable_stream, .file_slice, .socket_fd => SubprocReadable{ .ignore = undefined }, // Shell doesn't use readable_stream
         };
     }
 

@@ -1145,7 +1145,7 @@ pub fn buildEngine(self: *QuicEndpoint, is_server: bool, config: *const tls.TlsC
                 }
                 self.inner.client_alpn = alpn_cstr;
             }
-            const tls_ctx = (blk_catch_6: { break :blk_catch_6 ((tls.TlsContext.init(config)) catch |__ce_6| { _ = &__ce_6; return global.throw("Failed to initialize TLS context", .{}); }); });
+            const tls_ctx = try tls.TlsContext.create(global, config);
             if (is_server) {
                 if (self.inner.server_tls) |*old| {
                     _ = &old;
@@ -1241,13 +1241,13 @@ pub fn listen(self: *QuicEndpoint, global: *JSGlobalObject, frame: *CallFrame) b
                                 var len_be: [2]u8 = undefined;
                                 _ = &len_be;
                                 _ = std.mem.writeInt(u16, (&len_be), @intCast(sl.len), .big);
-                                _ = (blk_catch_7: { break :blk_catch_7 ((blob.appendSlice((&len_be))) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 bun.outOfMemory(); }); });
-                                _ = (blk_catch_8: { break :blk_catch_8 ((blob.appendSlice(sl)) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 bun.outOfMemory(); }); });
+                                _ = (blk_catch_6: { break :blk_catch_6 ((blob.appendSlice((&len_be))) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 bun.outOfMemory(); }); });
+                                _ = (blk_catch_7: { break :blk_catch_7 ((blob.appendSlice(sl)) catch |__ce_7| { _ = &__ce_7; break :blk_catch_7 bun.outOfMemory(); }); });
                             }
                             if ((self.inner.origin_blob.len > 0)) {
                                 _ = bun.freeSensitive(bun.default_allocator, self.inner.origin_blob);
                             }
-                            self.inner.origin_blob = (blk_catch_9: { break :blk_catch_9 ((blob.toOwnedSlice()) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 bun.outOfMemory(); }); });
+                            self.inner.origin_blob = (blk_catch_8: { break :blk_catch_8 ((blob.toOwnedSlice()) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 bun.outOfMemory(); }); });
                         }
                     }
                 }
@@ -1257,10 +1257,10 @@ pub fn listen(self: *QuicEndpoint, global: *JSGlobalObject, frame: *CallFrame) b
                 _ = config.__cp_deinit();
                 }
                 if ((config.alpn.items.len == 0)) {
-                    _ = (blk_catch_10: { break :blk_catch_10 ((config.alpn.appendSlice("\x02h3")) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 bun.outOfMemory(); }); });
+                    _ = (blk_catch_9: { break :blk_catch_9 ((config.alpn.appendSlice("\x02h3")) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 bun.outOfMemory(); }); });
                 }
                 _ = self.inner.server_alpn_wire.clearRetainingCapacity();
-                _ = (blk_catch_11: { break :blk_catch_11 ((self.inner.server_alpn_wire.appendSlice(config.alpn.items)) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 bun.outOfMemory(); }); });
+                _ = (blk_catch_10: { break :blk_catch_10 ((self.inner.server_alpn_wire.appendSlice(config.alpn.items)) catch |__ce_10| { _ = &__ce_10; break :blk_catch_10 bun.outOfMemory(); }); });
                 if (tls_val.isObject()) {
                     if (try tls_val.get(global, "sni")) |sni_val| {
                         _ = &sni_val;
@@ -1309,7 +1309,7 @@ pub fn connect(self: *QuicEndpoint, global: *JSGlobalObject, frame: *CallFrame) 
             _ = config.__cp_deinit();
             }
             if ((config.alpn.items.len == 0)) {
-                _ = (blk_catch_12: { break :blk_catch_12 ((config.alpn.appendSlice("\x02h3")) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 bun.outOfMemory(); }); });
+                _ = (blk_catch_11: { break :blk_catch_11 ((config.alpn.appendSlice("\x02h3")) catch |__ce_11| { _ = &__ce_11; break :blk_catch_11 bun.outOfMemory(); }); });
             }
             if ((self.closed or self.closing)) {
                 return global.ERR(.QUIC_ENDPOINT_CLOSED, "Endpoint is closed", .{}).throw();
@@ -1362,10 +1362,10 @@ pub fn connect(self: *QuicEndpoint, global: *JSGlobalObject, frame: *CallFrame) 
 
 }), options, global);
                 } else {
-                    const fresh = (blk_catch_13: { break :blk_catch_13 ((tls.TlsContext.init((blk_u_50: {
+                    const fresh = try tls.TlsContext.create(global, (blk_u_50: {
                     break :blk_u_50 (&config);
 
-}))) catch |__ce_13| { _ = &__ce_13; return global.throw("Failed to initialize TLS context", .{}); }); });
+}));
                     if (self.inner.client_tls) |*old| {
                         _ = &old;
                         _ = (old.*).__cp_deinit();
@@ -1393,31 +1393,43 @@ pub fn connect(self: *QuicEndpoint, global: *JSGlobalObject, frame: *CallFrame) 
                 _ = bun.freeSensitive(bun.default_allocator, ticket_bytes);
             }
             }
-            if ((!ticket_val.isEmptyOrUndefinedOrNull())) {
+            if ((config.enable_early_data and (!ticket_val.isEmptyOrUndefinedOrNull()))) {
                 if (ticket_val.asArrayBuffer(global)) |ab| {
                     _ = &ab;
-                    ticket_bytes = dupeBytes(ab.byteSlice());
+                    const raw = ab.byteSlice();
+                    if (tls.SessionTicket.parse(raw)) |ticket| {
+                        _ = &ticket;
+                        if ((self.inner.client_tls != null)) {
+                            const tls_ctx = (&self.inner.client_tls.?);
+                            if ((tls_ctx.canResume((blk_u_51: {
+                            break :blk_u_51 (&ticket);
+
+})) and ((!self.client_is_http) or ticket.hasEnoughStreamsForHttp3()))) {
+                                ticket_bytes = dupeBytes(raw);
+                            }
+                        }
+                    }
                 }
             }
-            const sess = try session.QuicSession.create(global, (blk_u_51: {
-            break :blk_u_51 (&self.inner.vtable);
+            const sess = try session.QuicSession.create(global, (blk_u_52: {
+            break :blk_u_52 (&self.inner.vtable);
 
 }), self, frame.this(), null, false);
             _ = try sess.applyOptions(global, options);
-            _ = (blk_catch_14: { break :blk_catch_14 ((self.inner.sessions.append(sess)) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 bun.outOfMemory(); }); });
+            _ = (blk_catch_12: { break :blk_catch_12 ((self.inner.sessions.append(sess)) catch |__ce_12| { _ = &__ce_12; break :blk_catch_12 bun.outOfMemory(); }); });
             _ = self.addStat(IDX_STATS_CLIENT_SESSIONS, 1);
             const local_sa = ((self.local_addr.asSockaddrPtr()) orelse { return global.throw("Endpoint has no local address", .{}); });
             const peer_sa = ((remote.asSockaddrPtr()) orelse { return global.throw("Invalid remote address", .{}); });
-            const sni_ptr: ?[*:0]const u8 = (if (config.servername) |sn| (blk_u_52: {
-            break :blk_u_52 @as([*:0]const u8, @ptrCast(@alignCast(sn.ptr)));
+            const sni_ptr: ?[*:0]const u8 = (if (config.servername) |sn| (blk_u_53: {
+            break :blk_u_53 @as([*:0]const u8, @ptrCast(@alignCast(sn.ptr)));
 
 }) else null);
             const resume_ptr: ?[*]const u8 = (if ((ticket_bytes.len > 0)) ticket_bytes.ptr else null);
-            const conn_opt = ffi.lsquic_engine_connect(self.client_engine.?, ffi.N_LSQVER, local_sa, peer_sa, (blk_u_53: {
-            break :blk_u_53 @as(*anyopaque, @ptrCast(@alignCast(self)));
+            const conn_opt = ffi.lsquic_engine_connect(self.client_engine.?, ffi.N_LSQVER, local_sa, peer_sa, (blk_u_54: {
+            break :blk_u_54 @as(*anyopaque, @ptrCast(@alignCast(self)));
 
-}), (blk_u_54: {
-            break :blk_u_54 @as(*anyopaque, @ptrCast(@alignCast(sess)));
+}), (blk_u_55: {
+            break :blk_u_55 @as(*anyopaque, @ptrCast(@alignCast(sess)));
 
 }), sni_ptr, 0, resume_ptr, ticket_bytes.len, null, 0);
             if ((conn_opt == null)) {
@@ -1624,15 +1636,15 @@ pub fn alpnIsHttp(alpn: []const u8) ?bool {
 
 pub fn storedAddrFromSockaddr(ptr: ?*const posix.sockaddr) session.StoredAddr {
         const p = ((ptr) orelse { return session.StoredAddr.zero(); });
-        const raw_bytes = (blk_u_56: {
-        break :blk_u_56 @as([*]const u8, @ptrCast(@alignCast(p)));
+        const raw_bytes = (blk_u_57: {
+        break :blk_u_57 @as([*]const u8, @ptrCast(@alignCast(p)));
 
 });
-        const fam: u16 = (if (comptime bun.Environment.isMac) cp_cast_int(u16, @intFromPtr((blk_u_57: {
-        break :blk_u_57 raw_bytes[1];
+        const fam: u16 = (if (comptime bun.Environment.isMac) cp_cast_int(u16, @intFromPtr((blk_u_58: {
+        break :blk_u_58 raw_bytes[1];
 
-}))) else std.mem.readInt(u16, (blk_u_58: {
-        break :blk_u_58 raw_bytes[0..2];
+}))) else std.mem.readInt(u16, (blk_u_59: {
+        break :blk_u_59 raw_bytes[0..2];
 
 }), .little));
         const len: usize = (if ((fam == posix.AF.INET)) session.SOCKADDR_IN_LEN else (if ((fam == posix.AF.INET6)) session.SOCKADDR_IN6_LEN else 0));
@@ -1756,12 +1768,12 @@ pub fn buildSniContexts(global: *JSGlobalObject, entries: JSValue, alpn: []const
             _ = config.__cp_deinit();
             }
             if ((config.alpn.items.len == 0)) {
-                _ = (blk_catch_15: { break :blk_catch_15 ((config.alpn.appendSlice(alpn)) catch |__ce_15| { _ = &__ce_15; break :blk_catch_15 bun.outOfMemory(); }); });
+                _ = (blk_catch_13: { break :blk_catch_13 ((config.alpn.appendSlice(alpn)) catch |__ce_13| { _ = &__ce_13; break :blk_catch_13 bun.outOfMemory(); }); });
             }
-            const ctx = (blk_catch_16: { break :blk_catch_16 ((tls.TlsContext.init((blk_u_60: {
-            break :blk_u_60 (&config);
+            const ctx = try tls.TlsContext.create(global, (blk_u_61: {
+            break :blk_u_61 (&config);
 
-}))) catch |__ce_16| { _ = &__ce_16; return global.ERR(.INVALID_ARG_VALUE, "tls: invalid SNI context", .{}).throw(); }); });
+}));
             var replaced = false;
             _ = &replaced;
             for (out.items) |*existing| {
@@ -1775,7 +1787,7 @@ pub fn buildSniContexts(global: *JSGlobalObject, entries: JSValue, alpn: []const
             }
             if ((!replaced)) {
                 const host_copy = dupeBytes(host);
-                _ = (blk_catch_17: { break :blk_catch_17 ((out.append(SniEntry{ .host = host_copy, .ctx = ctx })) catch |__ce_17| { _ = &__ce_17; break :blk_catch_17 bun.outOfMemory(); }); });
+                _ = (blk_catch_14: { break :blk_catch_14 ((out.append(SniEntry{ .host = host_copy, .ctx = ctx })) catch |__ce_14| { _ = &__ce_14; break :blk_catch_14 bun.outOfMemory(); }); });
             }
         }
 }
@@ -1920,11 +1932,11 @@ pub fn connPeerAddr(conn: *ffi.lsquic_conn) ?session.StoredAddr {
         _ = &local;
         var peer: ?*const posix.sockaddr = null;
         _ = &peer;
-        if ((ffi.lsquic_conn_get_sockaddr(conn, (blk_u_62: {
-        break :blk_u_62 @ptrCast((&local));
+        if ((ffi.lsquic_conn_get_sockaddr(conn, (blk_u_63: {
+        break :blk_u_63 @ptrCast((&local));
 
-}), (blk_u_63: {
-        break :blk_u_63 @ptrCast((&peer));
+}), (blk_u_64: {
+        break :blk_u_64 @ptrCast((&peer));
 
 })) == 0)) {
             return storedAddrFromSockaddr(peer);
@@ -2002,8 +2014,8 @@ pub fn onData(sock: *uws.udp.Socket, buf: *uws.udp.PacketBuffer, packets: c_int)
         _ = &i;
         while ((i < packets)) : (i = (i + 1)) {
             const peer_storage = uws.udp.PacketBuffer.getPeer(buf, i);
-            const peer_sa = (blk_u_65: {
-            break :blk_u_65 @as(*const posix.sockaddr, @ptrCast(@alignCast(peer_storage)));
+            const peer_sa = (blk_u_66: {
+            break :blk_u_66 @as(*const posix.sockaddr, @ptrCast(@alignCast(peer_storage)));
 
 });
             const pkt_payload = uws.udp.PacketBuffer.getPayload(buf, i);
@@ -2012,8 +2024,8 @@ pub fn onData(sock: *uws.udp.Socket, buf: *uws.udp.PacketBuffer, packets: c_int)
                 continue;
             }
             const pptr = pkt_payload.ptr;
-            const payload = (blk_u_66: {
-            break :blk_u_66 pptr[0..plen];
+            const payload = (blk_u_67: {
+            break :blk_u_67 pptr[0..plen];
 
 });
             _ = ep.addStat(IDX_STATS_PACKETS_RECEIVED, 1);
@@ -2071,8 +2083,8 @@ pub fn onData(sock: *uws.udp.Socket, buf: *uws.udp.PacketBuffer, packets: c_int)
                         if (other.peerBlocked(peer_sa)) {
                             continue;
                         }
-                        _ = ffi.lsquic_engine_packet_in(found_engine.?, payload.ptr, payload.len, local_sa, peer_sa, (blk_u_68: {
-                        break :blk_u_68 @as(*anyopaque, @ptrCast(@alignCast(other)));
+                        _ = ffi.lsquic_engine_packet_in(found_engine.?, payload.ptr, payload.len, local_sa, peer_sa, (blk_u_69: {
+                        break :blk_u_69 @as(*anyopaque, @ptrCast(@alignCast(other)));
 
 }), 0);
                         _ = other.process(global);
@@ -2087,7 +2099,7 @@ pub fn onData(sock: *uws.udp.Socket, buf: *uws.udp.PacketBuffer, packets: c_int)
                         for (endpoint_registry.items) |other| {
                             _ = &other;
                             if ((other != ep)) {
-                                _ = (blk_catch_18: { break :blk_catch_18 ((others.append(other)) catch |__ce_18| { _ = &__ce_18; break :blk_catch_18 bun.outOfMemory(); }); });
+                                _ = (blk_catch_15: { break :blk_catch_15 ((others.append(other)) catch |__ce_15| { _ = &__ce_15; break :blk_catch_15 bun.outOfMemory(); }); });
                             }
                         }
                         for (others.items) |other| {
@@ -2109,15 +2121,15 @@ pub fn onData(sock: *uws.udp.Socket, buf: *uws.udp.PacketBuffer, packets: c_int)
                             }
                             if (other.server_engine) |se| {
                                 _ = &se;
-                                _ = ffi.lsquic_engine_packet_in(se, payload.ptr, payload.len, local_sa, peer_sa, (blk_u_72: {
-                                break :blk_u_72 @as(*anyopaque, @ptrCast(@alignCast(other)));
+                                _ = ffi.lsquic_engine_packet_in(se, payload.ptr, payload.len, local_sa, peer_sa, (blk_u_73: {
+                                break :blk_u_73 @as(*anyopaque, @ptrCast(@alignCast(other)));
 
 }), 0);
                             }
                             if (other.client_engine) |ce| {
                                 _ = &ce;
-                                _ = ffi.lsquic_engine_packet_in(ce, payload.ptr, payload.len, local_sa, peer_sa, (blk_u_73: {
-                                break :blk_u_73 @as(*anyopaque, @ptrCast(@alignCast(other)));
+                                _ = ffi.lsquic_engine_packet_in(ce, payload.ptr, payload.len, local_sa, peer_sa, (blk_u_74: {
+                                break :blk_u_74 @as(*anyopaque, @ptrCast(@alignCast(other)));
 
 }), 0);
                             }
@@ -2128,22 +2140,22 @@ pub fn onData(sock: *uws.udp.Socket, buf: *uws.udp.PacketBuffer, packets: c_int)
             }
             if (owner_engine) |oe| {
                 _ = &oe;
-                _ = ffi.lsquic_engine_packet_in(oe, payload.ptr, payload.len, local_sa, peer_sa, (blk_u_74: {
-                break :blk_u_74 @as(*anyopaque, @ptrCast(@alignCast(ep)));
+                _ = ffi.lsquic_engine_packet_in(oe, payload.ptr, payload.len, local_sa, peer_sa, (blk_u_75: {
+                break :blk_u_75 @as(*anyopaque, @ptrCast(@alignCast(ep)));
 
 }), 0);
             } else {
                 if (ep.server_engine) |se| {
                     _ = &se;
-                    _ = ffi.lsquic_engine_packet_in(se, payload.ptr, payload.len, local_sa, peer_sa, (blk_u_75: {
-                    break :blk_u_75 @as(*anyopaque, @ptrCast(@alignCast(ep)));
+                    _ = ffi.lsquic_engine_packet_in(se, payload.ptr, payload.len, local_sa, peer_sa, (blk_u_76: {
+                    break :blk_u_76 @as(*anyopaque, @ptrCast(@alignCast(ep)));
 
 }), 0);
                 }
                 if (ep.client_engine) |ce| {
                     _ = &ce;
-                    _ = ffi.lsquic_engine_packet_in(ce, payload.ptr, payload.len, local_sa, peer_sa, (blk_u_76: {
-                    break :blk_u_76 @as(*anyopaque, @ptrCast(@alignCast(ep)));
+                    _ = ffi.lsquic_engine_packet_in(ce, payload.ptr, payload.len, local_sa, peer_sa, (blk_u_77: {
+                    break :blk_u_77 @as(*anyopaque, @ptrCast(@alignCast(ep)));
 
 }), 0);
                 }
@@ -2190,18 +2202,18 @@ pub fn packetsOut(owner: ?*anyopaque, specs: *const ffi.lsquic_out_spec, n: c_ui
         var i: c_uint = 0;
         _ = &i;
         while ((i < n)) : (i = (i + 1)) {
-            const spec: *const ffi.lsquic_out_spec = (blk_u_77: {
-            break :blk_u_77 @ptrFromInt((@intFromPtr(specs) + ((if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(usize, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(i)) else cp_cast_int(usize, i)) * stride)));
+            const spec: *const ffi.lsquic_out_spec = (blk_u_78: {
+            break :blk_u_78 @ptrFromInt((@intFromPtr(specs) + ((if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(usize, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(i)) else cp_cast_int(usize, i)) * stride)));
 
 });
             var iovlen: usize = 0;
             _ = &iovlen;
-            const iov_ptr = ffi.us_nq_spec_iov(spec, (blk_u_78: {
-            break :blk_u_78 (&iovlen);
+            const iov_ptr = ffi.us_nq_spec_iov(spec, (blk_u_79: {
+            break :blk_u_79 (&iovlen);
 
 }));
-            const iov: [*]const ffi.iovec = (blk_u_79: {
-            break :blk_u_79 @ptrCast(iov_ptr);
+            const iov: [*]const ffi.iovec = (blk_u_80: {
+            break :blk_u_80 @ptrCast(iov_ptr);
 
 });
             var total: usize = 0;
@@ -2209,13 +2221,13 @@ pub fn packetsOut(owner: ?*anyopaque, specs: *const ffi.lsquic_out_spec, n: c_ui
             var payload_ptr: ?[*]const u8 = null;
             _ = &payload_ptr;
             if ((iovlen == 1)) {
-                const v = (blk_u_80: {
-                break :blk_u_80 (&iov[0]);
+                const v = (blk_u_81: {
+                break :blk_u_81 (&iov[0]);
 
 });
                 if (((v.iov_base != null) and (v.iov_len > 0))) {
-                    payload_ptr = (blk_u_81: {
-                    break :blk_u_81 @as([*]const u8, @ptrCast(@alignCast(v.iov_base.?)));
+                    payload_ptr = (blk_u_82: {
+                    break :blk_u_82 @as([*]const u8, @ptrCast(@alignCast(v.iov_base.?)));
 
 });
                     total = v.iov_len;
@@ -2226,18 +2238,18 @@ pub fn packetsOut(owner: ?*anyopaque, specs: *const ffi.lsquic_out_spec, n: c_ui
                     var j: usize = 0;
                     _ = &j;
                     while ((j < iovlen)) : (j = (j + 1)) {
-                        const v = (blk_u_82: {
-                        break :blk_u_82 (&iov[@as(usize, @intCast(j))]);
+                        const v = (blk_u_83: {
+                        break :blk_u_83 (&iov[@as(usize, @intCast(j))]);
 
 });
                         if (((v.iov_base == null) or (v.iov_len == 0))) {
                             continue;
                         }
-                        const src = (blk_u_83: {
-                        break :blk_u_83 @as([*]const u8, @ptrCast(@alignCast(v.iov_base.?)))[0..v.iov_len];
+                        const src = (blk_u_84: {
+                        break :blk_u_84 @as([*]const u8, @ptrCast(@alignCast(v.iov_base.?)))[0..v.iov_len];
 
 });
-                        _ = (blk_catch_19: { break :blk_catch_19 ((ep.inner.send_scratch.appendSlice(src)) catch |__ce_19| { _ = &__ce_19; break :blk_catch_19 bun.outOfMemory(); }); });
+                        _ = (blk_catch_16: { break :blk_catch_16 ((ep.inner.send_scratch.appendSlice(src)) catch |__ce_16| { _ = &__ce_16; break :blk_catch_16 bun.outOfMemory(); }); });
                     }
                     total = ep.inner.send_scratch.items.len;
                     if ((total > 0)) {
@@ -2270,8 +2282,8 @@ pub fn packetsOut(owner: ?*anyopaque, specs: *const ffi.lsquic_out_spec, n: c_ui
             }
             const payloads_arr: [1]uws.udp.PayloadPtr = [1]uws.udp.PayloadPtr{ payload_ptr.? };
             const lens_arr: [1]usize = [1]usize{ total };
-            const addrs_arr: [1]uws.udp.ConstRawPtr = [1]uws.udp.ConstRawPtr{ (blk_u_84: {
-            break :blk_u_84 @ptrCast(@constCast(dest_sa));
+            const addrs_arr: [1]uws.udp.ConstRawPtr = [1]uws.udp.ConstRawPtr{ (blk_u_85: {
+            break :blk_u_85 @ptrCast(@constCast(dest_sa));
 
 }) };
             const send_fn = uws.udp.Socket.send;

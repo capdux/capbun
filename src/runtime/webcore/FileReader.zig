@@ -2,6 +2,8 @@
 const std = @import("std");
 const string = []const u8;
 
+fn cp_drop(__cp_v: anytype) void { const __T = @TypeOf(__cp_v); if (comptime @typeInfo(__T) == .optional) { if (__cp_v) |__cp_ov| { const __OT = @TypeOf(__cp_ov); if (comptime @typeInfo(__OT) == .pointer and @typeInfo(__OT).pointer.size == .one and !@typeInfo(__OT).pointer.is_const) { const __OC = @typeInfo(__OT).pointer.child; if (comptime @typeInfo(__OC) == .@"struct" and @hasDecl(__OC, "__cp_deinit")) __cp_ov.__cp_deinit(); } else if (comptime @typeInfo(__OT) == .@"struct" and @hasDecl(__OT, "__cp_deinit")) { var __dv = __cp_ov; __dv.__cp_deinit(); } } } else if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpC = @typeInfo(__T).pointer.child; if (comptime @typeInfo(__CpC) == .@"struct" and @hasDecl(__CpC, "__cp_deinit")) __cp_v.__cp_deinit(); } else if (comptime @typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var __dv = __cp_v; __dv.__cp_deinit(); } }
+fn cp_errdrop(__cp_v: anytype) void { const __T = @TypeOf(__cp_v); if (comptime @typeInfo(__T) == .optional) { if (__cp_v) |__cp_ov| { const __OT = @TypeOf(__cp_ov); if (comptime @typeInfo(__OT) == .pointer and @typeInfo(__OT).pointer.size == .one and !@typeInfo(__OT).pointer.is_const) { const __OC = @typeInfo(__OT).pointer.child; if (comptime @typeInfo(__OC) == .@"struct" and @hasDecl(__OC, "__cp_errdeinit")) __cp_ov.__cp_errdeinit(); } else if (comptime @typeInfo(__OT) == .@"struct" and @hasDecl(__OT, "__cp_errdeinit")) { var __dv = __cp_ov; __dv.__cp_errdeinit(); } } } else if (comptime @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpC = @typeInfo(__T).pointer.child; if (comptime @typeInfo(__CpC) == .@"struct" and @hasDecl(__CpC, "__cp_errdeinit")) __cp_v.__cp_errdeinit(); } else if (comptime @typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_errdeinit")) { var __dv = __cp_v; __dv.__cp_errdeinit(); } }
 fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
 fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 pub const bun = @import("bun");
@@ -262,7 +264,7 @@ pub fn onReadChunk(self: *FileReader, init_buf: []const u8, state: bun.io.ReadSt
         var _close_guard = CloseGuard(@TypeOf(reader_ptr.*)){  };
         _ = &_close_guard;
         var ___close_guard_moved = false; _ = &___close_guard_moved;
-        defer if (!___close_guard_moved) { ___close_guard_moved = true; const __T = @TypeOf(_close_guard); if (@typeInfo(__T) == .optional) { if (_close_guard) |__cp_opt_v| { const __OptT = @TypeOf(__cp_opt_v); if (@typeInfo(__OptT) == .pointer and @typeInfo(__OptT).pointer.size == .one and !@typeInfo(__OptT).pointer.is_const) { const __CpChild = @typeInfo(__OptT).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { __cp_opt_v.__cp_deinit(); } } else if (@typeInfo(__OptT) == .@"struct" and @hasDecl(__OptT, "__cp_deinit")) { var _drop_val = __cp_opt_v; _drop_val.__cp_deinit(); } } } else if (@typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and !@typeInfo(__T).pointer.is_const) { const __CpChild = @typeInfo(__T).pointer.child; if (@typeInfo(__CpChild) == .@"struct" and @hasDecl(__CpChild, "__cp_deinit")) { _close_guard.__cp_deinit(); } } else if (@typeInfo(__T) == .@"struct" and @hasDecl(__T, "__cp_deinit")) { var _drop_val = _close_guard; _drop_val.__cp_deinit(); } };
+        defer if (!___close_guard_moved) { ___close_guard_moved = true; cp_drop(_close_guard); };
         var hasMore = (state != .eof);
         _ = &hasMore;
         if (((self.skip_offset > 0) and (buf.len > 0))) {
@@ -724,6 +726,9 @@ pub fn openFileBlobImpl(file: *Blob.Store.File) bun.sys.Maybe(FileReaderOpenedFi
             if (bun.S.ISREG(stat.mode)) {
                 is_nonblocking = false;
             }
+            if (((((is_nonblocking and (!((file.is_atty) orelse (false)))) and (!bun.S.ISFIFO(stat.mode))) and (!bun.S.ISSOCK(stat.mode))) and (!canBePolled(fd)))) {
+                is_nonblocking = false;
+            }
             opened.pollable = ((bun.sys.isPollable(stat.mode) or is_nonblocking) or ((file.is_atty) orelse (false)));
             if (bun.S.ISFIFO(stat.mode)) {
                 opened.file_type = .pipe;
@@ -744,4 +749,24 @@ pub fn openFileBlobImpl(file: *Blob.Store.File) bun.sys.Maybe(FileReaderOpenedFi
         }
         opened.fd = fd;
         return .{ .result = opened };
+}
+
+pub fn canBePolled(fd: bun.FD) bool {
+        if (comptime (!Environment.isLinux)) {
+            return true;
+        }
+        const epoll_raw = std.os.linux.epoll_create1(std.os.linux.EPOLL.CLOEXEC);
+        if ((std.os.linux.E.init(epoll_raw) != .SUCCESS)) {
+            return true;
+        }
+        const epoll_fd: i32 = @intCast(epoll_raw);
+        defer {
+        _ = std.os.linux.close(epoll_fd);
+        }
+        const EpollEvent = std.os.linux.epoll_event;
+        const EpollData = std.os.linux.epoll_data;
+        var ev = EpollEvent{ .events = ((std.os.linux.EPOLL.IN | std.os.linux.EPOLL.HUP) | std.os.linux.EPOLL.ERR), .data = EpollData{ .u64 = 0 } };
+        _ = &ev;
+        const ctl_raw = std.os.linux.epoll_ctl(epoll_fd, std.os.linux.EPOLL.CTL_ADD, fd.cast(), (&ev));
+        return (std.os.linux.E.init(ctl_raw) != .PERM);
 }

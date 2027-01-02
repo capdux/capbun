@@ -1027,20 +1027,134 @@ pub struct String {
         return unsafe { @as([*]const u16, _.data.ptr)[0.._.data.len] };
     }
 
+    static fn isBoundaryMergeRisk(data: []const u8): bool {
+        if (data.len == 0) return false;
+        const b0 = data[0];
+        return (b0 >= 0x80 && b0 <= 0xBF) || (b0 == 0xED && data.len >= 2 && data[1] >= 0xB0 && data[1] <= 0xBF);
+    }
+
+    static fn decodeWTF8At(data: []const u8, i: usize, width: u3, clamped: usize): i32 {
+        if (width <= 1 || clamped != width) return 0;
+        const z: u8 = 0;
+        const seq: [4]u8 = switch (clamped) {
+            2 => [ data[i], data[i + 1], z, z ],
+            3 => [ data[i], data[i + 1], data[i + 2], z ],
+            4 => [ data[i], data[i + 1], data[i + 2], data[i + 3] ],
+            else => [ z, z, z, z ],
+        };
+        return strings.decodeWTF8RuneT(&seq, width, i32, 0);
+    }
+
+    static fn appendSanitizedWTF8(out: *std.array_list.Managed(u8), data: []const u8) {
+        if (strings.isAllASCII(data)) { bun.handleOom(out.appendSlice(data)); return; }
+        let i: usize = 0;
+        const n = data.len;
+        while (i < n) {
+            if (data[i] < 0x80) {
+                const start = i;
+                i += 1;
+                while (i < n && data[i] < 0x80) : (i += 1) {}
+                bun.handleOom(out.appendSlice(data[start..i]));
+                continue;
+            }
+            const width = strings.wtf8ByteSequenceLengthWithInvalid(data[i]);
+            const clamped: usize = @min(@as(usize, width), n -| i);
+            if (decodeWTF8At(data, i, @as(u3, @truncate(width)), clamped) == 0) {
+                const rep = strings.convertUTF8BytesIntoUTF16(data[i..]);
+                bun.handleOom(out.appendSlice("\xEF\xBF\xBD"));
+                i += @max(@as(usize, rep.len), 1);
+            } else {
+                bun.handleOom(out.appendSlice(data[i .. i + clamped]));
+                i += clamped;
+            }
+        }
+    }
+
+    static fn decodeNextUTF16Unit(data: []const u8, idx: *usize, pending_low: *u16): u16? {
+        if (pending_low.* != 0) { const low = pending_low.*; pending_low.* = 0; return low; }
+        const i = idx.*;
+        const n = data.len;
+        if (i >= n) return null;
+        const b0 = data[i];
+        if (b0 < 0x80) { idx.* = i + 1; return @as(u16, b0); }
+        const width = strings.wtf8ByteSequenceLengthWithInvalid(b0);
+        const clamped: usize = @min(@as(usize, width), n -| i);
+        const decoded = decodeWTF8At(data, i, @as(u3, @truncate(width)), clamped);
+        if (decoded == 0) {
+            const rep = strings.convertUTF8BytesIntoUTF16(data[i..]);
+            idx.* = i + @max(@as(usize, rep.len), 1);
+            return 0xFFFD;
+        }
+        idx.* = i + clamped;
+        const cp: u32 = @intCast(decoded);
+        if (cp <= 0xFFFF) return @truncate(cp);
+        const adj = cp - 0x10000;
+        pending_low.* = @truncate(0xDC00 + (adj & 0x3FF));
+        return @truncate(0xD800 + (adj >> 10));
+    }
+
+    static fn eqlUTF8ByCodeUnits(a: []const u8, b: []const u8): bool {
+        let ia: usize = 0;
+        let ib: usize = 0;
+        let pa: u16 = 0;
+        let pb: u16 = 0;
+        while (true) {
+            const ua = decodeNextUTF16Unit(a, &ia, &pa);
+            const ub = decodeNextUTF16Unit(b, &ib, &pb);
+            if (ua == null && ub == null) return true;
+            if (ua == null || ub == null || ua.? != ub.?) return false;
+        }
+    }
+
+    static fn eqlUTF16AndUTF8ByCodeUnits(a16: []const u16, b8: []const u8): bool {
+        let ia: usize = 0;
+        let ib: usize = 0;
+        let pb: u16 = 0;
+        while (true) {
+            const ub = decodeNextUTF16Unit(b8, &ib, &pb);
+            if (ia >= a16.len && ub == null) return true;
+            if (ia >= a16.len || ub == null || a16[ia] != ub.?) return false;
+            ia += 1;
+        }
+    }
+
+    fn flattenRopeBytes(allocator: std.mem.Allocator): []const u8 {
+        let needs_sanitize = false;
+        let check = _.next;
+        while (part := check) {
+            if (isBoundaryMergeRisk(part.data)) {
+                needs_sanitize = true;
+                break;
+            }
+            check = part.next;
+        }
+        let bytes = bun.handleOom(std.array_list.Managed(u8).initCapacity(allocator, _.rope_len));
+        if (needs_sanitize) {
+            appendSanitizedWTF8(&bytes, _.data);
+            let cur = _.next;
+            while (part := cur) {
+                appendSanitizedWTF8(&bytes, part.data);
+                cur = part.next;
+            }
+        } else {
+            bytes.appendSliceAssumeCapacity(_.data);
+            let cur = _.next;
+            while (part := cur) {
+                bun.handleOom(bytes.appendSlice(part.data));
+                cur = part.next;
+            }
+        }
+        return bytes.items;
+    }
+
     fn resolvedRope(allocator: std.mem.Allocator): String {
         if (_.next == null || !_.isUTF8()) return _.*;
-        let bytes = bun.handleOom(std.array_list.Managed(u8).initCapacity(allocator, _.rope_len));
-        bytes.appendSliceAssumeCapacity(_.data);
-        let str = _.next;
-        while (part := str) {
-            bun.handleOom(bytes.appendSlice(part.data));
-            str = part.next;
-        }
+        const flat = _.flattenRopeBytes(allocator);
         return .{
-            data: bytes.items,
+            data: flat,
             prefer_template: _.prefer_template,
             is_utf16: false,
-            rope_len: _.rope_len,
+            rope_len: @truncate(flat.len),
             next: null,
         };
     }
@@ -1052,14 +1166,9 @@ pub struct String {
 
     fn resolveRopeIfNeeded(*_, allocator: std.mem.Allocator) {
         if (_.next == null || !_.isUTF8()) return;
-        let bytes = bun.handleOom(std.array_list.Managed(u8).initCapacity(allocator, _.rope_len));
-        bytes.appendSliceAssumeCapacity(_.data);
-        let str = _.next;
-        while (part := str) {
-            bun.handleOom(bytes.appendSlice(part.data));
-            str = part.next;
-        }
-        _.data = bytes.items;
+        const flat = _.flattenRopeBytes(allocator);
+        _.data = flat;
+        _.rope_len = @truncate(flat.len);
         _.next = null;
     }
 
@@ -1164,16 +1273,30 @@ pub struct String {
             switch (_t) {
                 @This() => {
                     if (other.isUTF8()) {
-                        return strings.eqlLong(_.data, other.data, true);
+                        if (strings.eqlLong(_.data, other.data, true)) return true;
+                        if (!strings.isAllASCII(_.data) && !strings.isAllASCII(other.data)) {
+                            return eqlUTF8ByCodeUnits(_.data, other.data);
+                        }
+                        return false;
                     } else {
-                        return strings.utf16EqlString(other.slice16(), _.data);
+                        if (strings.isAllASCII(_.data)) {
+                            return strings.utf16EqlString(other.slice16(), _.data);
+                        }
+                        return eqlUTF16AndUTF8ByCodeUnits(other.slice16(), _.data);
                     }
                 },
                 []const u8 => {
-                    return strings.eqlLong(_.data, other, true);
+                    if (strings.eqlLong(_.data, other, true)) return true;
+                    if (!strings.isAllASCII(_.data) && !strings.isAllASCII(other)) {
+                        return eqlUTF8ByCodeUnits(_.data, other);
+                    }
+                    return false;
                 },
                 []u16, []const u16 => {
-                    return strings.utf16EqlString(other, _.data);
+                    if (strings.isAllASCII(_.data)) {
+                        return strings.utf16EqlString(other, _.data);
+                    }
+                    return eqlUTF16AndUTF8ByCodeUnits(other, _.data);
                 },
                 else => {
                     @compileError("Invalid type");
@@ -1183,16 +1306,22 @@ pub struct String {
             switch (_t) {
                 @This() => {
                     if (other.isUTF8()) {
-                        return strings.utf16EqlString(_.slice16(), other.data);
+                        if (strings.isAllASCII(other.data)) {
+                            return strings.utf16EqlString(_.slice16(), other.data);
+                        }
+                        return eqlUTF16AndUTF8ByCodeUnits(_.slice16(), other.data);
                     } else {
                         return std.mem.eql(u16, other.slice16(), _.slice16());
                     }
                 },
                 []const u8 => {
-                    return strings.utf16EqlString(_.slice16(), other);
+                    if (strings.isAllASCII(other)) {
+                        return strings.utf16EqlString(_.slice16(), other);
+                    }
+                    return eqlUTF16AndUTF8ByCodeUnits(_.slice16(), other);
                 },
                 []u16, []const u16 => {
-                    return std.mem.eql(u16, other.slice16(), _.slice16());
+                    return std.mem.eql(u16, other, _.slice16());
                 },
                 else => {
                     @compileError("Invalid type");

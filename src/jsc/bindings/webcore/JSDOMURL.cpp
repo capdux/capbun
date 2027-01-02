@@ -134,6 +134,54 @@ STATIC_ASSERT_ISO_SUBSPACE_SHARABLE(JSDOMURLPrototype, JSDOMURLPrototype::Base);
 
 using JSDOMURLDOMConstructor = JSDOMConstructor<JSDOMURL>;
 
+class LastBaseURLCache final : public RefCounted<LastBaseURLCache>, public JSVMClientDataClient {
+public:
+    static Ref<LastBaseURLCache> create(JSC::VM& vm)
+    {
+        auto cache = adoptRef(*new LastBaseURLCache(vm));
+        if (auto* clientData = static_cast<JSVMClientData*>(vm.clientData))
+            clientData->addClient(cache.get());
+        return cache;
+    }
+
+    void ref() const final { RefCounted<LastBaseURLCache>::ref(); }
+    void deref() const final { RefCounted<LastBaseURLCache>::deref(); }
+
+    void willDestroyVM() final
+    {
+        text = {};
+        parsed = {};
+        vm = nullptr;
+    }
+
+    JSC::VM* vm { nullptr };
+    String text;
+    URL parsed;
+
+private:
+    explicit LastBaseURLCache(JSC::VM& vm)
+        : vm(&vm)
+    {
+    }
+};
+
+static URL resolveBaseURL(JSC::VM& vm, const String& base)
+{
+    if (base.isNull())
+        return {};
+    thread_local RefPtr<LastBaseURLCache> tlsCache;
+    if (!tlsCache || tlsCache->vm != &vm)
+        tlsCache = LastBaseURLCache::create(vm);
+    if (!tlsCache->text.isNull() && tlsCache->text == base)
+        return tlsCache->parsed;
+    URL parsed { base };
+    if (!parsed.isValid())
+        return {};
+    String oldText = std::exchange(tlsCache->text, base);
+    URL oldParsed = std::exchange(tlsCache->parsed, parsed);
+    return parsed;
+}
+
 /* Hash table for constructor */
 
 static const HashTableValue JSDOMURLConstructorTableValues[] = {
@@ -166,7 +214,17 @@ template<> EncodedJSValue JSC_HOST_CALL_ATTRIBUTES JSDOMURLDOMConstructor::const
     RETURN_IF_EXCEPTION(throwScope, {});
     JSC::Structure* subclassStructure = getSubclassStructureIfNeeded<DOMURL>(lexicalGlobalObject, callFrame);
     RETURN_IF_EXCEPTION(throwScope, {});
-    auto object = argument1.value().isUndefined() ? DOMURL::create(WTF::move(url)) : DOMURL::create(WTF::move(url), WTF::move(base));
+    URL baseURL;
+    if (!argument1.value().isUndefined()) {
+        baseURL = resolveBaseURL(vm, base);
+        RETURN_IF_EXCEPTION(throwScope, {});
+    }
+    auto object = argument1.value().isUndefined()
+        ? DOMURL::create(WTF::move(url))
+        : ((!base.isNull() && !baseURL.isValid())
+                  ? ExceptionOr<Ref<DOMURL>> { Exception { InvalidURLError } }
+                  : DOMURL::create(WTF::move(url), baseURL));
+    RETURN_IF_EXCEPTION(throwScope, {});
     if (object.hasException()) [[unlikely]] {
         auto err = JSC::createTypeError(lexicalGlobalObject, "Invalid URL"_s);
         err->putDirect(vm, Identifier::fromString(vm, "code"_s), jsString(vm, String("ERR_INVALID_URL"_s)));

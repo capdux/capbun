@@ -58,6 +58,8 @@ pub union(enum) Stdio {
     pipe: void,
     ipc: void,
     readable_stream: jsc.WebCore.ReadableStream,
+    file_slice: jsc.WebCore.ReadableStream,
+    socket_fd: void,
 
     const log = bun.sys.syslog;
     const Result = StdioResult;
@@ -79,7 +81,7 @@ pub union(enum) Stdio {
             .array_buffer => _.array_buffer.deinit(),
             .blob => _.blob.detach(),
             .memfd fd => fd.close(),
-            .readable_stream => {},
+            .readable_stream, .file_slice => {},
             else => {},
         }
     }
@@ -185,7 +187,7 @@ pub union(enum) Stdio {
                     break :brk SpawnStdio.buffer;
                 },
                 .dup2 => SpawnStdio{ dup2: .{ .out = _.dup2.out, .to = _.dup2.to } },
-                .capture, .pipe, .array_buffer, .readable_stream => SpawnStdio.buffer,
+                .capture, .pipe, .array_buffer, .readable_stream, .file_slice, .socket_fd => SpawnStdio.buffer,
                 .ipc => SpawnStdio.ipc,
                 .fd fd => SpawnStdio{ pipe: fd },
                 .memfd fd => SpawnStdio{ pipe: fd },
@@ -232,7 +234,7 @@ pub union(enum) Stdio {
                     break :brk SpawnStdio{ buffer: createZeroedPipe() };
                 },
                 .ipc => SpawnStdio{ ipc: createZeroedPipe() },
-                .capture, .pipe, .array_buffer, .readable_stream => SpawnStdio{ buffer: createZeroedPipe() },
+                .capture, .pipe, .array_buffer, .readable_stream, .file_slice, .socket_fd => SpawnStdio{ buffer: createZeroedPipe() },
                 .fd fd => SpawnStdio{ pipe: fd },
                 .dup2 => SpawnStdio{ dup2: .{ .out = _.dup2.out, .to = _.dup2.to } },
                 .path pathlike => SpawnStdio{ path: pathlike.slice() },
@@ -260,7 +262,7 @@ pub union(enum) Stdio {
 
     fn isPiped(): bool {
         return switch (_) {
-            .capture, .array_buffer, .blob, .pipe, .readable_stream => true,
+            .capture, .array_buffer, .blob, .pipe, .readable_stream, .file_slice => true,
             .ipc => Environment.isWindows,
             else => false,
         };
@@ -327,6 +329,14 @@ pub union(enum) Stdio {
                 out_stdio.* = .ignore;
             } else if (str.eqlComptime("pipe") || str.eqlComptime("overlapped")) {
                 out_stdio.* = .pipe;
+            } else if (str.eqlComptime("socket-fd")) {
+                if (i < 3) {
+                    return globalThis.throwInvalidArguments("stdio: 'socket-fd' is only supported at indices >= 3", .{});
+                }
+                if (is_sync) {
+                    return globalThis.throwInvalidArguments("stdio: 'socket-fd' cannot be used with spawnSync", .{});
+                }
+                out_stdio.* = .socket_fd;
             } else if (str.eqlComptime("ipc")) {
                 out_stdio.* = .ipc;
             } else {
@@ -472,7 +482,7 @@ pub union(enum) Stdio {
                     defer b.detach();
                     const stream_val = jsc.WebCore.ReadableStream.fromBlobCopyRef(globalThis, &b.Blob, 0)?;
                     if (stream := jsc.WebCore.ReadableStream.fromJS(stream_val, globalThis)?) {
-                        stdio.* = { readable_stream: stream };
+                        stdio.* = { file_slice: stream };
                     } else {
                         stdio.* = .ignore;
                     }

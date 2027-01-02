@@ -227,3 +227,284 @@ pub fn replaceRuntimeImport(
     cache.put(key.slice(), move helpers);
     return move code;
 }
+
+// ---------------------------------------------------------------------------
+// Bun AST integration for `bun build --no-bundle` (non-Bun targets)
+// ---------------------------------------------------------------------------
+import bun from "bun";
+import bun_options from "./options.zig";
+import ParseTaskModule from "./ParseTask.zig";
+
+const js_ast = bun.ast;
+const js_parser = bun.js_parser;
+const js_printer = bun.js_printer;
+const logger = bun.logger;
+
+let empty_stmts: [0]js_ast.Stmt = undefined;
+
+pub struct AstRuntimeHelpers {
+    code: []const u8,
+    globals: []const []const u8,
+}
+
+pub struct AstRuntimeCache {
+    map: bun.StringHashMapUnmanaged(AstRuntimeHelpers) = {},
+}
+
+pub struct PendingRuntimeInline {
+    fn_name: []const u8,
+    key: []const u8,
+    names: []const []const u8,
+}
+
+fn appendAstFormatted(out: *std.array_list.Managed(u8), minify_ws: bool, piece: []const u8)! {
+    if (!minify_ws) {
+        out.appendSlice(piece)?;
+        return;
+    }
+    for (b of piece) {
+        if (!std.ascii.isWhitespace(b)) {
+            out.append(b)?;
+        }
+    }
+}
+
+fn appendAstJoined(out: *std.array_list.Managed(u8), minify_ws: bool, items: []const []const u8)! {
+    let i: usize = 0;
+    while (i < items.len) : (i += 1) {
+        if (i > 0) appendAstFormatted(out, minify_ws, ", ")?;
+        appendAstFormatted(out, minify_ws, items[i])?;
+    }
+}
+
+fn wrapAstHelpers(
+    allocator: std.mem.Allocator,
+    opts: *const bun_options.BundleOptions,
+    helpers: AstRuntimeHelpers,
+    ast: *const js_ast.Ast,
+    fn_name: []const u8,
+    names: []const []const u8,
+): ![]const u8 {
+    let shadowed = std.array_list.Managed([]const u8).init(allocator);
+    const syms = ast.symbols.slice();
+    for (g of helpers.globals) {
+        if (member := ast.module_scope.members.get(g)) {
+            const idx = member.ref.innerIndex();
+            if (idx < syms.len && syms[idx].kind != .unbound) {
+                shadowed.append(g)?;
+            }
+        }
+    }
+
+    let out = std.array_list.Managed(u8).init(allocator);
+    out.appendSlice("function ")?;
+    appendAstFormatted(&out, opts.minify_whitespace, fn_name)?;
+    appendAstFormatted(&out, opts.minify_whitespace, "() {\n")?;
+    if (shadowed.items.len > 0) {
+        appendAstFormatted(&out, opts.minify_whitespace, "  var { ")?;
+        appendAstJoined(&out, opts.minify_whitespace, shadowed.items)?;
+        appendAstFormatted(&out, opts.minify_whitespace, " } = globalThis;\n")?;
+    }
+    out.appendSlice(helpers.code)?;
+    appendAstFormatted(&out, opts.minify_whitespace, "  return (")?;
+    appendAstFormatted(&out, opts.minify_whitespace, fn_name)?;
+    appendAstFormatted(&out, opts.minify_whitespace, " = ((all) => () => all)(")?;
+    appendAstFormatted(&out, opts.minify_whitespace, if (opts.minify_identifiers) "[" else "{ ")?;
+    appendAstJoined(&out, opts.minify_whitespace, names)?;
+    appendAstFormatted(&out, opts.minify_whitespace, if (opts.minify_identifiers) "]" else " }")?;
+    appendAstFormatted(&out, opts.minify_whitespace, "))();\n}\n")?;
+    return out.items;
+}
+
+/// Replaces a `bun:wrap` runtime import in `ast` with calls to an inline helper
+/// function, returning metadata needed to emit the helper body after printing.
+pub fn prepareRuntimeImport(
+    allocator: std.mem.Allocator,
+    opts: *const bun_options.BundleOptions,
+    ast: *js_ast.Ast,
+): !PendingRuntimeInline? {
+    if (opts.target.isBun()) return null;
+
+    let parts = ast.parts.slice();
+    let runtime_part_idx: usize? = null;
+    let p: usize = 0;
+    while (p < parts.len) : (p += 1) {
+        if (parts[p].tag == .runtime && parts[p].stmts.len == 1 && parts[p].stmts[0].data == .s_import) {
+            runtime_part_idx = p;
+            break;
+        }
+    }
+    const part_idx = runtime_part_idx ?? return null;
+    const imp = parts[part_idx].stmts[0].data.s_import;
+    parts[part_idx].stmts = empty_stmts[0..0];
+
+    let names = std.array_list.Managed([]const u8).init(allocator);
+    let key_buf = std.array_list.Managed(u8).init(allocator);
+    for (item of imp.items) {
+        names.append(item.alias)?;
+        key_buf.appendSlice(item.alias)?;
+    }
+    const key = key_buf.items;
+    const h: u32 = @as(u32, @truncate(bun.hash(key)));
+    const prefix: []const u8 = if (opts.minify_identifiers) "$" else "__helpers_";
+    const fn_name = std.fmt.allocPrint(allocator, "{s}{x:0>8}", .{ prefix, h })?;
+
+    let syms = ast.symbols.slice();
+    const ns_idx = imp.namespace_ref.innerIndex();
+    if (ns_idx < syms.len) {
+        syms[ns_idx].kind = .unbound;
+        syms[ns_idx].original_name = fn_name;
+    }
+
+    let idx: usize = 0;
+    for (item of imp.items) {
+        const access = if (opts.minify_identifiers)
+            std.fmt.allocPrint(allocator, "{s}()[{d}]", .{ fn_name, idx })?
+        else
+            std.fmt.allocPrint(allocator, "{s}().{s}", .{ fn_name, item.alias })?;
+        if (ref_val := item.name.ref) {
+            const s_idx = ref_val.innerIndex();
+            if (s_idx < syms.len) {
+                syms[s_idx].kind = .unbound;
+                syms[s_idx].original_name = access;
+            }
+        }
+        idx += 1;
+    }
+
+    return PendingRuntimeInline{
+        fn_name: fn_name,
+        key: key,
+        names: names.items,
+    };
+}
+
+fn printAstHelpers(
+    allocator: std.mem.Allocator,
+    opts: *const bun_options.BundleOptions,
+    names: []const []const u8,
+): !AstRuntimeHelpers {
+    const runtime_source = ParseTaskModule.getRuntimeSourceForFormat(opts.target, .iife).source;
+    let temp_log = logger.Log.init(allocator);
+    const empty_define = bun_options.Define.init(allocator, null, null, false, false)?;
+
+    let parser_options = js_parser.Parser.Options.init(bun_options.JSX.Pragma{}, .js);
+    parser_options.bundle = true;
+    parser_options.tree_shaking = true;
+    parser_options.features.allow_runtime = false;
+    parser_options.features.minify_syntax = opts.minify_syntax;
+    parser_options.features.minify_identifiers = opts.minify_identifiers;
+
+    let parser = js_parser.Parser.init(parser_options, &temp_log, &runtime_source, empty_define, allocator)?;
+    const parse_res = parser.parse()?;
+    let runtime = switch (parse_res) {
+        .ast => |rt| rt,
+        else => return error.ParserError,
+    };
+
+    let is_live = bun.bit_set.AutoBitSet.initEmpty(allocator, runtime.parts.len)?;
+    let globals = std.array_list.Managed([]const u8).init(allocator);
+    globals.append("undefined")?;
+
+    let pending = std.array_list.Managed(js_ast.Ref).init(allocator);
+    for (wanted of names) {
+        if (exp := runtime.named_exports.get(wanted)) {
+            pending.append(exp.ref)?;
+        }
+    }
+
+    const rt_syms = runtime.symbols.slice();
+    const rt_parts = runtime.parts.slice();
+    while (ref := pending.pop()) {
+        const s_idx = ref.innerIndex();
+        if (s_idx < rt_syms.len) {
+            const sym = &rt_syms[s_idx];
+            if (sym.kind == .unbound) {
+                let exists = false;
+                for (g of globals.items) {
+                    if (std.mem.eql(u8, g, sym.original_name)) {
+                        exists = true;
+                        break;
+                    }
+                }
+                if (!exists) {
+                    globals.append(sym.original_name)?;
+                }
+            }
+        }
+        if (part_indices := runtime.top_level_symbols_to_parts.get(ref)) {
+            for (p_idx of part_indices.slice()) {
+                const idx = @as(usize, p_idx);
+                if (idx < rt_parts.len && !is_live.isSet(idx)) {
+                    is_live.set(idx);
+                    pending.appendSlice(rt_parts[idx].symbol_uses.keys())?;
+                }
+            }
+        }
+    }
+
+    let p_i: usize = 0;
+    while (p_i < rt_parts.len) : (p_i += 1) {
+        if (!is_live.isSet(p_i)) {
+            rt_parts[p_i].stmts = empty_stmts[0..0];
+        }
+        for (stmt of rt_parts[p_i].stmts) {
+            if (stmt.data == .s_local) {
+                stmt.data.s_local.is_export = false;
+            }
+        }
+    }
+
+    let member_it = runtime.module_scope.members.valueIterator();
+    while (member := member_it.next()) {
+        const s_idx = member.ref.innerIndex();
+        if (s_idx < rt_syms.len) {
+            rt_syms[s_idx].must_not_be_renamed = true;
+        }
+    }
+
+    let runtime_symbols = runtime.symbols;
+    let symbols_slice: [1]js_ast.Symbol.List = [runtime_symbols];
+    const symbols_nested = js_ast.Symbol.NestedList.fromBorrowedSliceDangerous(&symbols_slice);
+    let printer = js_printer.BufferPrinter.init(js_printer.BufferWriter.init(allocator));
+    const empty_mangled_props = std.AutoArrayHashMapUnmanaged(js_ast.Ref, []const u8){};
+    let print_options = js_printer.Options{
+        minify_whitespace: opts.minify_whitespace,
+        minify_syntax: opts.minify_syntax,
+        minify_identifiers: opts.minify_identifiers,
+        print_dce_annotations: opts.emit_dce_annotations,
+        mangled_props: &empty_mangled_props,
+    };
+    print_options.indent.count = 1;
+    * = js_printer.printAst(
+        *js_printer.BufferPrinter,
+        &printer,
+        runtime,
+        js_ast.Symbol.Map.initList(symbols_nested),
+        &runtime_source,
+        false,
+        print_options,
+        false,
+    )?;
+
+    return AstRuntimeHelpers{
+        code: printer.ctx.written,
+        globals: globals.items,
+    };
+}
+
+/// Emits the inline helper function body to append after the printed file.
+pub fn emitRuntimeHelpers(
+    allocator: std.mem.Allocator,
+    opts: *const bun_options.BundleOptions,
+    cache: *AstRuntimeCache,
+    ast: *const js_ast.Ast,
+    pending: PendingRuntimeInline,
+): ![]const u8 {
+    if (hit := cache.map.get(pending.key)) {
+        return wrapAstHelpers(allocator, opts, hit, ast, pending.fn_name, pending.names);
+    }
+    const helpers = printAstHelpers(allocator, opts, pending.names)?;
+    cache.map.put(allocator, pending.key, helpers)?;
+    return wrapAstHelpers(allocator, opts, helpers, ast, pending.fn_name, pending.names);
+}

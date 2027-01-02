@@ -875,7 +875,9 @@ pub fn scanImportsAndExports(client: *LinkerContext): ScanImportsAndExportsError
 
                         // This is an ES6 import of a CommonJS module, so it needs the
                         // "__toESM" wrapper as long as it's not a bare "require()"
-                        if (kind != .require && other_export_kind == .cjs && output_format != .internal_bake_dev) {
+                        if (kind != .require && other_export_kind == .cjs && output_format != .internal_bake_dev &&
+                            !bun.strings.eqlComptime(client.parse_graph.input_files.items(.source)[other_id].path.namespace, "(disabled)"))
+                        {
                             record.flags.wrap_with_to_esm = true;
                             to_esm_uses += 1;
                         }

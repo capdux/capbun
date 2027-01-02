@@ -3,6 +3,7 @@ import diff_format_mod from "./diff_format.zig";
 const DiffFormatter = diff_format_mod.DiffFormatter;
 import pretty_format_mod from "./pretty_format.zig";
 const JestPrettyFormat = pretty_format_mod.JestPrettyFormat;
+import dom_format from "../runtime/test_runner/dom_format.zig";
 import print_diff_mod from "./diff/printDiff.zig";
 const DiffConfig = print_diff_mod.DiffConfig;
 const printDiffMain = print_diff_mod.printDiffMain;
@@ -72,6 +73,7 @@ import toHaveReturnedWithMod from "./expect/toHaveReturnedWith.zig";
 import toIncludeMod from "./expect/toInclude.zig";
 import toIncludeRepeatedMod from "./expect/toIncludeRepeated.zig";
 import toMatchMod from "./expect/toMatch.zig";
+import toMatchFileSnapshotMod from "./expect/toMatchFileSnapshot.zig";
 import toMatchInlineSnapshotMod from "./expect/toMatchInlineSnapshot.zig";
 import toMatchObjectMod from "./expect/toMatchObject.zig";
 import toMatchSnapshotMod from "./expect/toMatchSnapshot.zig";
@@ -485,7 +487,7 @@ pub struct Expect {
                             .resolves => {},
                             .rejects => {
                                 if (!silent) {
-                                    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+                                    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
                                     const message = "Expected promise that rejects<r>\nReceived promise that resolved: <red>{f}<r>\n";
                                     return throwPrettyMatcherError(globalThis, custom_label, matcher_name, matcher_params, flags, message, .{ value.toFmt(&formatter.val) });
                                 }
@@ -497,7 +499,7 @@ pub struct Expect {
                             .rejects => {},
                             .resolves => {
                                 if (!silent) {
-                                    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+                                    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
                                     const message = "Expected promise that resolves<r>\nReceived promise that rejected: <red>{f}<r>\n";
                                     return throwPrettyMatcherError(globalThis, custom_label, matcher_name, matcher_params, flags, message, .{ value.toFmt(&formatter.val) });
                                 }
@@ -512,7 +514,7 @@ pub struct Expect {
                     return newValue;
                 } else {
                     if (!silent) {
-                        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+                        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
                         const message = "Expected promise<r>\nReceived: <red>{f}<r>\n";
                         return throwPrettyMatcherError(globalThis, custom_label, matcher_name, matcher_params, flags, message, .{ value.toFmt(&formatter.val) });
                     }
@@ -880,6 +882,7 @@ pub struct Expect {
     pub const toInclude = toIncludeMod.toInclude;
     pub const toIncludeRepeated = toIncludeRepeatedMod.toIncludeRepeated;
     pub const toMatch = toMatchMod.toMatch;
+    pub const toMatchFileSnapshot = toMatchFileSnapshotMod.toMatchFileSnapshot;
     pub const toMatchInlineSnapshot = toMatchInlineSnapshotMod.toMatchInlineSnapshot;
     pub const toMatchObject = toMatchObjectMod.toMatchObject;
     pub const toMatchSnapshot = toMatchSnapshotMod.toMatchSnapshot;
@@ -1200,13 +1203,13 @@ pub struct Expect {
                 const fmt = signature ++ "\n\nExpected <green>propertyMatchers<r> to match properties from received object" ++
                     "\n\nReceived: {f}\n";
 
-                let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis } };
+                let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, dom_printer: dom_format.printInMessageForConsole } };
                 return globalThis.throwPretty(fmt, .{ value.toFmt(&formatter.val) });
             }
 
             display_value.jestSnapshotPrettyFormat(pretty_value, globalThis) catch e => {
                 if (e == error.JSError) return error.JSError;
-                let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis } };
+                let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, dom_printer: dom_format.printInMessageForConsole } };
                 return globalThis.throw("Failed to pretty format value: {f}", .{ display_value.toFmt(&formatter.val) });
             };
             return;
@@ -1214,7 +1217,7 @@ pub struct Expect {
 
         value.jestSnapshotPrettyFormat(pretty_value, globalThis) catch e => {
             if (e == error.JSError) return error.JSError;
-            let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis } };
+            let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, dom_printer: dom_format.printInMessageForConsole } };
             return globalThis.throw("Failed to pretty format value: {f}", .{ value.toFmt(&formatter.val) });
         };
     }
@@ -1256,7 +1259,7 @@ pub struct Expect {
             } else if (e == error.TestNotActive) {
                 return globalThis.throw("Snapshot matchers are not supported after the test has finished executing", .{});
             } else {
-                let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis } };
+                let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, dom_printer: dom_format.printInMessageForConsole } };
                 return globalThis.throw("Failed to snapshot value: {f}", .{ value.toFmt(&formatter.val) });
             }
         };
@@ -1382,7 +1385,7 @@ pub struct Expect {
     static fn throwInvalidMatcherError(globalThis: *JSGlobalObject, matcher_name: bun.String, result: JSValue): bun.JSError {
         @branchHint(.cold);
 
-        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
 
         const fmt =
             "Unexpected return from matcher function `{f}`.\n" ++
@@ -1549,7 +1552,13 @@ pub struct Expect {
         return thisValue;
     }
 
-    pub const addSnapshotSerializer = notImplementedStaticFn;
+    static fn addSnapshotSerializer(globalThis: *JSGlobalObject, callFrame: *CallFrame): bun.JSError!JSValue {
+        const arguments_ = callFrame.arguments_old(1);
+        const arguments = arguments_.slice();
+        const plugin: JSValue = if (arguments.len >= 1) arguments[0] else JSValue.js_undefined;
+        JestPrettyFormat.addSnapshotSerializer(globalThis, plugin)?;
+        return JSValue.js_undefined;
+    }
 
     static fn getState(globalThis: *JSGlobalObject, _: *CallFrame): bun.JSError!JSValue {
         const state = JSValue.createEmptyObject(globalThis, 2);
@@ -1604,13 +1613,13 @@ pub struct Expect {
         const expected: JSValue = arguments[0];
 
         if (!expected.isNumber()) {
-            let fmt = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true };
+            let fmt = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole };
             return globalThis.throw("Expected value must be a non-negative integer: {f}", .{ expected.toFmt(&fmt) });
         }
 
         const expected_assertions: f64 = expected.toNumber(globalThis)?;
         if (@round(expected_assertions) != expected_assertions || std.math.isInf(expected_assertions) || std.math.isNan(expected_assertions) || expected_assertions < 0 || expected_assertions > std.math.maxInt(u32)) {
-            let fmt = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true };
+            let fmt = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole };
             return globalThis.throw("Expected value must be a non-negative integer: {f}", .{ expected.toFmt(&fmt) });
         }
 
@@ -2451,7 +2460,7 @@ pub struct ExpectMatcherUtils {
                 writer.print("[{f}: {f}]", .{ name.val, msg.val }) catch return error.OutOfMemory;
             }
         } else {
-            let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+            let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
             formatter.val.formatValue(@TypeOf(writer), writer, value, globalThis, false)?;
         }
 
@@ -3001,7 +3010,7 @@ pub struct mock {
     static fn jestMockIterator(globalThis: *JSGlobalObject, value: bun.jsc.JSValue): bun.JSError!bun.jsc.JSArrayIterator {
         const returns: bun.jsc.JSValue = bun.cpp.JSMockFunction__getReturns(globalThis, value)?;
         if (!returns.jsType().isArray()) {
-            let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+            let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
             return globalThis.throw("Expected value must be a mock function: {f}", .{ value.toFmt(&formatter.val) });
         }
 
@@ -3015,7 +3024,7 @@ pub struct mock {
                 }
             }
         }
-        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
         return globalThis.throw("Expected value must be a mock function with returns: {f}", .{ value.toFmt(&formatter.val) });
     }
     static fn jestMockReturnObject_value(globalThis: *JSGlobalObject, value: bun.jsc.JSValue): bun.JSError!JSValue {

@@ -75,7 +75,7 @@ pub union(enum) Readable {
             .pipe => Readable{ pipe: PipeReader.create(event_loop, process, result, max_size) },
             .array_buffer, .blob => Output.panic("TODO: implement ArrayBuffer & Blob support in Stdio readable", {}),
             .capture => Output.panic("TODO: implement capture support in Stdio readable", {}),
-            .readable_stream => Readable{ ignore: undefined }, // ReadableStream is handled separately
+            .readable_stream, .file_slice, .socket_fd => Readable{ ignore: undefined }, // ReadableStream is handled separately
         };
     }
 

@@ -4638,3 +4638,18 @@
   - `test/internal/trim/link-elf-graph.test.ts`（12/0）、`link-elf-reach.test.ts`（15/0）、`table.test.ts`（34/0）、`link-coff.test.ts`（1/45/0）、`link-macho-reach.test.ts`（50/0）全部转绿；
   - `link-macho.test.ts` 飙升至 161/3/2、`link-macho-layout.test.ts` 42/2、`link-coff-freestanding.test.ts` 146/4（仅剩 2~4 条 `toThrow` 文案差异，下一波即可全收）；
   - 同步落地 `ModuleGraph.cpp:623` Debug 断言修复、AOT Path B #1/#2/#3（`function_source` + `obfuscates` + `#private` + `static {}`）、`async_hooks` 1:1 同步与 `cli/install` Batch 1+2，并按要求立刻原子提交推送。
+
+### 2027-01-02 16:14 — 跨 AGY 工单结单验收（`bun_agy <-> cp_agy`）
+- **工单 ID**：`task-bun-20270102-opt-raii-move-double-drop`（`repro`: `/data/dev/cp/temp/repro_opt_raii_move.cp`）
+- **问题摘要**：`const opt = make(); if (v := opt) { consume(move v); }` 中 `move v` 未置外层 `__opt_moved = true`，引发 double-drop。
+- **上游修复结论**：`cp_agy` 在 Codegen 新增 `drop_flag_aliases` 与 `resolveDropFlagVar`，覆盖全部 7 处所有权转移点并部署最新 `/root/.cap/bin/cpc`（`OPT_RAII_MOVE_RUNTIME_OK (1,1,1)`，15/15 回归全绿）。
+- **本地复现验收 & ack 状态**：使用 `/data/dev/cp/cap/bin/cpc --lib` 实测生成 `consume((blk: { __opt_moved = true; break :blk v; }))` 且 `vendor/zig/zig ast-check` 0 报错，已完成 `ack`。
+
+### 2027-01-02 16:33 — Wave 1 & 2 批量验收晋升（+5 FULL PASS：`3,011 → 3,016`，`62.40%`）
+- **新晋 FULL PASS（5 套件）**：
+  - `test/bundler/transpiler/decorators.test.ts`（45 pass / 0 fail / 1 skip）
+  - `test/js/bun/spawn/spawn-cgroup.test.ts`（13 pass / 0 fail / 1 skip）
+  - `test/internal/builtin-parser.test.ts`（68 pass / 0 fail）
+  - `test/bundler/metafile.test.ts`（86 pass / 0 fail）
+  - `test/bundler/esbuild/packagejson.test.ts`（137 pass / 0 fail / 1 todo）
+- **大幅收敛（待收尾清零）**：`valkey/error-handling` 58→2 fail（273p）、`mock-fn.test.js` 84→12 fail（842p）、`bake/dev/css` 7→4 fail、`quic-sni` 19→6 fail、`bundler_env` 26→12 fail、`unsettled-top-level-await` 19→4 fail、`cli/bun` 141→74 fail、`server-sourcemap` 2→1 fail。

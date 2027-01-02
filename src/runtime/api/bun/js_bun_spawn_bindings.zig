@@ -135,6 +135,124 @@ pub const GetArgv0Result = struct {
     arg0: [:0]u8,
 };
 
+pub const CgroupTarget = union(enum) {
+    path: [:0]const u8,
+    dir_fd: bun.FD,
+    
+pub fn blame(self: CgroupTarget, e: bun.sys.Error) bun.sys.Error {
+            return (switch (self) {
+.path => |p| e.withPath(p),
+.dir_fd => |fd| e.withFd(fd),
+});
+    }
+    
+pub fn fromJS(globalThis: *JSGlobalObject, value: JSValue, allocator: Allocator) bun.JSError!CgroupTarget {
+            if (value.isNumber()) {
+                const number = value.asNumber();
+                const fd = try globalThis.validateIntegerRange(value, i32, -1, .{ .min = 0, .max = std.math.maxInt(i32), .field_name = "cgroup" });
+                if ((fd < 0)) {
+                    return globalThis.throwRangeError(number, .{ .field_name = "cgroup", .msg = "an integer" });
+                }
+                return CgroupTarget{ .dir_fd = bun.FD.fromNative(fd) };
+            }
+            if (value.isString()) {
+                var s = try value.toSliceOrNullWithAllocator(globalThis, allocator);
+                _ = &s;
+                var _guard_s = DeinitGuard(@TypeOf(s)){ .ptr = (blk_u_0: {
+                break :blk_u_0 (&s);
+
+}) };
+                _ = &_guard_s;
+                var ___guard_s_moved = false; _ = &___guard_s_moved;
+                defer if (!___guard_s_moved) { ___guard_s_moved = true; cp_drop(_guard_s); };
+                if (strings.containsChar(s.slice(), 0)) {
+                    return globalThis.ERR(.INVALID_ARG_VALUE, "The property 'options.cgroup' must be a string without null bytes. Received {f}", .{ bun.fmt.quote(s.slice()) }).throw();
+                }
+                const owned = try (blk_u_1: {
+                break :blk_u_1 allocator.dupeZ(u8, s.slice());
+
+});
+                return CgroupTarget{ .path = owned };
+            }
+            return globalThis.throwInvalidArgumentTypeValue("cgroup", "string or number", value);
+    }
+    
+pub fn open(self: CgroupTarget, globalThis: *JSGlobalObject) bun.JSError!OpenCgroup {
+            const dir_maybe: bun.sys.Maybe(bun.FD) = (switch (self) {
+.dir_fd => |fd| bun.sys.dup(fd),
+.path => |p| bun.sys.open(p, ((bun.O.RDONLY | bun.O.DIRECTORY) | bun.O.CLOEXEC), 0),
+});
+            const dir_fd = (switch (dir_maybe) {
+.result => |r| r,
+.err => |e| {
+return globalThis.throwValue(try self.blame(e).toJS(globalThis));
+},
+});
+            var opened = OpenCgroup{ .dir = dir_fd, .target = self };
+            _ = &opened;
+            if (CgroupTarget.isFrozen(dir_fd)) {
+                _ = opened.close();
+                const err_val = self.blame(bun.sys.Error.fromCode(.BUSY, .clone3));
+                return globalThis.throwValue(try err_val.toJS(globalThis));
+            }
+            return opened;
+    }
+    
+pub fn readSmall(dir: bun.FD, name: [:0]const u8, buf: []u8) ?[]const u8 {
+            const fd = (switch (bun.sys.openat(dir, name, (bun.O.RDONLY | bun.O.CLOEXEC), 0)) {
+.result => |r| r,
+.err => {
+return null;
+},
+});
+            defer {
+            _ = fd.close();
+            }
+            const n = (switch (bun.sys.read(fd, buf)) {
+.result => |r| r,
+.err => {
+return null;
+},
+});
+            return buf[0..n];
+    }
+    
+pub fn isFrozen(dir: bun.FD) bool {
+            var buf: [256]u8 = undefined;
+            _ = &buf;
+            if (CgroupTarget.readSmall(dir, "cgroup.freeze", buf[0..])) |freeze| {
+                _ = &freeze;
+                if (strings.hasPrefixComptime(freeze, "1")) {
+                    return true;
+                }
+                var ev_buf: [256]u8 = undefined;
+                _ = &ev_buf;
+                if (CgroupTarget.readSmall(dir, "cgroup.events", ev_buf[0..])) |events| {
+                    _ = &events;
+                    return strings.contains(events, "frozen 1");
+                }
+                return false;
+            }
+            if (CgroupTarget.readSmall(dir, "freezer.state", buf[0..])) |state| {
+                _ = &state;
+                return (!strings.hasPrefixComptime(state, "THAWED"));
+            }
+            return false;
+    }
+};
+
+pub const OpenCgroup = struct {
+    dir: bun.FD = bun.invalid_fd,
+    target: CgroupTarget,
+    
+pub fn close(self: *OpenCgroup) void {
+            if ((self.dir != bun.invalid_fd)) {
+                _ = self.dir.close();
+                self.dir = bun.invalid_fd;
+            }
+    }
+};
+
 const NullableStringZ = ?[*:0]const u8;
 const log = Output.scoped(.Subprocess, .hidden);
 const Allocator = std.mem.Allocator;
@@ -160,8 +278,8 @@ const Stdio = bun.spawn.Stdio;
 pub fn getArgv0(globalThis: *jsc.JSGlobalObject, PATH: []const u8, cwd: []const u8, pretend_argv0: NullableStringZ, first_cmd: JSValue, allocator: std.mem.Allocator) bun.JSError!GetArgv0Result {
         var arg0 = try first_cmd.toSliceOrNullWithAllocator(globalThis, allocator);
         _ = &arg0;
-        var _guard_arg0 = DeinitGuard(@TypeOf(arg0)){ .ptr = (blk_u_0: {
-        break :blk_u_0 (&arg0);
+        var _guard_arg0 = DeinitGuard(@TypeOf(arg0)){ .ptr = (blk_u_2: {
+        break :blk_u_2 (&arg0);
 
 }) };
         _ = &_guard_arg0;
@@ -170,8 +288,8 @@ pub fn getArgv0(globalThis: *jsc.JSGlobalObject, PATH: []const u8, cwd: []const 
         if ((strings.indexOfChar(arg0.slice(), 0) != null)) {
             return globalThis.ERR(.INVALID_ARG_VALUE, "The argument 'args[0]' must be a string without null bytes. Received {f}", .{ bun.fmt.quote(arg0.slice()) }).throw();
         }
-        const path_buf: *bun.PathBuffer = try (blk_u_1: {
-        break :blk_u_1 bun.default_allocator.create(bun.PathBuffer);
+        const path_buf: *bun.PathBuffer = try (blk_u_3: {
+        break :blk_u_3 bun.default_allocator.create(bun.PathBuffer);
 
 });
         var _guard_path_buf = DestroyGuard(bun.PathBuffer){ .ptr = path_buf, .alloc = bun.default_allocator };
@@ -183,26 +301,26 @@ pub fn getArgv0(globalThis: *jsc.JSGlobalObject, PATH: []const u8, cwd: []const 
         const argv0_to_use: []const u8 = arg0.slice();
         const PATH_to_use: []const u8 = (if (strings.containsChar(argv0_to_use, 47)) "" else (if ((PATH.len > 0)) PATH else (if (comptime Environment.isPosix) bun.sliceTo(BUN_DEFAULT_PATH_FOR_SPAWN, 0) else "")));
         if ((PATH_to_use.len == 0)) {
-            actual_argv0 = try (blk_u_2: {
-            break :blk_u_2 allocator.dupeZ(u8, argv0_to_use);
+            actual_argv0 = try (blk_u_4: {
+            break :blk_u_4 allocator.dupeZ(u8, argv0_to_use);
 
 });
         } else {
             if (which(path_buf, PATH_to_use, cwd, argv0_to_use)) |resolved| {
                 _ = &resolved;
-                actual_argv0 = try (blk_u_3: {
-                break :blk_u_3 allocator.dupeZ(u8, resolved);
+                actual_argv0 = try (blk_u_5: {
+                break :blk_u_5 allocator.dupeZ(u8, resolved);
 
 });
             } else {
                 return throwCommandNotFound(globalThis, argv0_to_use);
             }
         }
-        const actual_arg0 = (if ((pretend_argv0 != null)) try (blk_u_4: {
-        break :blk_u_4 allocator.dupeZ(u8, bun.sliceTo(pretend_argv0.?, 0));
+        const actual_arg0 = (if ((pretend_argv0 != null)) try (blk_u_6: {
+        break :blk_u_6 allocator.dupeZ(u8, bun.sliceTo(pretend_argv0.?, 0));
 
-}) else try (blk_u_5: {
-        break :blk_u_5 allocator.dupeZ(u8, arg0.slice());
+}) else try (blk_u_7: {
+        break :blk_u_7 allocator.dupeZ(u8, arg0.slice());
 
 }));
         return GetArgv0Result{ .argv0 = actual_argv0, .arg0 = actual_arg0 };
@@ -261,8 +379,8 @@ pub fn getArgv(globalThis: *jsc.JSGlobalObject, args: JSValue, PATH: []const u8,
             _ = &value;
             var arg = try value.toBunString(globalThis);
             _ = &arg;
-            var _guard_arg = DerefGuard(@TypeOf(arg)){ .ptr = (blk_u_7: {
-            break :blk_u_7 (&arg);
+            var _guard_arg = DerefGuard(@TypeOf(arg)){ .ptr = (blk_u_9: {
+            break :blk_u_9 (&arg);
 
 }) };
             _ = &_guard_arg;
@@ -301,8 +419,8 @@ pub fn spawnMaybeSync(globalThis: *jsc.JSGlobalObject, args_: JSValue, secondary
         }
         var arena_ = bun.ArenaAllocator.init(bun.default_allocator);
         _ = &arena_;
-        var _guard_arena = DeinitGuard(@TypeOf(arena_)){ .ptr = (blk_u_8: {
-        break :blk_u_8 (&arena_);
+        var _guard_arena = DeinitGuard(@TypeOf(arena_)){ .ptr = (blk_u_10: {
+        break :blk_u_10 (&arena_);
 
 }) };
         _ = &_guard_arena;
@@ -346,6 +464,8 @@ pub fn spawnMaybeSync(globalThis: *jsc.JSGlobalObject, args_: JSValue, secondary
         _ = &uid;
         var gid: ?u32 = null;
         _ = &gid;
+        var cgroup: ?CgroupTarget = null;
+        _ = &cgroup;
         var args = args_;
         _ = &args;
         var maybe_ipc_mode: if (is_sync) void else ?IPC.Mode = (if (is_sync) ({
@@ -355,13 +475,22 @@ pub fn spawnMaybeSync(globalThis: *jsc.JSGlobalObject, args_: JSValue, secondary
         _ = &ipc_callback;
         var extra_fds = std.array_list.Managed(bun.spawn.SpawnOptions.Stdio).init(bun.default_allocator);
         _ = &extra_fds;
-        var _guard_extra_fds = DeinitGuard(@TypeOf(extra_fds)){ .ptr = (blk_u_9: {
-        break :blk_u_9 (&extra_fds);
+        var _guard_extra_fds = DeinitGuard(@TypeOf(extra_fds)){ .ptr = (blk_u_11: {
+        break :blk_u_11 (&extra_fds);
 
 }) };
         _ = &_guard_extra_fds;
         var ___guard_extra_fds_moved = false; _ = &___guard_extra_fds_moved;
         defer if (!___guard_extra_fds_moved) { ___guard_extra_fds_moved = true; cp_drop(_guard_extra_fds); };
+        var socket_fd_indices = std.array_list.Managed(usize).init(bun.default_allocator);
+        _ = &socket_fd_indices;
+        var _guard_socket_fd_indices = DeinitGuard(@TypeOf(socket_fd_indices)){ .ptr = (blk_u_12: {
+        break :blk_u_12 (&socket_fd_indices);
+
+}) };
+        _ = &_guard_socket_fd_indices;
+        var ___guard_socket_fd_indices_moved = false; _ = &___guard_socket_fd_indices_moved;
+        defer if (!___guard_socket_fd_indices_moved) { ___guard_socket_fd_indices_moved = true; cp_drop(_guard_socket_fd_indices); };
         var argv0: NullableStringZ = null;
         _ = &argv0;
         var ipc_channel: i32 = -1;
@@ -514,8 +643,8 @@ pub fn spawnMaybeSync(globalThis: *jsc.JSGlobalObject, args_: JSValue, secondary
                     override_env = true;
                     var new_path_buf: [1][]const u8 = [1][]const u8{ "" };
                     _ = &new_path_buf;
-                    _ = try appendEnvpFromJS(globalThis, object, (&env_array), (blk_u_10: {
-                    break :blk_u_10 @ptrCast((&new_path_buf));
+                    _ = try appendEnvpFromJS(globalThis, object, (&env_array), (blk_u_13: {
+                    break :blk_u_13 @ptrCast((&new_path_buf));
 
 }));
                     PATH = new_path_buf[0];
@@ -553,6 +682,9 @@ return e.throwJS(globalThis);
 });
                                 if ((opt == .ipc)) {
                                     ipc_channel = (if (comptime @typeInfo(@TypeOf(extra_fds.items.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(extra_fds.items.len)) else if (comptime @typeInfo(@TypeOf(extra_fds.items.len)) == .pointer and @typeInfo(@TypeOf(extra_fds.items.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(extra_fds.items.len)) else cp_cast_int(i32, extra_fds.items.len));
+                                }
+                                if ((new_item == .socket_fd)) {
+                                    _ = try socket_fd_indices.append(extra_fds.items.len);
                                 }
                                 _ = try extra_fds.append(opt);
                             }
@@ -600,6 +732,14 @@ return e.throwJS(globalThis);
                     if ((!gid_val.isNull())) {
                         const gid_int = try bun.validators.validateInt32(globalThis, gid_val, "gid", .{}, null, null);
                         gid = @as(u32, @bitCast(gid_int));
+                    }
+                }
+                if (comptime Environment.isLinux) {
+                    if (try args.get(globalThis, "cgroup")) |cgroup_val| {
+                        _ = &cgroup_val;
+                        if ((!cgroup_val.isUndefinedOrNull())) {
+                            cgroup = try CgroupTarget.fromJS(globalThis, cgroup_val, allocator);
+                        }
                     }
                 }
                 if (Environment.isWindows) {
@@ -813,6 +953,23 @@ inline else => |t| ("NODE_CHANNEL_SERIALIZATION_MODE=" ++ @tagName(if (comptime 
         }
         }
         const loop_handle = jsc.EventLoopHandle.init(event_loop);
+        var cgroup_dir: ?OpenCgroup = null;
+        _ = &cgroup_dir;
+        defer {
+        {
+            if (comptime Environment.isLinux) {
+                if ((cgroup_dir != null)) {
+                    _ = cgroup_dir.?.close();
+                }
+            }
+        }
+        }
+        if (comptime Environment.isLinux) {
+            if (cgroup) |target| {
+                _ = &target;
+                cgroup_dir = try target.open(globalThis);
+            }
+        }
         const spawn_options = bun.spawn.SpawnOptions{ .cwd = spawn_cwd, .detached = detached, .uid = uid, .gid = gid, .stdin = (switch (stdio[0].asSpawnOption(0)) {
 .result => |opt| opt,
 .err => |e| {
@@ -835,7 +992,15 @@ return e.throwJS(globalThis);
         }
         break :blk -1;
 } else ({
-})), .pseudoconsole = (if (Environment.isWindows) blk: {
+})), .cgroup_fd = (if (Environment.isPosix) blk: {
+        if (comptime Environment.isLinux) {
+            if (cgroup_dir) |cd| {
+                _ = &cd;
+                break :blk cd.dir;
+            }
+        }
+        break :blk null;
+} else undefined), .pseudoconsole = (if (Environment.isWindows) blk: {
         if (existing_terminal) |t| {
             _ = &t;
             break :blk t.getPseudoconsole();
@@ -848,11 +1013,11 @@ return e.throwJS(globalThis);
 } else ({
 })), .windows = (if (Environment.isWindows) .{ .hide_window = windows_hide, .verbatim_arguments = windows_verbatim_arguments, .loop = loop_handle } else ({
 })) };
-        const spawn_res = (blk_catch_5: { break :blk_catch_5 ((bun.spawn.spawnProcess((&spawn_options), (blk_u_12: {
-        break :blk_u_12 @ptrCast(argv.items.ptr);
+        const spawn_res = (blk_catch_5: { break :blk_catch_5 ((bun.spawn.spawnProcess((&spawn_options), (blk_u_15: {
+        break :blk_u_15 @ptrCast(argv.items.ptr);
 
-}), (blk_u_13: {
-        break :blk_u_13 @ptrCast(env_array.items.ptr);
+}), (blk_u_16: {
+        break :blk_u_16 @ptrCast(env_array.items.ptr);
 
 }))) catch |e| { _ = &e; _ = spawn_options.deinit();
         if (((e == error.EMFILE) or (e == error.ENFILE))) {
@@ -867,6 +1032,11 @@ return e.throwJS(globalThis);
         var spawned = (switch (spawn_res) {
 .err => |e| {
 _ = spawn_options.deinit();
+        if (comptime Environment.isLinux) {
+            if (((cgroup_dir != null) and (e.syscall == .clone3))) {
+                return globalThis.throwValue(try cgroup_dir.?.target.blame(e).toJS(globalThis));
+            }
+        }
         switch (e.getErrno()) {
 .ACCES, .NOENT, .PERM, .ISDIR, .NOTDIR => |errno| {
 const display_path: [:0]const u8 = (if (((argv.items.len > 0) and (argv.items[0] != null))) std.mem.sliceTo((argv.items[0]).?, 0) else "");
@@ -888,6 +1058,11 @@ else => {
 .result => |result| result,
 });
         _ = &spawned;
+        if (comptime Environment.isLinux) {
+            if ((cgroup_dir != null)) {
+                _ = cgroup_dir.?.close();
+            }
+        }
         const process = spawned.toProcess(loop_handle, is_sync);
         var subprocess = bun.new(Subprocess, Subprocess{ .ref_count = .init(), .globalThis = globalThis, .process = process, .pid_rusage = null, .stdin = .ignore, .stdout = .ignore, .stderr = .ignore, .stdio_pipes = (if (Environment.isWindows) std.array_list.Managed(jsc.Subprocess.StdioResult).init(bun.default_allocator) else std.array_list.Managed(bun.spawn.PosixSpawnResult.ExtraPipe).init(bun.default_allocator)), .ipc_data = null, .flags = Subprocess.Flags{ .is_sync = is_sync }, .killSignal = undefined });
         _ = &subprocess;
@@ -1043,6 +1218,25 @@ _ = fd.close();
             }
             if ((stdio[0] == .readable_stream)) {
                 _ = jsc.Codegen.JSSubprocess.stdinSetCached(out, globalThis, (if (@typeInfo(@TypeOf(stdio[0].readable_stream)) == .@"enum") @intFromEnum(stdio[0].readable_stream) else stdio[0].readable_stream.value));
+            } else {
+                if ((stdio[0] == .file_slice)) {
+                    _ = jsc.Codegen.JSSubprocess.stdinSetCached(out, globalThis, .js_undefined);
+                }
+            }
+            if (comptime Environment.isPosix) {
+                for (socket_fd_indices.items) |j| {
+                    _ = &j;
+                    if ((j < subprocess.stdio_pipes.items.len)) {
+                        switch (subprocess.stdio_pipes.items[@as(usize, @intCast(j))]) {
+.owned_fd => |fd| {
+subprocess.stdio_pipes.items[@as(usize, @intCast(j))] = .{ .unowned_fd = fd };
+},
+else => {
+
+},
+}
+                    }
+                }
             }
             if ((terminal_js_value != .zero)) {
                 _ = jsc.Codegen.JSSubprocess.terminalSetCached(out, globalThis, terminal_js_value);
@@ -1349,8 +1543,8 @@ now = bun.timespec.now(.allow_mocked_time);
                         bun_test_fired = true;
                         var active_file_strong = bun.jsc.Jest.Jest.runner.?.bun_test_root.active_file.clone();
                         _ = &active_file_strong;
-                        var _guard_active_file_strong = DeinitGuard(@TypeOf(active_file_strong)){ .ptr = (blk_u_14: {
-                        break :blk_u_14 (&active_file_strong);
+                        var _guard_active_file_strong = DeinitGuard(@TypeOf(active_file_strong)){ .ptr = (blk_u_18: {
+                        break :blk_u_18 (&active_file_strong);
 
 }) };
                         _ = &_guard_active_file_strong;
@@ -1358,8 +1552,8 @@ now = bun.timespec.now(.allow_mocked_time);
                         defer if (!___guard_active_file_strong_moved) { ___guard_active_file_strong_moved = true; cp_drop(_guard_active_file_strong); };
                         var taken_active_file = (active_file_strong.take()).?;
                         _ = &taken_active_file;
-                        var _guard_taken_active_file = DeinitGuard(@TypeOf(taken_active_file)){ .ptr = (blk_u_15: {
-                        break :blk_u_15 (&taken_active_file);
+                        var _guard_taken_active_file = DeinitGuard(@TypeOf(taken_active_file)){ .ptr = (blk_u_19: {
+                        break :blk_u_19 (&taken_active_file);
 
 }) };
                         _ = &_guard_taken_active_file;
@@ -1478,8 +1672,8 @@ pub fn throwCommandNotFound(globalThis: *jsc.JSGlobalObject, command: []const u8
 pub fn appendEnvpFromJS(globalThis: *jsc.JSGlobalObject, object: *jsc.JSObject, envp: *std.array_list.Managed(NullableStringZ), PATH: *[]const u8) bun.JSError!void {
         var object_iter = try jsc.JSPropertyIterator(.{ .skip_empty_name = false, .include_value = true, .include_symbols = false }).init(globalThis, object);
         _ = &object_iter;
-        var _guard_object_iter = DeinitGuard(@TypeOf(object_iter)){ .ptr = (blk_u_16: {
-        break :blk_u_16 (&object_iter);
+        var _guard_object_iter = DeinitGuard(@TypeOf(object_iter)){ .ptr = (blk_u_20: {
+        break :blk_u_20 (&object_iter);
 
 }) };
         _ = &_guard_object_iter;
@@ -1495,8 +1689,8 @@ pub fn appendEnvpFromJS(globalThis: *jsc.JSGlobalObject, object: *jsc.JSObject, 
             }
             var value_bunstr = try value.toBunString(globalThis);
             _ = &value_bunstr;
-            var _guard_value_bunstr = DerefGuard(@TypeOf(value_bunstr)){ .ptr = (blk_u_17: {
-            break :blk_u_17 (&value_bunstr);
+            var _guard_value_bunstr = DerefGuard(@TypeOf(value_bunstr)){ .ptr = (blk_u_21: {
+            break :blk_u_21 (&value_bunstr);
 
 }) };
             _ = &_guard_value_bunstr;

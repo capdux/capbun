@@ -5299,3 +5299,8 @@
 - `src/aot/{compile,emit/wire_records,emit/ast_lower}.{cp,zig}`: implemented `embeds_function_source` + `function_source` wire spans, `obfuscates`/`hides_names`/`keeps_names`, `#private` class members & brand checks, and `static {}` blocks.
 - `src/js/node/async_hooks.ts`, `src/js/internal/{async_hooks,async_hooks_tick,validate_function,process/next_tick_queue,process/tick_ring}.ts`, `src/jsc/bindings/ModuleGraph.cpp`: synced `async_hooks` 1:1 from `bun-ref` and fixed duplicate `constructor` `putDirect` debug assertion in `initJSModuleGraphClassStructure`.
 - `src/libarchive/libarchive.{cp,zig}`, `src/install/{extract_tarball,TarballStream,bin,isolated_install/Installer,PackageManager/PackageManagerDirectories,PackageManager/patchPackage}.{cp,zig}`, `src/cli/package_manager_command.{cp,zig}`: landed tarball/bin symlink security hardening, POSIX backslash path preservation, and `failed to migrate lockfile:` error routing.
+
+## 2027-01-02 — Wave 1 & 2 批量修复与 +5 FULL PASS（`3,011 → 3,016 PASS`）
+- 新增/同步 `src/codegen/builtin-parser.ts`、`src/js/thirdparty/ws.ts`（移除 `ws.js`）、`src/cli/script_or_command.{cp,zig}`、`src/test_runner/expect/toMatchFileSnapshot.{cp,zig}`。
+- 落地 `options.cgroup`、`packagejson` `(disabled)` 全链路、`metafile` `with`/disabled inputs、`decorators` `super()` & computed key 提升、`JSMockFunction.{h,cpp}` v1.5.0 同步、`dom_format.cp` 原生实现与接线、`hoist_test_mocks.cp` 接线、`ModuleLoader` `appendInternal/NativeModuleExports`、`ws` 纯 CP `WsStreamEngine`、`valkey_jsc` 参数与 `{ buffer: true }` 修复、`quic/{tls,session,endpoint}`、`bake` HMR/CSS/production 修复、`addon-allocations` C++ 外部字符串安全、`AbortSignal`/`EventTarget` 终止处理与 `fs-stat-seccomp-linux` `openat2`/Android/zip 修复。
+- `test/stats.db`（`version='1.5.0'`）：`PASS = 3,016 / 4,833 (62.40%)`。

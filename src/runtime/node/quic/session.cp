@@ -1268,14 +1268,39 @@ pub @c struct QuicSession {
     }
 
     fn maybeReportHandshake(*_, global: *JSGlobalObject, ok: bool) {
-        if (_.handshake_reported) return;
+        if (_.handshake_reported || _.destroyed) return;
         _.handshake_reported = true;
+        const verify_client = if (ep := _.endpoint_ptr) ep.verifyClient() else false;
+        const snap_has_peer_cert = if (snap := _.inner.hsk_snapshot) snap.peer_cert_der != null else false;
+        let cert_ok = true;
+        if (ok && _.is_server && verify_client) {
+            cert_ok = snap_has_peer_cert;
+        }
+        if (!cert_ok) {
+            _.peer_cert_rejected = true;
+        }
+        const open_allowed = ok && !_.peer_cert_rejected;
+        const max_dg: u16 = if (ok) (if (snap := _.inner.hsk_snapshot)
+            (if (tp := snap.peer_transport_params)
+                @intCast(@min(tp.max_datagram_frame_size -| DATAGRAM_FRAME_OVERHEAD, DATAGRAM_PAYLOAD_BUDGET))
+            else
+                0)
+        else
+            0) else 0;
+        if (st := _.state) {
+            st.handshake_completed = if (ok) 1 else 0;
+            st.handshake_confirmed = if (ok) 1 else 0;
+            st.stream_open_allowed = if (open_allowed) 1 else 0;
+            st.max_datagram_size = max_dg;
+        }
         if (!ok) {
             if (_.is_server) return;
             _.handshake_pending_ok = false;
             return;
         }
-        _.writeStat(IDX_STATS_SESSION_HANDSHAKE_COMPLETED_AT, quic.nowNs());
+        const now = quic.nowNs();
+        _.writeStat(IDX_STATS_SESSION_HANDSHAKE_COMPLETED_AT, now);
+        _.writeStat(IDX_STATS_SESSION_HANDSHAKE_CONFIRMED_AT, now);
 
         let sni = JSValue.js_undefined;
         let cipher = JSValue.js_undefined;
@@ -1336,16 +1361,7 @@ pub @c struct QuicSession {
         }
 
         const is_http = if (ep := _.endpoint_ptr) ep.isHttp(_.is_server) else false;
-        const max_dg: u16 = if (snap := _.inner.hsk_snapshot)
-            (if (tp := snap.peer_transport_params)
-                @intCast(@min(tp.max_datagram_frame_size -| DATAGRAM_FRAME_OVERHEAD, DATAGRAM_PAYLOAD_BUDGET))
-            else
-                0)
-        else
-            0;
         if (st := _.state) {
-            st.handshake_completed = 1;
-            st.max_datagram_size = max_dg;
             if (is_http) {
                 st.headers_supported = 1;
                 st.priority_supported = 1;
@@ -1389,10 +1405,10 @@ pub @c struct QuicSession {
             }
         }
 
-        const verify_client = if (ep := _.endpoint_ptr) ep.verifyClient() else false;
-        const cert_ok = !_.is_server || !verify_client || have_peer_cert;
-        if (!cert_ok) {
+        const final_cert_ok = !_.is_server || !verify_client || have_peer_cert;
+        if (!final_cert_ok) {
             _.peer_cert_rejected = true;
+            if (st := _.state) st.stream_open_allowed = 0;
             if (!_.destroyed && _.conn != null) {
                 if (*prev := _.inner.self_close) prev.~init();
                 _.inner.self_close = CloseSpec{
@@ -1980,7 +1996,25 @@ struct MappedConnStatus {
     reason: ([]u8)?,
 }
 
+fn parseTlsAlertCode(msg: ([]u8)?): u64? {
+    const m = msg ?? return null;
+    const prefix = "TLS alert ";
+    if (!std.mem.startsWith(u8, m, prefix)) return null;
+    const rest = m[prefix.len..];
+    let end: usize = 0;
+    while (end < rest.len && rest[end] >= '0' && rest[end] <= '9') : (end += 1) {}
+    if (end == 0) return null;
+    const alert = std.fmt.parseInt(u64, rest[0..end], 10) catch return null;
+    if (alert > 255) return null;
+    return 0x100 + alert;
+}
+
 fn mapConnStatus(status: c_int, msg: ([]u8)?, handshake_reported: bool): MappedConnStatus {
+    if (status == ffi.LSCONN_ST_ERROR || status == ffi.LSCONN_ST_VERNEG_FAILURE) {
+        if (alert_code := parseTlsAlertCode(msg)) {
+            return MappedConnStatus{ .error_type = 0, .code = alert_code, .reason = msg };
+        }
+    }
     if (status == ffi.LSCONN_ST_TIMED_OUT && !handshake_reported) {
         if (m := msg) bun.freeSensitive(bun.default_allocator, m);
         return MappedConnStatus{

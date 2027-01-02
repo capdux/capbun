@@ -68,6 +68,41 @@ fn isValidObjectKey(key: *const RESPValue): bool {
     };
 }
 
+fn hasBinaryKey(value: *const RESPValue): bool {
+    switch (value.*) {
+        .Map => |entries| {
+            let i: usize = 0;
+            while (i < entries.len) : (i += 1) {
+                if (!isValidObjectKey(&entries[i].key) || hasBinaryKey(&entries[i].value)) return true;
+            }
+            return false;
+        },
+        .Array => |items| {
+            let i: usize = 0;
+            while (i < items.len) : (i += 1) {
+                if (hasBinaryKey(&items[i])) return true;
+            }
+            return false;
+        },
+        .Set => |items| {
+            let i: usize = 0;
+            while (i < items.len) : (i += 1) {
+                if (hasBinaryKey(&items[i])) return true;
+            }
+            return false;
+        },
+        .Push => |push| {
+            let i: usize = 0;
+            while (i < push.data.len) : (i += 1) {
+                if (hasBinaryKey(&push.data[i])) return true;
+            }
+            return false;
+        },
+        .Attribute => |attribute| return hasBinaryKey(attribute.value),
+        else => return false,
+    }
+}
+
 pub fn respValueToJS(resp_val: *RESPValue, globalObject: *jsc.JSGlobalObject): bun.JSError!jsc.JSValue {
     return respValueToJSWithOptions(resp_val, globalObject, {});
 }
@@ -75,13 +110,14 @@ pub fn respValueToJS(resp_val: *RESPValue, globalObject: *jsc.JSGlobalObject): b
 pub struct ToJSOptions {
     pub return_as_buffer: bool = false,
     pub return_cursor_as_string: bool = false,
+    pub return_raw_buffer: bool = false,
 }
 
-fn valkeyStrToJSValue(globalObject: *jsc.JSGlobalObject, str: *[]const u8, options: *const ToJSOptions): bun.JSError!jsc.JSValue {
-    if (options.return_as_buffer) {
-        return (jsc.ArrayBuffer.createBuffer(globalObject, str.*))?;
+fn valkeyBytesToJSValue(globalObject: *jsc.JSGlobalObject, str: []const u8, as_buffer: bool): bun.JSError!jsc.JSValue {
+    if (as_buffer) {
+        return (jsc.ArrayBuffer.createBuffer(globalObject, str))?;
     } else {
-        return bun.String.createUTF8ForJS(globalObject, str.*);
+        return bun.String.createUTF8ForJS(globalObject, str);
     }
 }
 
@@ -93,14 +129,46 @@ fn isDecimalInteger(str: []const u8): bool {
     return true;
 }
 
+fn mapKeyAsInvalidBytes(key: *const RESPValue): ([]const u8)? {
+    switch (key.*) {
+        .SimpleString => |bytes| {
+            if (!std.unicode.utf8ValidateSlice(bytes)) return bytes;
+            return null;
+        },
+        .BigNumber => |bytes| {
+            if (!std.unicode.utf8ValidateSlice(bytes)) return bytes;
+            return null;
+        },
+        .Error => |bytes| {
+            if (!std.unicode.utf8ValidateSlice(bytes)) return bytes;
+            return null;
+        },
+        else => return null,
+    }
+}
+
 pub fn respValueToJSWithOptions(resp_val: *RESPValue, globalObject: *jsc.JSGlobalObject, options: ToJSOptions): bun.JSError!jsc.JSValue {
+    if (options.return_as_buffer && !options.return_raw_buffer && hasBinaryKey(resp_val)) {
+        const pairs = (respValueToJSInner(resp_val, globalObject, options, true))?;
+        return globalObject.throwValue(binaryKeyError(globalObject, pairs));
+    }
+    return respValueToJSInner(resp_val, globalObject, options, false);
+}
+
+fn respValueToJSInner(resp_val: *RESPValue, globalObject: *jsc.JSGlobalObject, options: ToJSOptions, maps_as_pairs: bool): bun.JSError!jsc.JSValue {
+    const keeps_bytes = options.return_as_buffer || options.return_raw_buffer;
+    const child_options = ToJSOptions{
+        return_as_buffer: options.return_as_buffer,
+        return_cursor_as_string: false,
+        return_raw_buffer: options.return_raw_buffer,
+    };
     switch (resp_val.*) {
-        .SimpleString => |*str| return valkeyStrToJSValue(globalObject, str, &options),
+        .SimpleString => |str| return valkeyBytesToJSValue(globalObject, str, options.return_raw_buffer),
         .Error => |str| return valkeyErrorToJS(globalObject, str, protocol.RedisError.ServerError),
         .Integer => |int| return jsc.JSValue.jsNumber(int),
-        .BulkString => |*maybe_str| {
-            if (maybe_str.* != null) {
-                return valkeyStrToJSValue(globalObject, unsafe { &(maybe_str.*.?) }, &options);
+        .BulkString => |maybe_str| {
+            if (str := maybe_str) {
+                return valkeyBytesToJSValue(globalObject, str, keeps_bytes);
             } else {
                 return jsc.JSValue.jsNull();
             }
@@ -109,11 +177,11 @@ pub fn respValueToJSWithOptions(resp_val: *RESPValue, globalObject: *jsc.JSGloba
             let js_array = (jsc.JSValue.createEmptyArray(globalObject, array.len))?;
             let i: usize = 0;
             while (i < array.len) {
-                let item_options = ToJSOptions{ return_as_buffer: options.return_as_buffer };
-                if (i == 0 && options.return_cursor_as_string) {
-                    item_options.return_as_buffer = false;
+                let item_options = child_options;
+                if (i == 0 && options.return_cursor_as_string && array[i] == .BulkString) {
+                    item_options = ToJSOptions{};
                 }
-                const js_item = (respValueToJSWithOptions(&array[i], globalObject, item_options))?;
+                const js_item = (respValueToJSInner(&array[i], globalObject, item_options, maps_as_pairs))?;
                 (js_array.putIndex(globalObject, @intCast(i), js_item))?;
                 i += 1;
             }
@@ -122,33 +190,34 @@ pub fn respValueToJSWithOptions(resp_val: *RESPValue, globalObject: *jsc.JSGloba
         .Null => return jsc.JSValue.jsNull(),
         .Double => |d| return jsc.JSValue.jsNumber(d),
         .Boolean => |b| return jsc.JSValue.jsBoolean(b),
-        .VerbatimString => |*verbatim| return valkeyStrToJSValue(globalObject, &verbatim.content, &options),
+        .VerbatimString => |verbatim| return valkeyBytesToJSValue(globalObject, verbatim.content, keeps_bytes),
         .Map => |entries| {
-            let k: usize = 0;
-            while (k < entries.len) : (k += 1) {
-                if (!isValidObjectKey(&entries[k].key)) {
-                    let pairs = (jsc.JSValue.createEmptyArray(globalObject, entries.len))?;
-                    let i: usize = 0;
-                    while (i < entries.len) : (i += 1) {
-                        const entry = &entries[i];
-                        let pair = (jsc.JSValue.createEmptyArray(globalObject, 2))?;
-                        const key_opts = ToJSOptions{ return_as_buffer: !isValidObjectKey(&entry.key) };
-                        const js_key = (respValueToJSWithOptions(&entry.key, globalObject, key_opts))?;
-                        const js_value = (respValueToJSWithOptions(&entry.value, globalObject, options))?;
-                        (pair.putIndex(globalObject, 0, js_key))?;
-                        (pair.putIndex(globalObject, 1, js_value))?;
-                        (pairs.putIndex(globalObject, @intCast(i), pair))?;
+            if (maps_as_pairs) {
+                let pairs = (jsc.JSValue.createEmptyArray(globalObject, entries.len))?;
+                let i: usize = 0;
+                while (i < entries.len) : (i += 1) {
+                    const entry = &entries[i];
+                    let pair = (jsc.JSValue.createEmptyArray(globalObject, 2))?;
+                    let js_key: jsc.JSValue = undefined;
+                    if (raw_bytes := mapKeyAsInvalidBytes(&entry.key)) {
+                        js_key = (jsc.ArrayBuffer.createBuffer(globalObject, raw_bytes))?;
+                    } else {
+                        js_key = (respValueToJSInner(&entry.key, globalObject, child_options, true))?;
                     }
-                    return globalObject.throwValue(binaryKeyError(globalObject, pairs));
+                    const js_value = (respValueToJSInner(&entry.value, globalObject, child_options, true))?;
+                    (pair.putIndex(globalObject, 0, js_key))?;
+                    (pair.putIndex(globalObject, 1, js_value))?;
+                    (pairs.putIndex(globalObject, @intCast(i), pair))?;
                 }
+                return pairs;
             }
             let js_obj = jsc.JSValue.createEmptyObjectWithNullPrototype(globalObject);
             let i: usize = 0;
             while (i < entries.len) {
                 const entry = &entries[i];
-                const js_key = (respValueToJSWithOptions(&entry.key, globalObject, {}))?;
+                const js_key = (respValueToJSInner(&entry.key, globalObject, {}, false))?;
                 let key_guard = DerefGuard(bun.String){ .val = (js_key.toBunString(globalObject))? };
-                const js_value = (respValueToJSWithOptions(&entry.value, globalObject, options))?;
+                const js_value = (respValueToJSInner(&entry.value, globalObject, child_options, false))?;
 
                 (js_obj.putMayBeIndex(globalObject, &key_guard.val, js_value))?;
                 i += 1;
@@ -159,7 +228,7 @@ pub fn respValueToJSWithOptions(resp_val: *RESPValue, globalObject: *jsc.JSGloba
             let js_array = (jsc.JSValue.createEmptyArray(globalObject, set.len))?;
             let i: usize = 0;
             while (i < set.len) {
-                const js_item = (respValueToJSWithOptions(&set[i], globalObject, options))?;
+                const js_item = (respValueToJSInner(&set[i], globalObject, child_options, maps_as_pairs))?;
                 (js_array.putIndex(globalObject, @intCast(i), js_item))?;
                 i += 1;
             }
@@ -168,7 +237,7 @@ pub fn respValueToJSWithOptions(resp_val: *RESPValue, globalObject: *jsc.JSGloba
         .Attribute => |attribute| {
             // For now, we just return the value and ignore attributes
             // In the future, we could attach the attributes as a hidden property
-            return (respValueToJSWithOptions(attribute.value, globalObject, options))?;
+            return (respValueToJSInner(attribute.value, globalObject, options, maps_as_pairs))?;
         },
         .Push => |push| {
             let js_obj = jsc.JSValue.createEmptyObjectWithNullPrototype(globalObject);
@@ -181,7 +250,7 @@ pub fn respValueToJSWithOptions(resp_val: *RESPValue, globalObject: *jsc.JSGloba
             let data_array = (jsc.JSValue.createEmptyArray(globalObject, push.data.len))?;
             let i: usize = 0;
             while (i < push.data.len) {
-                const js_item = (respValueToJSWithOptions(&push.data[i], globalObject, options))?;
+                const js_item = (respValueToJSInner(&push.data[i], globalObject, child_options, maps_as_pairs))?;
                 (data_array.putIndex(globalObject, @intCast(i), js_item))?;
                 i += 1;
             }
@@ -190,10 +259,8 @@ pub fn respValueToJSWithOptions(resp_val: *RESPValue, globalObject: *jsc.JSGloba
             return js_obj;
         },
         .BigNumber => |str| {
-            if (options.return_as_buffer) return (jsc.ArrayBuffer.createBuffer(globalObject, str))?;
+            if (options.return_raw_buffer) return (jsc.ArrayBuffer.createBuffer(globalObject, str))?;
             if (isDecimalInteger(str)) {
-                const parsed_opt: i64? = std.fmt.parseInt(i64, str, 10) catch null;
-                if (int_val := parsed_opt) return jsc.JSValue.fromInt64NoTruncate(globalObject, int_val);
                 const js_str = (bun.String.createUTF8ForJS(globalObject, str))?;
                 const ctor_opt: jsc.JSValue? = (globalObject.toJSValue().get(globalObject, "BigInt") catch null) ?? null;
                 if (bigint_ctor := ctor_opt) {

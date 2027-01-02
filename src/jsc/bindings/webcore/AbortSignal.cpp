@@ -39,6 +39,7 @@
 #include <wtf/TZoneMallocInlines.h>
 #include <JavaScriptCore/Exception.h>
 #include <JavaScriptCore/JSCast.h>
+#include <JavaScriptCore/TopExceptionScope.h>
 
 namespace WebCore {
 
@@ -186,45 +187,69 @@ static bool isTerminatingScript(ScriptExecutionContext* context)
     return vm.hasPendingTerminationException() || (vm.hasTerminationRequest() && !vm.traps().isDeferringTermination());
 }
 
+static bool takeTerminationException(JSC::JSGlobalObject* globalObject)
+{
+    if (!globalObject)
+        return false;
+    auto& vm = globalObject->vm();
+    bool terminated = false;
+    if (vm.hasPendingTerminationException()) {
+        DECLARE_TOP_EXCEPTION_SCOPE(vm).clearException();
+        terminated = true;
+    }
+    if (vm.hasTerminationRequest() && !vm.traps().isDeferringTermination())
+        terminated = true;
+    return terminated;
+}
+
+static void ensureTerminationException(JSC::JSGlobalObject* globalObject)
+{
+    if (!globalObject)
+        return;
+    auto& vm = globalObject->vm();
+    if (!vm.hasPendingTerminationException())
+        vm.throwTerminationException();
+}
+
 void AbortSignal::runAbortSteps()
 {
     auto* context = scriptExecutionContext();
-    auto reason = context && context->jsGlobalObject() ? jsReason(*context->jsGlobalObject()) : m_reason.getValue();
+    auto* globalObject = context ? context->jsGlobalObject() : nullptr;
+
+    // Temporarily clear any pending TerminationException while materializing
+    // the abort reason so DOMException allocation does not fail or trip
+    // exception checks, then restore it before native callbacks run so
+    // native followers cannot invoke user JS.
+    bool terminated = takeTerminationException(globalObject);
+    auto reason = globalObject ? jsReason(*globalObject) : m_reason.getValue();
     ASSERT(reason);
+    if (terminated)
+        ensureTerminationException(globalObject);
 
     auto callbacks = std::exchange(m_native_callbacks, {});
     for (auto callback : callbacks) {
+        if (terminated || isTerminatingScript(context)) {
+            terminated = true;
+            ensureTerminationException(globalObject);
+        }
         const auto [ctx, func] = callback;
         func(ctx, JSC::JSValue::encode(reason));
+    }
+
+    if (isTerminatingScript(context)) {
+        terminated = true;
+        ensureTerminationException(globalObject);
     }
 
     // 1. For each algorithm of signal's abort algorithms: run algorithm.
     //    2. Empty signal's abort algorithms. (std::exchange empties)
     auto algorithms = std::exchange(m_algorithms, {});
-    for (size_t i = 0; i < algorithms.size(); ++i) {
-        if (isTerminatingScript(context)) {
-            Vector<std::pair<uint32_t, Algorithm>> remainingAlgs;
-            for (size_t j = i; j < algorithms.size(); ++j)
-                remainingAlgs.append(WTF::move(algorithms[j]));
-            Vector<std::pair<uint32_t, Ref<AbortAlgorithm>>> abortAlgorithms;
-            {
-                Locker locker { m_abortAlgorithmsLock };
-                abortAlgorithms = std::exchange(m_abortAlgorithms, {});
-            }
-            EventListenerVector snapshottedListeners = eventListeners(eventNames().abortEvent);
-            context->postTask([self = Ref<AbortSignal>(*this), reasonVal = JSC::Strong<JSC::Unknown>(context->vm(), reason), algs = WTF::move(remainingAlgs), abortAlgs = WTF::move(abortAlgorithms), listeners = WTF::move(snapshottedListeners)](ScriptExecutionContext&) mutable {
-                auto r = reasonVal.get();
-                for (auto& alg : algs)
-                    alg.second(r);
-                for (auto& pair : abortAlgs)
-                    pair.second->handleEvent(r);
-                if (!listeners.isEmpty())
-                    self->innerInvokeEventListeners(Event::create(eventNames().abortEvent, Event::CanBubble::No, Event::IsCancelable::No).get(), WTF::move(listeners), EventInvokePhase::Bubbling);
-                self->setIsFiringEventListeners(false);
-            });
-            return;
+    for (auto& algorithm : algorithms) {
+        if (terminated || isTerminatingScript(context)) {
+            terminated = true;
+            ensureTerminationException(globalObject);
         }
-        algorithms[i].second(reason);
+        algorithm.second(reason);
     }
 
     Vector<std::pair<uint32_t, Ref<AbortAlgorithm>>> abortAlgorithms;
@@ -232,28 +257,24 @@ void AbortSignal::runAbortSteps()
         Locker locker { m_abortAlgorithmsLock };
         abortAlgorithms = std::exchange(m_abortAlgorithms, {});
     }
-    for (size_t i = 0; i < abortAlgorithms.size(); ++i) {
-        if (isTerminatingScript(context)) {
-            Vector<std::pair<uint32_t, Ref<AbortAlgorithm>>> remainingAbortAlgs;
-            for (size_t j = i; j < abortAlgorithms.size(); ++j)
-                remainingAbortAlgs.append(WTF::move(abortAlgorithms[j]));
-            EventListenerVector snapshottedListeners = eventListeners(eventNames().abortEvent);
-            context->postTask([self = Ref<AbortSignal>(*this), reasonVal = JSC::Strong<JSC::Unknown>(context->vm(), reason), abortAlgs = WTF::move(remainingAbortAlgs), listeners = WTF::move(snapshottedListeners)](ScriptExecutionContext&) mutable {
-                auto r = reasonVal.get();
-                for (auto& pair : abortAlgs)
-                    pair.second->handleEvent(r);
-                if (!listeners.isEmpty())
-                    self->innerInvokeEventListeners(Event::create(eventNames().abortEvent, Event::CanBubble::No, Event::IsCancelable::No).get(), WTF::move(listeners), EventInvokePhase::Bubbling);
-                self->setIsFiringEventListeners(false);
-            });
-            return;
+
+    if (!terminated && !isTerminatingScript(context)) {
+        for (auto& pair : abortAlgorithms) {
+            if (isTerminatingScript(context)) {
+                terminated = true;
+                break;
+            }
+            pair.second->handleEvent(reason);
         }
-        abortAlgorithms[i].second->handleEvent(reason);
     }
 
     // 3. Fire an event named abort at signal.
-    if (hasEventListeners(eventNames().abortEvent))
+    if (!terminated && !isTerminatingScript(context) && hasEventListeners(eventNames().abortEvent))
         dispatchEvent(Event::create(eventNames().abortEvent, Event::CanBubble::No, Event::IsCancelable::No));
+
+    if (terminated || isTerminatingScript(context))
+        ensureTerminationException(globalObject);
+
     setIsFiringEventListeners(false);
 }
 
@@ -263,6 +284,8 @@ void AbortSignal::signalAbort(JSC::JSValue reason)
     // 1. If signal’s aborted flag is set, then return.
     if (aborted())
         return;
+
+    Ref<AbortSignal> protectedThis(*this);
 
     // signalAbort() is the sole path for releasing the extra ref that
     // timeout() took — for ALL abort paths, including when the timer fires
@@ -288,47 +311,8 @@ void AbortSignal::signalAbort(JSC::JSValue reason)
     runAbortSteps();
 
     // 6. For each dependentSignal of dependentSignalsToAbort, run the abort steps for dependentSignal.
-    auto* context = scriptExecutionContext();
-    for (size_t i = 0; i < dependentSignalsToAbort.size(); ++i) {
-        if (isTerminatingScript(context)) {
-            Vector<std::pair<Ref<AbortSignal>, EventListenerVector>> remaining;
-            for (size_t j = i; j < dependentSignalsToAbort.size(); ++j) {
-                auto& dep = dependentSignalsToAbort[j];
-                auto depReason = dep->m_reason.getValue();
-                for (auto callback : std::exchange(dep->m_native_callbacks, {})) {
-                    const auto [ctxCb, func] = callback;
-                    func(ctxCb, JSC::JSValue::encode(depReason));
-                }
-                EventListenerVector snap = dep->eventListeners(eventNames().abortEvent);
-                remaining.append({ WTF::move(dep), WTF::move(snap) });
-            }
-            context->postTask([rest = WTF::move(remaining)](ScriptExecutionContext&) mutable {
-                for (auto& entry : rest) {
-                    auto& dep = entry.first;
-                    auto* ctx = dep->scriptExecutionContext();
-                    auto r = ctx && ctx->jsGlobalObject() ? dep->jsReason(*ctx->jsGlobalObject()) : dep->m_reason.getValue();
-                    for (auto callback : std::exchange(dep->m_native_callbacks, {})) {
-                        const auto [ctxCb, func] = callback;
-                        func(ctxCb, JSC::JSValue::encode(r));
-                    }
-                    for (auto& alg : std::exchange(dep->m_algorithms, {}))
-                        alg.second(r);
-                    Vector<std::pair<uint32_t, Ref<AbortAlgorithm>>> abortAlgs;
-                    {
-                        Locker locker { dep->m_abortAlgorithmsLock };
-                        abortAlgs = std::exchange(dep->m_abortAlgorithms, {});
-                    }
-                    for (auto& pair : abortAlgs)
-                        pair.second->handleEvent(r);
-                    if (!entry.second.isEmpty())
-                        dep->innerInvokeEventListeners(Event::create(eventNames().abortEvent, Event::CanBubble::No, Event::IsCancelable::No).get(), WTF::move(entry.second), EventInvokePhase::Bubbling);
-                    dep->setIsFiringEventListeners(false);
-                }
-            });
-            break;
-        }
-        dependentSignalsToAbort[i]->runAbortSteps();
-    }
+    for (auto& dependentSignal : dependentSignalsToAbort)
+        dependentSignal->runAbortSteps();
 
     // Release the extra ref from timeout() now that all abort work is done.
     if (hadTimeout)
@@ -341,8 +325,12 @@ void AbortSignal::signalAbort(JSC::JSGlobalObject* globalObject, CommonAbortReas
     if (aborted())
         return;
 
+    bool terminated = takeTerminationException(globalObject);
     m_commonReason = reason;
-    signalAbort(toJS(globalObject, reason));
+    JSC::JSValue jsReasonValue = toJS(globalObject, reason);
+    if (terminated)
+        ensureTerminationException(globalObject);
+    signalAbort(jsReasonValue);
 }
 
 void AbortSignal::cleanNativeBindings(void* ref)

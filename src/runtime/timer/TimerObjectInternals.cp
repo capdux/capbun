@@ -78,6 +78,7 @@ export class TimerObjectInternals {
     this_value: jsc.JSRef = .empty();
     flags: TimerObjectFlags = .{};
     generation: u32 = 0;
+    hot_reload_counter: u32 = 0;
 
     pub const Flags = TimerObjectFlags;
 
@@ -375,6 +376,7 @@ export class TimerObjectInternals {
             .flags = .{ .kind = kind, .epoch = vm.timer.epoch },
             .interval = interval,
             .generation = vm.test_isolation_generation,
+            .hot_reload_counter = vm.hot_reload_counter,
             .this_value = .empty(),
         };
 

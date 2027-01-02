@@ -2179,7 +2179,10 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                 if (exp_ent.var_id != wire_records.NONE) var_total += 1;
             }
             export_total += @as(u64, @intCast(vl.exports.items.len));
-            for (dep_path of vl.dep_paths.items) {
+            let dpi_r: usize = 0;
+            while (dpi_r < vl.dep_paths.items.len) : (dpi_r += 1) {
+                if (dpi_r < vl.dep_is_static.items.len && !vl.dep_is_static.items[dpi_r]) continue;
+                const dep_path = vl.dep_paths.items[dpi_r];
                 let pmi_r: usize = 0;
                 while (pmi_r < mod_count) : (pmi_r += 1) {
                     if (std.mem.eql(u8, output.program.modules.items[pmi_r].path.items, dep_path)) {
@@ -2284,7 +2287,10 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
             mod_rec.setFunctionSource(fn_src_offsets[mi], fn_src_lens[mi]);
         }
         let mod_req_count: u32 = 0;
-        for (dep_path of lowered.dep_paths.items) {
+        let dpi: usize = 0;
+        while (dpi < lowered.dep_paths.items.len) : (dpi += 1) {
+            if (dpi < lowered.dep_is_static.items.len && !lowered.dep_is_static.items[dpi]) continue;
+            const dep_path = lowered.dep_paths.items[dpi];
             if (target_mod_u32 := path_to_mod_id.get(dep_path)) {
                 const rrec = wire_records.ModuleRequestRecord.importEval(target_mod_u32);
                 sections.pushRecords(.ModuleRequests, rrec.words[0..wire_records.MODULE_REQUEST_WORDS], 1)?;
@@ -2363,7 +2369,49 @@ pub fn encodeLoweredModules(allocator: std.mem.Allocator, output: *const FrontEn
                         s_remap[@as(usize, exp_ent.reexport_name_str_id)]
                     else
                         exp_sid;
-                    const erec = wire_records.ModuleExportRecord.indirect(exp_sid, target_mod_id, imp_sid);
+                    // Resolve SourceText re-export chains to the target module's VariableId.
+                    // JSC AOT requires SourceText re-exports to reference the target Variable
+                    // (ModuleExportKind::Indirect is only valid for non-SourceText targets).
+                    let resolved_var_id: u32 = wire_records.NONE;
+                    let cur_mod_id: u32 = target_mod_id;
+                    let cur_name: []const u8 = if (exp_ent.reexport_name_str_id != wire_records.NONE && @as(usize, exp_ent.reexport_name_str_id) < lowered.strings.items.len)
+                        lowered.stringSlice(exp_ent.reexport_name_str_id)
+                    else if (exp_ent.name_str_id != wire_records.NONE && @as(usize, exp_ent.name_str_id) < lowered.strings.items.len)
+                        lowered.stringSlice(exp_ent.name_str_id)
+                    else
+                        "";
+                    let hop: usize = 0;
+                    while (hop < mod_count && cur_mod_id != wire_records.NONE && @as(usize, cur_mod_id) < mod_count) : (hop += 1) {
+                        const target_l = &output.program.modules.items[@as(usize, cur_mod_id)].lowered.?;
+                        let matched = false;
+                        for (t_exp of target_l.exports.items) {
+                            const t_name: []const u8 = if (t_exp.name_str_id != wire_records.NONE && @as(usize, t_exp.name_str_id) < target_l.strings.items.len)
+                                target_l.stringSlice(t_exp.name_str_id)
+                            else
+                                "";
+                            if (!std.mem.eql(u8, t_name, cur_name)) continue;
+                            matched = true;
+                            if (t_exp.var_id != wire_records.NONE) {
+                                resolved_var_id = mod_var_bases[@as(usize, cur_mod_id)] + t_exp.var_id;
+                                cur_mod_id = wire_records.NONE;
+                            } else if (t_exp.reexport_dep_idx != wire_records.NONE && @as(usize, t_exp.reexport_dep_idx) < target_l.dep_paths.items.len) {
+                                const next_path = target_l.dep_paths.items[@as(usize, t_exp.reexport_dep_idx)];
+                                cur_mod_id = path_to_mod_id.get(next_path) ?? wire_records.NONE;
+                                cur_name = if (t_exp.reexport_name_str_id != wire_records.NONE && @as(usize, t_exp.reexport_name_str_id) < target_l.strings.items.len)
+                                    target_l.stringSlice(t_exp.reexport_name_str_id)
+                                else
+                                    t_name;
+                            } else {
+                                cur_mod_id = wire_records.NONE;
+                            }
+                            break;
+                        }
+                        if (!matched) break;
+                    }
+                    const erec = if (resolved_var_id != wire_records.NONE)
+                        wire_records.ModuleExportRecord.variable(exp_sid, resolved_var_id)
+                    else
+                        wire_records.ModuleExportRecord.indirect(exp_sid, target_mod_id, imp_sid);
                     sections.pushRecords(.ModuleExports, erec.words[0..wire_records.MODULE_EXPORT_WORDS], 1)?;
                 }
             }

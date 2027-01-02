@@ -339,6 +339,8 @@ pub struct Run {
     }
 
     static fn onUnhandledRejectionBeforeClose(vm: *jsc.VirtualMachine, _: *jsc.JSGlobalObject, value: jsc.JSValue) {
+        // `process.exit()` can come before the run ends by itself.
+        vm.exit_handler.exit_code = 1;
         vm.runErrorHandler(value, vm.onUnhandledRejectionExceptionList);
         run.any_unhandled = true;
     }
@@ -479,8 +481,7 @@ pub struct Run {
                 vm.globalExit();
             };
             if (promise.status() == .rejected) {
-                const handled = vm.uncaughtException(vm.global, promise.result(vm.global.vm()), true);
-                promise.setHandled();
+                const handled = reportRejectedEntryPoint(vm, promise);
                 vm.pending_internal_promise_reported_at = vm.hot_reload_counter;
 
                 if (vm.hot_reload != .none || handled) {
@@ -488,19 +489,7 @@ pub struct Run {
                     vm.eventLoop().tick();
                     vm.eventLoop().tickPossiblyForever();
                 } else {
-                    vm.exit_handler.exit_code = 1;
-                    vm.onExitWithOptions(false);
-
-                    if (run.any_unhandled) {
-                        printed_sourcemap_warning_and_version = true;
-                        bun.jsc.SavedSourceMap.MissingSourceMapNoteInfo.print();
-
-                        Output.prettyErrorln(
-                            "<r>\n<d>{s}<r>",
-                            .{Global.unhandled_error_bun_version_string},
-                        );
-                    }
-                    vm.globalExit();
+                    exitWithUnhandledNote(vm);
                 }
             }
 
@@ -559,51 +548,18 @@ pub struct Run {
                     vm.eventLoop().autoTickActive();
                 }
 
-                if (_.ctx.runtime_options.eval.eval_and_print) {
-                    const to_print = brk: {
-                        const result: jsc.JSValue = vm.entry_point_result.value.get() ?? .js_undefined;
-                        if (promise := result.asAnyPromise()) {
-                            switch (promise.status()) {
-                                .pending => {
-                                    result.then2(vm.global, .js_undefined, Bun__onResolveEntryPointResult, Bun__onRejectEntryPointResult) catch {}; // TODO: properly propagate exception upwards
-
-                                    vm.tick();
-                                    vm.eventLoop().autoTickActive();
-
-                                    while (vm.isEventLoopAlive()) {
-                                        vm.tick();
-                                        vm.eventLoop().autoTickActive();
-                                    }
-
-                                    break :brk result;
-                                },
-                                else => break :brk promise.result(vm.jsc_vm),
-                            }
-                        }
-
-                        break :brk result;
-                    };
-
-                    to_print.print(vm.global, .Log, .Log);
-                }
-
-                vm.onBeforeExit();
+                const prints = _.ctx.runtime_options.eval.eval_and_print;
+                let entry_is_pending = false;
                 if (p := vm.pendingInternalPromise()) {
-                    const main_path_opt: ([]const u8)? = if (vm.main.len > 0) vm.main else null;
-                    const eval_src_opt: ([]const u8)? = if (ctx.runtime_options.eval.script.len > 0) ctx.runtime_options.eval.script else null;
-                    unsettled_tla.reportUnsettledEntryPoint(
-                        unsafe { @ptrCast(vm.global) },
-                        p.status() == .pending,
-                        &vm.exit_handler.exit_code,
-                        vm.unhandled_error_counter,
-                        bun.cli.Arguments.Bun__Node__ProcessNoWarnings,
-                        main_path_opt,
-                        eval_src_opt,
-                        &unsettledTlaCollectCb,
-                        &unsettledTlaIsCompiled,
-                        &unsettledTlaReadFile,
-                        &unsettledTlaWriteError,
-                    );
+                    entry_is_pending = p.status() == .pending;
+                }
+                if (entry_is_pending) {
+                    unsettledEntryPoint(vm, _.ctx, prints);
+                } else {
+                    if (prints) {
+                        printEntryPointResult(vm);
+                    }
+                    vm.onBeforeExit();
                 }
             }
 
@@ -615,17 +571,17 @@ pub struct Run {
 
         vm.onUnhandledRejection = &onUnhandledRejectionBeforeClose;
         vm.global.handleRejectedPromises();
-        vm.onExitWithOptions(!run.any_unhandled && vm.unhandled_error_counter == 0);
+        const had_unhandled = run.any_unhandled;
+        if (had_unhandled) {
+            vm.exit_handler.exit_code = 1;
+        }
+        vm.onExitWithOptions(!had_unhandled && vm.unhandled_error_counter == 0);
 
-        if (_.any_unhandled && !printed_sourcemap_warning_and_version) {
-            _.vm.exit_handler.exit_code = 1;
-
-            bun.jsc.SavedSourceMap.MissingSourceMapNoteInfo.print();
-
-            Output.prettyErrorln(
-                "<r>\n<d>{s}<r>",
-                .{Global.unhandled_error_bun_version_string},
-            );
+        if (run.any_unhandled && !printed_sourcemap_warning_and_version) {
+            if (!had_unhandled) {
+                vm.exit_handler.exit_code = 1;
+            }
+            printUnhandledVersionNote();
         }
 
         bun.api.napi.fixDeadCodeElimination();
@@ -669,6 +625,135 @@ pub struct Run {
 struct OutputFlushGuard {
     ~init() {
         Output.flush();
+    }
+}
+
+noinline fn reportRejectedEntryPoint(vm: *jsc.VirtualMachine, promise: *jsc.JSInternalPromise): bool {
+    @branchHint(.cold);
+    const result = promise.result(vm.jsc_vm);
+    const is_rejection = !vm.entryPointIsCommonjs();
+    const handled = vm.uncaughtException(vm.global, result, is_rejection);
+    promise.setHandled();
+    return handled;
+}
+
+noinline fn printUnhandledVersionNote() {
+    @branchHint(.cold);
+    bun.jsc.SavedSourceMap.MissingSourceMapNoteInfo.print();
+    Output.prettyErrorln(
+        "<r>\n<d>{s}<r>",
+        .{Global.unhandled_error_bun_version_string},
+    );
+}
+
+noinline fn exitWithUnhandledNote(vm: *jsc.VirtualMachine): noreturn {
+    @branchHint(.cold);
+    vm.exit_handler.exit_code = 1;
+    vm.onExitWithOptions(false);
+    if (run.any_unhandled) {
+        printUnhandledVersionNote();
+    }
+    vm.globalExit();
+}
+
+fn printEntryPointResult(vm: *jsc.VirtualMachine) {
+    const to_print = brk: {
+        const result: jsc.JSValue = vm.entry_point_result.value.get() ?? .js_undefined;
+        if (promise := result.asAnyPromise()) {
+            switch (promise.status()) {
+                .pending => {
+                    result.then2(vm.global, .js_undefined, Bun__onResolveEntryPointResult, Bun__onRejectEntryPointResult) catch {}; // TODO: properly propagate exception upwards
+
+                    vm.tick();
+                    vm.eventLoop().wakeup();
+                    vm.eventLoop().autoTickActive();
+
+                    while (vm.isEventLoopAlive()) {
+                        vm.tick();
+                        vm.eventLoop().autoTickActive();
+                    }
+
+                    break :brk result;
+                },
+                else => break :brk promise.result(vm.jsc_vm),
+            }
+        }
+
+        break :brk result;
+    };
+
+    to_print.print(vm.global, .Log, .Log);
+}
+
+noinline fn unsettledEntryPoint(vm: *jsc.VirtualMachine, ctx: Command.Context, prints: bool) {
+    @branchHint(.cold);
+    const promise_opt = vm.pendingInternalPromise();
+    if (promise_opt == null) return;
+    const promise = promise_opt.?;
+    let is_reported = false;
+    let loop_was_alive = true;
+    while (loop_was_alive && vm.emitBeforeExit()) {
+        if (!is_reported && promise.status() == .rejected) {
+            is_reported = true;
+            if (!reportRejectedEntryPoint(vm, promise)) {
+                exitWithUnhandledNote(vm);
+            }
+            vm.tick();
+        }
+        loop_was_alive = vm.isEventLoopAlive();
+        let checkpoint_ticks: u32 = 0;
+        while (vm.isEventLoopAlive() || checkpoint_ticks < 16) {
+            if (!vm.isEventLoopAlive()) {
+                checkpoint_ticks += 1;
+            } else {
+                checkpoint_ticks = 0;
+            }
+            vm.tick();
+            if (!is_reported && promise.status() == .rejected) {
+                is_reported = true;
+                if (!reportRejectedEntryPoint(vm, promise)) {
+                    exitWithUnhandledNote(vm);
+                }
+                vm.tick();
+            }
+            if (vm.isEventLoopAlive()) {
+                vm.eventLoop().autoTick();
+                if (!is_reported && promise.status() == .rejected) {
+                    is_reported = true;
+                    if (!reportRejectedEntryPoint(vm, promise)) {
+                        exitWithUnhandledNote(vm);
+                    }
+                    vm.tick();
+                }
+                loop_was_alive = true;
+                checkpoint_ticks = 0;
+            }
+        }
+    }
+    switch (promise.status()) {
+        .pending => {
+            const main_path_opt: ([]const u8)? = if (vm.main.len > 0) vm.main else null;
+            const eval_src_opt: ([]const u8)? = if (ctx.runtime_options.eval.script.len > 0) ctx.runtime_options.eval.script else null;
+            unsettled_tla.reportUnsettledEntryPoint(
+                unsafe { @ptrCast(vm.global) },
+                true,
+                &vm.exit_handler.exit_code,
+                vm.unhandled_error_counter,
+                bun.cli.Arguments.Bun__Node__ProcessNoWarnings,
+                main_path_opt,
+                eval_src_opt,
+                &unsettledTlaCollectCb,
+                &unsettledTlaIsCompiled,
+                &unsettledTlaReadFile,
+                &unsettledTlaWriteError,
+            );
+        },
+        .fulfilled => {
+            if (prints) {
+                printEntryPointResult(vm);
+            }
+        },
+        .rejected => {},
     }
 }
 

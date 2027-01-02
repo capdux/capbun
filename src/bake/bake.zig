@@ -657,7 +657,15 @@ pub fn initTranspilerWithOptions(self: *Framework, arena: std.mem.Allocator, log
             out.options.env.disable_default_env_files = bundler_options.disable_default_env_files;
             out.options.force_node_env = (if ((mode == .development)) .development else .production);
             out.options.css_target = bundler_options.css_target;
+            const cli_args = bun.cli.Command.get().args;
+            if ((cli_args.tsconfig_override == null)) {
+                if (cli_args.jsx) |cli_jsx| {
+                    _ = &cli_jsx;
+                    out.options.jsx = try bun.options.JSX.Pragma.fromApi(cli_jsx, arena);
+                }
+            }
             out.options.jsx.development = (mode == .development);
+            out.options.jsx.stated.development = true;
             out.resolver.opts = out.options;
             _ = out.configureLinker();
             _ = try out.configureDefines();

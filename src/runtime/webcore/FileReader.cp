@@ -115,6 +115,15 @@ pub fn openFileBlobImpl(file: *Blob.Store.File): bun.sys.Maybe(FileReaderOpenedF
             is_nonblocking = false;
         }
 
+        if (is_nonblocking &&
+            !(file.is_atty ?? false) &&
+            !bun.S.ISFIFO(stat.mode) &&
+            !bun.S.ISSOCK(stat.mode) &&
+            !canBePolled(fd))
+        {
+            is_nonblocking = false;
+        }
+
         opened.pollable = bun.sys.isPollable(stat.mode) || is_nonblocking || (file.is_atty ?? false);
         if (bun.S.ISFIFO(stat.mode)) {
             opened.file_type = .pipe;
@@ -139,6 +148,22 @@ pub fn openFileBlobImpl(file: *Blob.Store.File): bun.sys.Maybe(FileReaderOpenedF
 
     opened.fd = fd;
     return .{ .result = opened };
+}
+
+fn canBePolled(fd: bun.FD): bool {
+    if (comptime !Environment.isLinux) return true;
+    const epoll_raw = std.os.linux.epoll_create1(std.os.linux.EPOLL.CLOEXEC);
+    if (std.os.linux.E.init(epoll_raw) != .SUCCESS) return true;
+    const epoll_fd: i32 = @intCast(epoll_raw);
+    defer * = std.os.linux.close(epoll_fd);
+    const EpollEvent = std.os.linux.epoll_event;
+    const EpollData = std.os.linux.epoll_data;
+    let ev = EpollEvent{
+        events: std.os.linux.EPOLL.IN | std.os.linux.EPOLL.HUP | std.os.linux.EPOLL.ERR,
+        data: EpollData{ u64: 0 },
+    };
+    const ctl_raw = std.os.linux.epoll_ctl(epoll_fd, std.os.linux.EPOLL.CTL_ADD, fd.cast(), &ev);
+    return std.os.linux.E.init(ctl_raw) != .PERM;
 }
 
 pub union(enum) Lazy {

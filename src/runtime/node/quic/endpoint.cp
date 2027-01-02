@@ -1081,9 +1081,7 @@ pub @c struct QuicEndpoint {
             _.inner.client_alpn = alpn_cstr;
         }
 
-        const tls_ctx = tls.TlsContext.init(config) catch {
-            return global.throw("Failed to initialize TLS context", .{});
-        };
+        const tls_ctx = tls.TlsContext.create(global, config)?;
         if (is_server) {
             if (*old := _.inner.server_tls) old.~init();
             _.inner.server_tls = tls_ctx;
@@ -1232,9 +1230,7 @@ pub @c struct QuicEndpoint {
                 ffi.lsquic_engine_destroy(_.client_engine.?);
                 _.client_engine = _.buildEngine(false, unsafe { &config }, options, global)?;
             } else {
-                const fresh = tls.TlsContext.init(unsafe { &config }) catch {
-                    return global.throw("Failed to initialize TLS context", .{});
-                };
+                const fresh = tls.TlsContext.create(global, unsafe { &config })?;
                 if (*old := _.inner.client_tls) old.~init();
                 _.inner.client_tls = fresh;
             }
@@ -1254,9 +1250,17 @@ pub @c struct QuicEndpoint {
 
         let ticket_bytes: []u8 = "";
         defer if (ticket_bytes.len > 0) bun.freeSensitive(bun.default_allocator, ticket_bytes);
-        if (!ticket_val.isEmptyOrUndefinedOrNull()) {
+        if (config.enable_early_data && !ticket_val.isEmptyOrUndefinedOrNull()) {
             if (ab := ticket_val.asArrayBuffer(global)) {
-                ticket_bytes = dupeBytes(ab.byteSlice());
+                const raw = ab.byteSlice();
+                if (ticket := tls.SessionTicket.parse(raw)) {
+                    if (_.inner.client_tls != null) {
+                        const tls_ctx = &_.inner.client_tls.?;
+                        if (tls_ctx.canResume(unsafe { &ticket }) && (!_.client_is_http || ticket.hasEnoughStreamsForHttp3())) {
+                            ticket_bytes = dupeBytes(raw);
+                        }
+                    }
+                }
             }
         }
 
@@ -1418,9 +1422,7 @@ fn buildSniContexts(
         if (config.alpn.items.len == 0) {
             config.alpn.appendSlice(alpn) catch bun.outOfMemory();
         }
-        const ctx = tls.TlsContext.init(unsafe { &config }) catch {
-            return global.ERR(.INVALID_ARG_VALUE, "tls: invalid SNI context", .{}).throw();
-        };
+        const ctx = tls.TlsContext.create(global, unsafe { &config })?;
         let replaced = false;
         for (*existing of out.items) {
             if (std.ascii.eqlIgnoreCase(existing.host, host)) {

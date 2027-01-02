@@ -194,6 +194,16 @@ pub fn __cp_deinit(self: *ImportedByGuard) void {
     }
 };
 
+pub const WithAttr = struct {
+    key: []const u8,
+    value: []const u8,
+};
+
+pub const ParsedJsStr = struct {
+    text: []const u8,
+    end: usize,
+};
+
 const string = []const u8;
 const StringList = std.array_list.Managed([]const u8);
 const StringJoiner = bun.StringJoiner;
@@ -221,34 +231,388 @@ pub fn sortPathOnlyLex(_: EmptySortCtx, a: PathOnly, b: PathOnly) bool {
         return std.mem.lessThan(u8, a.path, b.path);
 }
 
+pub fn isJsIdentChar(c: u8) bool {
+        return ((((((c >= 97) and (c <= 122)) or ((c >= 65) and (c <= 90))) or ((c >= 48) and (c <= 57))) or (c == 95)) or (c == 36));
+}
+
+pub fn skipWsAndComments(src: []const u8, start: usize) usize {
+        var i = start;
+        _ = &i;
+        while ((i < src.len)) {
+            const c = src[@as(usize, @intCast(i))];
+            if (((((c == 32) or (c == 9)) or (c == 10)) or (c == 13))) {
+                i = (i + 1);
+                continue;
+            }
+            if (((c == 47) and ((i + 1) < src.len))) {
+                if ((src[@as(usize, @intCast((i + 1)))] == 47)) {
+                    i = (i + 2);
+                    while (((i < src.len) and (src[@as(usize, @intCast(i))] != 10))) : (i = (i + 1)) {
+                    }
+                    continue;
+                }
+                if ((src[@as(usize, @intCast((i + 1)))] == 42)) {
+                    i = (i + 2);
+                    while ((((i + 1) < src.len) and (!((src[@as(usize, @intCast(i))] == 42) and (src[@as(usize, @intCast((i + 1)))] == 47))))) : (i = (i + 1)) {
+                    }
+                    if (((i + 1) < src.len)) {
+                        i = (i + 2);
+                    }
+                    continue;
+                }
+            }
+            break;
+        }
+        return i;
+}
+
+pub fn parseJsStringLit(allocator: std.mem.Allocator, src: []const u8, pos: usize) ?ParsedJsStr {
+        if ((pos >= src.len)) {
+            return null;
+        }
+        const quote = src[@as(usize, @intCast(pos))];
+        if (((quote != 34) and (quote != 39))) {
+            return null;
+        }
+        var i = (pos + 1);
+        _ = &i;
+        var has_escape = false;
+        _ = &has_escape;
+        while ((i < src.len)) {
+            const c = src[@as(usize, @intCast(i))];
+            if ((c == 92)) {
+                has_escape = true;
+                i = (i + 2);
+                continue;
+            }
+            if ((c == quote)) {
+                if ((!has_escape)) {
+                    return ParsedJsStr{ .text = src[(pos + 1)..i], .end = (i + 1) };
+                }
+                var out = std.array_list.Managed(u8).init(allocator);
+                _ = &out;
+                var j = (pos + 1);
+                _ = &j;
+                while ((j < i)) {
+                    if (((src[@as(usize, @intCast(j))] == 92) and ((j + 1) < i))) {
+                        j = (j + 1);
+                        const esc = src[@as(usize, @intCast(j))];
+                        j = (j + 1);
+                        if ((esc == 110)) {
+                            _ = (blk_catch_0: { break :blk_catch_0 ((out.append(10)) catch |__ce_0| { _ = &__ce_0; return null; }); });
+                        } else {
+                            if ((esc == 114)) {
+                                _ = (blk_catch_1: { break :blk_catch_1 ((out.append(13)) catch |__ce_1| { _ = &__ce_1; return null; }); });
+                            } else {
+                                if ((esc == 116)) {
+                                    _ = (blk_catch_2: { break :blk_catch_2 ((out.append(9)) catch |__ce_2| { _ = &__ce_2; return null; }); });
+                                } else {
+                                    if ((esc == 98)) {
+                                        _ = (blk_catch_3: { break :blk_catch_3 ((out.append(8)) catch |__ce_3| { _ = &__ce_3; return null; }); });
+                                    } else {
+                                        if ((esc == 102)) {
+                                            _ = (blk_catch_4: { break :blk_catch_4 ((out.append(12)) catch |__ce_4| { _ = &__ce_4; return null; }); });
+                                        } else {
+                                            if ((esc == 48)) {
+                                                _ = (blk_catch_5: { break :blk_catch_5 ((out.append(0)) catch |__ce_5| { _ = &__ce_5; return null; }); });
+                                            } else {
+                                                if ((((esc == 117) and (j < i)) and (src[@as(usize, @intCast(j))] == 123))) {
+                                                    j = (j + 1);
+                                                    const hex_start = j;
+                                                    while (((j < i) and (src[@as(usize, @intCast(j))] != 125))) : (j = (j + 1)) {
+                                                    }
+                                                    const cp = (blk_catch_6: { break :blk_catch_6 ((std.fmt.parseInt(u21, src[hex_start..j], 16)) catch |__ce_6| { _ = &__ce_6; return null; }); });
+                                                    if (((j < i) and (src[@as(usize, @intCast(j))] == 125))) {
+                                                        j = (j + 1);
+                                                    }
+                                                    var ubuf: [4]u8 = undefined;
+                                                    _ = &ubuf;
+                                                    const ulen = (blk_catch_7: { break :blk_catch_7 ((std.unicode.utf8Encode(cp, (&ubuf))) catch |__ce_7| { _ = &__ce_7; return null; }); });
+                                                    _ = (blk_catch_8: { break :blk_catch_8 ((out.appendSlice(ubuf[0..ulen])) catch |__ce_8| { _ = &__ce_8; return null; }); });
+                                                } else {
+                                                    if (((esc == 117) and ((j + 4) <= i))) {
+                                                        const cp = (blk_catch_9: { break :blk_catch_9 ((std.fmt.parseInt(u21, src[j..(j + 4)], 16)) catch |__ce_9| { _ = &__ce_9; return null; }); });
+                                                        j = (j + 4);
+                                                        var ubuf: [4]u8 = undefined;
+                                                        _ = &ubuf;
+                                                        const ulen = (blk_catch_10: { break :blk_catch_10 ((std.unicode.utf8Encode(cp, (&ubuf))) catch |__ce_10| { _ = &__ce_10; return null; }); });
+                                                        _ = (blk_catch_11: { break :blk_catch_11 ((out.appendSlice(ubuf[0..ulen])) catch |__ce_11| { _ = &__ce_11; return null; }); });
+                                                    } else {
+                                                        if (((esc == 120) and ((j + 2) <= i))) {
+                                                            const cp = (blk_catch_12: { break :blk_catch_12 ((std.fmt.parseInt(u21, src[j..(j + 2)], 16)) catch |__ce_12| { _ = &__ce_12; return null; }); });
+                                                            j = (j + 2);
+                                                            var ubuf: [4]u8 = undefined;
+                                                            _ = &ubuf;
+                                                            const ulen = (blk_catch_13: { break :blk_catch_13 ((std.unicode.utf8Encode(cp, (&ubuf))) catch |__ce_13| { _ = &__ce_13; return null; }); });
+                                                            _ = (blk_catch_14: { break :blk_catch_14 ((out.appendSlice(ubuf[0..ulen])) catch |__ce_14| { _ = &__ce_14; return null; }); });
+                                                        } else {
+                                                            _ = (blk_catch_15: { break :blk_catch_15 ((out.append(esc)) catch |__ce_15| { _ = &__ce_15; return null; }); });
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        _ = (blk_catch_16: { break :blk_catch_16 ((out.append(src[@as(usize, @intCast(j))])) catch |__ce_16| { _ = &__ce_16; return null; }); });
+                        j = (j + 1);
+                    }
+                }
+                return ParsedJsStr{ .text = out.items, .end = (i + 1) };
+            }
+            i = (i + 1);
+        }
+        return null;
+}
+
+pub fn parseAttrObject(allocator: std.mem.Allocator, src: []const u8, start: usize) ?[]const WithAttr {
+        if (((start >= src.len) or (src[@as(usize, @intCast(start))] != 123))) {
+            return null;
+        }
+        var i = (start + 1);
+        _ = &i;
+        var attrs = std.array_list.Managed(WithAttr).init(allocator);
+        _ = &attrs;
+        while (true) {
+            i = skipWsAndComments(src, i);
+            if ((i >= src.len)) {
+                return null;
+            }
+            if ((src[@as(usize, @intCast(i))] == 125)) {
+                return attrs.items;
+            }
+            var key: []const u8 = "";
+            _ = &key;
+            if (((src[@as(usize, @intCast(i))] == 34) or (src[@as(usize, @intCast(i))] == 39))) {
+                const parsed_k = ((parseJsStringLit(allocator, src, i)) orelse { return null; });
+                key = parsed_k.text;
+                i = parsed_k.end;
+            } else {
+                const kstart = i;
+                while (((i < src.len) and isJsIdentChar(src[@as(usize, @intCast(i))]))) : (i = (i + 1)) {
+                }
+                if ((i == kstart)) {
+                    return null;
+                }
+                key = src[kstart..i];
+            }
+            i = skipWsAndComments(src, i);
+            if (((i >= src.len) or (src[@as(usize, @intCast(i))] != 58))) {
+                return null;
+            }
+            i = skipWsAndComments(src, (i + 1));
+            const parsed_v = ((parseJsStringLit(allocator, src, i)) orelse { return null; });
+            i = parsed_v.end;
+            _ = (blk_catch_17: { break :blk_catch_17 ((attrs.append(WithAttr{ .key = key, .value = parsed_v.text })) catch |__ce_17| { _ = &__ce_17; return null; }); });
+            i = skipWsAndComments(src, i);
+            if (((i < src.len) and (src[@as(usize, @intCast(i))] == 44))) {
+                i = (i + 1);
+                continue;
+            }
+            if (((i < src.len) and (src[@as(usize, @intCast(i))] == 125))) {
+                return attrs.items;
+            }
+            return null;
+        }
+}
+
+pub fn skipJsValue(src: []const u8, start: usize) usize {
+        var i = start;
+        _ = &i;
+        var depth: usize = 0;
+        _ = &depth;
+        while ((i < src.len)) {
+            const c = src[@as(usize, @intCast(i))];
+            if ((((c == 34) or (c == 39)) or (c == 96))) {
+                const q = c;
+                i = (i + 1);
+                while ((i < src.len)) {
+                    if ((src[@as(usize, @intCast(i))] == 92)) {
+                        i = (i + 2);
+                        continue;
+                    }
+                    if ((src[@as(usize, @intCast(i))] == q)) {
+                        i = (i + 1);
+                        break;
+                    }
+                    i = (i + 1);
+                }
+                continue;
+            }
+            if ((((c == 123) or (c == 91)) or (c == 40))) {
+                depth = (depth + 1);
+                i = (i + 1);
+                continue;
+            }
+            if ((((c == 125) or (c == 93)) or (c == 41))) {
+                if ((depth == 0)) {
+                    return i;
+                }
+                depth = (depth - 1);
+                i = (i + 1);
+                continue;
+            }
+            if (((c == 44) and (depth == 0))) {
+                return i;
+            }
+            i = (i + 1);
+        }
+        return i;
+}
+
+pub fn extractWrittenImportAttributes(allocator: std.mem.Allocator, contents: []const u8, range: bun.logger.Range) []const WithAttr {
+        var empty: [0]WithAttr = undefined;
+        _ = &empty;
+        if (((range.loc.start < 0) or (range.len <= 0))) {
+            return empty[0..0];
+        }
+        const end_pos: usize = @intCast((range.loc.start + range.len));
+        if ((end_pos >= contents.len)) {
+            return empty[0..0];
+        }
+        var i = skipWsAndComments(contents, end_pos);
+        _ = &i;
+        if ((i >= contents.len)) {
+            return empty[0..0];
+        }
+        if (((((i + 4) <= contents.len) and std.mem.eql(u8, contents[i..(i + 4)], "with")) and (((i + 4) == contents.len) or (!isJsIdentChar(contents[@as(usize, @intCast((i + 4)))]))))) {
+            i = skipWsAndComments(contents, (i + 4));
+            if (((i < contents.len) and (contents[@as(usize, @intCast(i))] == 123))) {
+                if (parseAttrObject(allocator, contents, i)) |attrs| {
+                    _ = &attrs;
+                    return attrs;
+                }
+            }
+            return empty[0..0];
+        }
+        if (((((i + 6) <= contents.len) and std.mem.eql(u8, contents[i..(i + 6)], "assert")) and (((i + 6) == contents.len) or (!isJsIdentChar(contents[@as(usize, @intCast((i + 6)))]))))) {
+            i = skipWsAndComments(contents, (i + 6));
+            if (((i < contents.len) and (contents[@as(usize, @intCast(i))] == 123))) {
+                if (parseAttrObject(allocator, contents, i)) |attrs| {
+                    _ = &attrs;
+                    return attrs;
+                }
+            }
+            return empty[0..0];
+        }
+        if ((contents[@as(usize, @intCast(i))] == 44)) {
+            i = skipWsAndComments(contents, (i + 1));
+            if (((i < contents.len) and (contents[@as(usize, @intCast(i))] == 123))) {
+                i = (i + 1);
+                while (true) {
+                    i = skipWsAndComments(contents, i);
+                    if (((i >= contents.len) or (contents[@as(usize, @intCast(i))] == 125))) {
+                        break;
+                    }
+                    var key: []const u8 = "";
+                    _ = &key;
+                    if (((contents[@as(usize, @intCast(i))] == 34) or (contents[@as(usize, @intCast(i))] == 39))) {
+                        const pk = ((parseJsStringLit(allocator, contents, i)) orelse break);
+                        key = pk.text;
+                        i = pk.end;
+                    } else {
+                        const kstart = i;
+                        while (((i < contents.len) and isJsIdentChar(contents[@as(usize, @intCast(i))]))) : (i = (i + 1)) {
+                        }
+                        if ((i == kstart)) {
+                            break;
+                        }
+                        key = contents[kstart..i];
+                    }
+                    i = skipWsAndComments(contents, i);
+                    if (((i >= contents.len) or (contents[@as(usize, @intCast(i))] != 58))) {
+                        break;
+                    }
+                    i = skipWsAndComments(contents, (i + 1));
+                    if ((((std.mem.eql(u8, key, "with") or std.mem.eql(u8, key, "assert")) and (i < contents.len)) and (contents[@as(usize, @intCast(i))] == 123))) {
+                        if (parseAttrObject(allocator, contents, i)) |attrs| {
+                            _ = &attrs;
+                            return attrs;
+                        }
+                        break;
+                    }
+                    i = skipJsValue(contents, i);
+                    if (((i < contents.len) and (contents[@as(usize, @intCast(i))] == 44))) {
+                        i = (i + 1);
+                        continue;
+                    }
+                    break;
+                }
+            }
+        }
+        return empty[0..0];
+}
+
+pub fn writeWith(buf: *std.array_list.Managed(u8), attrs: []const WithAttr, loader: ?bun.options.Loader) !void {
+        if ((attrs.len > 0)) {
+            _ = try buf.appendSlice(",\n          \"with\": { ");
+            const w = buf.writer();
+            var idx: usize = 0;
+            _ = &idx;
+            for (cp_iter_slice(attrs)) |attr| {
+                _ = &attr;
+                if ((idx > 0)) {
+                    _ = try buf.appendSlice(", ");
+                }
+                idx = (idx + 1);
+                _ = try w.print("{f}: {f}", .{ bun.fmt.formatJSONStringUTF8(attr.key, .{}), bun.fmt.formatJSONStringUTF8(attr.value, .{}) });
+            }
+            _ = try buf.appendSlice(" }");
+            return;
+        }
+        if (loader) |ld| {
+            _ = &ld;
+            const with_type: ?[]const u8 = (switch (ld) {
+.json => "json",
+.toml => "toml",
+.text => "text",
+else => null,
+});
+            if (with_type) |wt| {
+                _ = &wt;
+                _ = try buf.appendSlice(",\n          \"with\": { \"type\": \"");
+                _ = try buf.appendSlice(wt);
+                _ = try buf.appendSlice("\" }");
+            }
+        }
+}
+
 pub fn inputDisplayPath(c: *const LinkerContext, source: *const bun.logger.Source, dup_paths: ?*const bun.StringHashMap(void)) []const u8 {
         var pretty = source.path.pretty;
         _ = &pretty;
-        if (std.mem.endsWith(u8, pretty, "' }")) {
-            if (std.mem.lastIndexOf(u8, pretty, " with { type: '")) |idx| {
-                _ = &idx;
-                var is_dup = false;
-                _ = &is_dup;
-                if (dup_paths) |dp| {
-                    _ = &dp;
-                    is_dup = dp.contains(source.path.text);
-                } else {
-                    const sources = c.parse_graph.input_files.items(.source);
-                    var count: usize = 0;
-                    _ = &count;
-                    for (cp_iter_slice(sources)) |s| {
-                        _ = &s;
-                        if (std.mem.eql(u8, s.path.text, source.path.text)) {
-                            count = (count + 1);
-                            if ((count > 1)) {
-                                is_dup = true;
-                                break;
+        if (std.mem.lastIndexOf(u8, pretty, " with { type: '")) |idx| {
+            _ = &idx;
+            const after_prefix = pretty[(idx + 15)..];
+            if (std.mem.indexOf(u8, after_prefix, "' }")) |end_rel| {
+                _ = &end_rel;
+                const tail = after_prefix[(end_rel + 3)..];
+                if ((((tail.len == 0) or (tail[0] == 63)) or (tail[0] == 35))) {
+                    var is_dup = false;
+                    _ = &is_dup;
+                    if (dup_paths) |dp| {
+                        _ = &dp;
+                        is_dup = dp.contains(source.path.text);
+                    } else {
+                        const sources = c.parse_graph.input_files.items(.source);
+                        var count: usize = 0;
+                        _ = &count;
+                        for (cp_iter_slice(sources)) |s| {
+                            _ = &s;
+                            if (std.mem.eql(u8, s.path.text, source.path.text)) {
+                                count = (count + 1);
+                                if ((count > 1)) {
+                                    is_dup = true;
+                                    break;
+                                }
                             }
                         }
                     }
-                }
-                if ((!is_dup)) {
-                    pretty = pretty[0..idx];
+                    if ((!is_dup)) {
+                        pretty = (if ((tail.len == 0)) pretty[0..idx] else (blk_catch_18: { break :blk_catch_18 ((std.fmt.allocPrint(c.allocator(), "{s}{s}", .{ pretty[0..idx], tail })) catch |__ce_18| { _ = &__ce_18; break :blk_catch_18 pretty[0..idx]; }); }));
+                    }
                 }
             }
         }
@@ -260,7 +624,7 @@ pub fn inputDisplayPath(c: *const LinkerContext, source: *const bun.logger.Sourc
                     _ = &idx;
                     const ending = pretty[(idx + base.len)..];
                     if ((ending.len > 0)) {
-                        return (blk_catch_0: { break :blk_catch_0 ((std.fmt.allocPrint(c.allocator(), "{s}{s}", .{ text, ending })) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 text; }); });
+                        return (blk_catch_19: { break :blk_catch_19 ((std.fmt.allocPrint(c.allocator(), "{s}{s}", .{ text, ending })) catch |__ce_19| { _ = &__ce_19; break :blk_catch_19 text; }); });
                     }
                 }
             }
@@ -465,7 +829,7 @@ pub fn generate(allocator: std.mem.Allocator, c: *LinkerContext, chunks: []Chunk
         for (cp_iter_slice(c.graph.reachable_files)) |si_item| {
             _ = &si_item;
             const si = si_item.get();
-            if ((((si < sources.len) and (si != 0)) and c.graph.files_live.isSet(si))) {
+            if ((((si < sources.len) and (si != 0)) and ((c.graph.files_live.isSet(si) or sources[@as(usize, @intCast(si))].path.is_disabled) or bun.strings.eqlComptime(sources[@as(usize, @intCast(si))].path.namespace, "(disabled)")))) {
                 _ = seen_sources.set(si);
             }
         }
@@ -624,18 +988,18 @@ pub fn generate(allocator: std.mem.Allocator, c: *LinkerContext, chunks: []Chunk
             _ = j.push(try std.fmt.allocPrint(allocator, "{f}", .{ bun.fmt.formatJSONStringUTF8(path, .{}) }), allocator);
             _ = j.push(try std.fmt.allocPrint(allocator, ": {{\n      \"bytes\": {d}", .{ source.contents.len }), allocator);
             _ = j.pushStatic(",\n      \"imports\": [");
-            var seen_imports = std.StringHashMap(void).init(allocator);
-            _ = &seen_imports;
+            var written_imports = std.array_list.Managed([]const u8).init(allocator);
+            _ = &written_imports;
             defer {
-            _ = seen_imports.deinit();
+            _ = written_imports.deinit();
             }
-            var first_import = true;
-            _ = &first_import;
             var cur_si: u32 = source_index;
             _ = &cur_si;
             while ((cur_si != no_next)) : (cur_si = next_same_path[@as(usize, @intCast(cur_si))]) {
                 if ((cur_si < import_records_list.len)) {
+                    const cur_contents = sources[@as(usize, @intCast(cur_si))].contents;
                     const import_records = import_records_list[@as(usize, @intCast(cur_si))];
+                    const written_before = written_imports.items.len;
                     for (cp_iter_slice(import_records.slice())) |record| {
                         _ = &record;
                         if ((record.kind == .internal)) {
@@ -649,17 +1013,15 @@ pub fn generate(allocator: std.mem.Allocator, c: *LinkerContext, chunks: []Chunk
                                 _ = try disabled_inputs.append(imp_path);
                             }
                         }
-                        const igop = try seen_imports.getOrPut(imp_path);
-                        if (igop.found_existing) {
-                            continue;
-                        }
-                        if ((!first_import)) {
-                            _ = j.pushStatic(",");
-                        }
-                        first_import = false;
-                        _ = j.pushStatic("\n        {\n          \"path\": ");
-                        _ = j.push(try std.fmt.allocPrint(allocator, "{f}", .{ bun.fmt.formatJSONStringUTF8(imp_path, .{}) }), allocator);
-                        _ = j.pushStatic(",\n          \"kind\": \"");
+                        var imp_buf = std.array_list.Managed(u8).init(allocator);
+                        _ = &imp_buf;
+                        var _guard_imp = ErrDeinitGuard(std.array_list.Managed(u8)){ .ptr = (&imp_buf) };
+                        _ = &_guard_imp;
+                        var ___guard_imp_moved = false; _ = &___guard_imp_moved;
+                        defer if (!___guard_imp_moved) { ___guard_imp_moved = true; cp_drop(_guard_imp); };
+                        _ = try imp_buf.appendSlice("\n        {\n          \"path\": ");
+                        _ = try imp_buf.writer().print("{f}", .{ bun.fmt.formatJSONStringUTF8(imp_path, .{}) });
+                        _ = try imp_buf.appendSlice(",\n          \"kind\": \"");
                         var is_html_manifest = false;
                         _ = &is_html_manifest;
                         if (record.source_index.isValid()) {
@@ -672,42 +1034,56 @@ pub fn generate(allocator: std.mem.Allocator, c: *LinkerContext, chunks: []Chunk
                                 }
                             }
                         }
-                        _ = j.pushStatic((if (is_html_manifest) "html_manifest" else record.kind.label()));
-                        _ = j.pushStatic("\"");
+                        _ = try imp_buf.appendSlice((if (is_html_manifest) "html_manifest" else record.kind.label()));
+                        _ = try imp_buf.appendSlice("\"");
                         if (((record.original_path.len > 0) and (!std.mem.eql(u8, record.original_path, imp_path)))) {
-                            _ = j.pushStatic(",\n          \"original\": ");
-                            _ = j.push(try std.fmt.allocPrint(allocator, "{f}", .{ bun.fmt.formatJSONStringUTF8(record.original_path, .{}) }), allocator);
+                            _ = try imp_buf.appendSlice(",\n          \"original\": ");
+                            _ = try imp_buf.writer().print("{f}", .{ bun.fmt.formatJSONStringUTF8(record.original_path, .{}) });
                         }
                         if (record.flags.imports_chunk) {
                             if (entry_of_chunk.get(record.path.text)) |entry_point| {
                                 _ = &entry_point;
                                 if (((entry_point < sources.len) and (inputDisplayPath(c, (&sources[@as(usize, @intCast(entry_point))]), (&dup_paths)).len > 0))) {
-                                    _ = j.pushStatic(",\n          \"entryPoint\": ");
-                                    _ = j.push(try std.fmt.allocPrint(allocator, "{f}", .{ bun.fmt.formatJSONStringUTF8(inputDisplayPath(c, (&sources[@as(usize, @intCast(entry_point))]), (&dup_paths)), .{}) }), allocator);
+                                    _ = try imp_buf.appendSlice(",\n          \"entryPoint\": ");
+                                    _ = try imp_buf.writer().print("{f}", .{ bun.fmt.formatJSONStringUTF8(inputDisplayPath(c, (&sources[@as(usize, @intCast(entry_point))]), (&dup_paths)), .{}) });
                                 }
                             }
                         }
                         if ((record.flags.is_external_without_side_effects or (!record.source_index.isValid()))) {
-                            _ = j.pushStatic(",\n          \"external\": true");
+                            _ = try imp_buf.appendSlice(",\n          \"external\": true");
                         }
-                        if ((record.source_index.isValid() and (record.source_index.get() < loaders.len))) {
-                            const loader = loaders[@as(usize, @intCast(record.source_index.get()))];
-                            const with_type: ?[]const u8 = (switch (loader) {
-.json => "json",
-.toml => "toml",
-.text => "text",
-else => null,
-});
-                            if (with_type) |wt| {
-                                _ = &wt;
-                                _ = j.pushStatic(",\n          \"with\": { \"type\": \"");
-                                _ = j.pushStatic(wt);
-                                _ = j.pushStatic("\" }");
+                        const target_loader: ?bun.options.Loader = (if ((record.source_index.isValid() and (record.source_index.get() < loaders.len))) loaders[@as(usize, @intCast(record.source_index.get()))] else null);
+                        const written_attrs = extractWrittenImportAttributes(allocator, cur_contents, record.range);
+                        _ = try writeWith((&imp_buf), written_attrs, target_loader);
+                        _ = try imp_buf.appendSlice("\n        }");
+                        var is_dup_cross = false;
+                        _ = &is_dup_cross;
+                        for (cp_iter_slice(written_imports.items[0..written_before])) |prev| {
+                            _ = &prev;
+                            if (std.mem.eql(u8, prev, imp_buf.items)) {
+                                is_dup_cross = true;
+                                break;
                             }
                         }
-                        _ = j.pushStatic("\n        }");
+                        if ((!is_dup_cross)) {
+                            _ = _guard_imp.disarm();
+                            _ = try written_imports.append(try imp_buf.toOwnedSlice());
+                        } else {
+                            _ = imp_buf.deinit();
+                            _ = _guard_imp.disarm();
+                        }
                     }
                 }
+            }
+            var wi: usize = 0;
+            _ = &wi;
+            for (written_imports.items) |imp_json| {
+                _ = &imp_json;
+                if ((wi > 0)) {
+                    _ = j.pushStatic(",");
+                }
+                wi = (wi + 1);
+                _ = j.push(imp_json, allocator);
             }
             _ = j.pushStatic("\n      ]");
             const loader = loaders[@as(usize, @intCast(source_index))];
@@ -955,7 +1331,7 @@ pub fn importTarget(imp: std.json.ObjectMap) ImportTargetResult {
 }
 
 pub fn generateMarkdown(allocator: std.mem.Allocator, metafile_json: []const u8) ![]const u8 {
-        var parsed = (blk_catch_1: { break :blk_catch_1 ((std.json.parseFromSlice(std.json.Value, allocator, metafile_json, .{})) catch |__ce_1| { _ = &__ce_1; return error.InvalidJSON; }); });
+        var parsed = (blk_catch_20: { break :blk_catch_20 ((std.json.parseFromSlice(std.json.Value, allocator, metafile_json, .{})) catch |__ce_20| { _ = &__ce_20; return error.InvalidJSON; }); });
         _ = &parsed;
         var _guard_parsed = DeinitGuard(std.json.Parsed(std.json.Value)){ .ptr = (&parsed) };
         _ = &_guard_parsed;

@@ -826,6 +826,12 @@ pub struct ByteRangeMapping {
                 max_block_end = @max(max_block_end, end_u);
             }
         }
+        for (blk of function_blocks) {
+            if (blk.startOffset >= 0 && blk.endOffset >= 0) {
+                const end_u: usize = @intCast(@max(blk.startOffset, blk.endOffset));
+                max_block_end = @max(max_block_end, end_u);
+            }
+        }
         let covered_bytes: Bitset = Bitset.initEmpty(allocator, max_block_end)?;
         const _guard_covered = DeinitWithAllocGuard<Bitset>{ ptr: &covered_bytes, allocator: allocator };
 
@@ -838,6 +844,43 @@ pub struct ByteRangeMapping {
             let line_hits_slice = line_hits.slice();
             @memset(line_hits_slice, 0);
             _guard_line_hits.armed = true;
+
+            for (i of 0..function_blocks.len) {
+                const function = function_blocks[i];
+                if (function.endOffset < 0 || function.startOffset < 0) continue;
+
+                const min: usize = @intCast(@min(function.startOffset, function.endOffset));
+                const max: usize = @intCast(@max(function.startOffset, function.endOffset));
+                if (max - min <= 1) continue;
+                if (min < _.class_starts.bit_length && _.class_starts.isSet(min)) continue;
+                const did_fn_execute = function.executionCount > 0 || function.hasExecuted;
+                let min_line: u32 = std.math.maxInt(u32);
+                let max_line: u32 = 0;
+
+                let byte_offset: usize = min;
+                while (byte_offset < max) : (byte_offset += 1) {
+                    if (byte_offset < _.all_braces.bit_length && _.all_braces.isSet(byte_offset)) continue;
+                    if (byte_offset < _.skip_offsets.bit_length && _.skip_offsets.isSet(byte_offset)) continue;
+                    const start_i32: i32 = @intCast(byte_offset);
+                    const new_line_index = LineOffsetTable.findIndex(line_starts, { start: start_i32 }) ?? continue;
+                    const line_start_byte_offset = line_starts[new_line_index];
+                    if (line_start_byte_offset > byte_offset) continue;
+
+                    const line: u32 = @intCast(new_line_index);
+                    min_line = @min(min_line, line);
+                    max_line = @max(max_line, line);
+                    if (!did_fn_execute) {
+                        executable_lines.set(line);
+                        if (byte_offset < covered_bytes.bit_length) covered_bytes.set(byte_offset);
+                    }
+                }
+
+                if (!did_fn_execute && min_line == std.math.maxInt(u32) && max_line == 0) continue;
+
+                const fn_idx = functions.items.len;
+                functions.append(allocator, { start_line: min_line, end_line: max_line })?;
+                if (did_fn_execute) functions_which_have_executed.set(fn_idx);
+            }
 
             let block_lines: Bitset = Bitset.initEmpty(allocator, line_count)?;
             const _guard_block_lines = DeinitWithAllocGuard<Bitset>{ ptr: &block_lines, allocator: allocator };
@@ -858,7 +901,7 @@ pub struct ByteRangeMapping {
                 let byte_offset: usize = min;
                 while (byte_offset < max) : (byte_offset += 1) {
                     if (byte_offset < covered_bytes.bit_length && covered_bytes.isSet(byte_offset)) continue;
-                    if (!vm.transpiler.options.code_coverage && byte_offset < _.all_braces.bit_length && _.all_braces.isSet(byte_offset)) continue;
+                    if (byte_offset < _.all_braces.bit_length && _.all_braces.isSet(byte_offset)) continue;
                     if (byte_offset < _.skip_offsets.bit_length && _.skip_offsets.isSet(byte_offset)) continue;
                     const start_i32: i32 = @intCast(byte_offset);
                     const new_line_index = LineOffsetTable.findIndex(line_starts, { start: start_i32 }) ?? continue;
@@ -883,49 +926,6 @@ pub struct ByteRangeMapping {
                     if (has_executed) stmts_which_have_executed.set(i as usize);
                     stmts.append(allocator, { start_line: min_line, end_line: max_line })?;
                 }
-            }
-
-            for (i of 0..function_blocks.len) {
-                const function = function_blocks[i];
-                if (function.endOffset < 0 || function.startOffset < 0) continue;
-
-                const min: usize = @intCast(@min(function.startOffset, function.endOffset));
-                const max: usize = @intCast(@max(function.startOffset, function.endOffset));
-                if (max - min <= 1) continue;
-                if (min < _.class_starts.bit_length && _.class_starts.isSet(min)) continue;
-                let min_line: u32 = std.math.maxInt(u32);
-                let max_line: u32 = 0;
-                block_lines.setRangeValue({ start: 0, end: line_count }, false);
-
-                let byte_offset: usize = min;
-                while (byte_offset < max) : (byte_offset += 1) {
-                    if (byte_offset < _.all_braces.bit_length && _.all_braces.isSet(byte_offset)) continue;
-                    if (byte_offset < _.skip_offsets.bit_length && _.skip_offsets.isSet(byte_offset)) continue;
-                    const start_i32: i32 = @intCast(byte_offset);
-                    const new_line_index = LineOffsetTable.findIndex(line_starts, { start: start_i32 }) ?? continue;
-                    const line_start_byte_offset = line_starts[new_line_index];
-                    if (line_start_byte_offset > byte_offset) continue;
-
-                    const line: u32 = @intCast(new_line_index);
-                    if (line < line_count) block_lines.set(line);
-                    min_line = @min(min_line, line);
-                    max_line = @max(max_line, line);
-                }
-
-                const did_fn_execute = function.executionCount > 0 || function.hasExecuted;
-                if (!did_fn_execute) {
-                    if (min_line == std.math.maxInt(u32) && max_line == 0) continue;
-                    let unexec_iter = block_lines.iterator({});
-                    while (line := unexec_iter.next()) {
-                        executable_lines.set(line);
-                        lines_which_have_executed.unset(line);
-                        line_hits_slice[line] = 0;
-                    }
-                }
-
-                const fn_idx = functions.items.len;
-                functions.append(allocator, { start_line: min_line, end_line: max_line })?;
-                if (did_fn_execute) functions_which_have_executed.set(fn_idx);
             }
         } else if (parsed_mappings_ != null) {
             const parsed_mapping = parsed_mappings_.?;
@@ -959,6 +959,86 @@ pub struct ByteRangeMapping {
             const _guard_block_lines = DeinitWithAllocGuard<Bitset>{ ptr: &block_lines, allocator: allocator };
             const object_braces = parsed_mapping.objectBraces();
 
+            for (i of 0..function_blocks.len) {
+                const function = function_blocks[i];
+                if (function.endOffset < 0 || function.startOffset < 0) continue;
+
+                const min: usize = @intCast(@min(function.startOffset, function.endOffset));
+                const max: usize = @intCast(@max(function.startOffset, function.endOffset));
+                if (max - min <= 1) continue;
+                if (min < _.class_starts.bit_length && _.class_starts.isSet(min)) continue;
+
+                const fn_start_i32: i32 = @intCast(min);
+                const fn_start_line_idx = LineOffsetTable.findIndex(line_starts, { start: fn_start_i32 }) ?? continue;
+                const fn_start_line_offset = line_starts[fn_start_line_idx];
+                if (fn_start_line_offset > min) continue;
+                const fn_start_col = min -| fn_start_line_offset;
+                if (parsed_mapping.findMapping(.fromZeroBased(@as(i32, @intCast(fn_start_line_idx))), .fromZeroBased(@as(i32, @intCast(fn_start_col)))) == null) continue;
+
+                const did_fn_execute = function.executionCount > 0 || function.hasExecuted;
+                let min_line: u32 = std.math.maxInt(u32);
+                let max_line: u32 = 0;
+
+                let byte_offset: usize = min;
+                while (byte_offset < max) : (byte_offset += 1) {
+                    if (byte_offset < _.all_braces.bit_length && _.all_braces.isSet(byte_offset)) continue;
+                    if (byte_offset < _.skip_offsets.bit_length && _.skip_offsets.isSet(byte_offset)) continue;
+                    const start_i32: i32 = @intCast(byte_offset);
+                    const new_line_index = LineOffsetTable.findIndex(line_starts, { start: start_i32 }) ?? continue;
+                    const line_start_byte_offset = line_starts[new_line_index];
+                    if (line_start_byte_offset > byte_offset) continue;
+                    const column_position = byte_offset -| line_start_byte_offset;
+
+                    const line_zb: i32 = @intCast(new_line_index);
+                    const col_zb: i32 = @intCast(column_position);
+                    let found: Mapping? = null;
+                    if (*c := cur_) {
+                        found = c.moveTo(.fromZeroBased(line_zb), .fromZeroBased(col_zb));
+                    } else {
+                        found = parsed_mapping.findMapping(.fromZeroBased(line_zb), .fromZeroBased(col_zb));
+                    }
+                    if (point := found) {
+                        if (point.original.lines.zeroBased() < 0) continue;
+                        const line: u32 = @intCast(point.original.lines.zeroBased());
+                        if (line >= line_count) continue;
+                        min_line = @min(min_line, line);
+                        max_line = @max(max_line, line);
+                        if (!did_fn_execute) {
+                            executable_lines.set(line);
+                            if (byte_offset < covered_bytes.bit_length) covered_bytes.set(byte_offset);
+                        }
+                    }
+                }
+
+                if (!did_fn_execute) {
+                    for (brace of object_braces) {
+                        const orig_line_i32 = brace.original.lines.zeroBased();
+                        if (orig_line_i32 < 0) continue;
+                        const gen_line_i32 = brace.generated.lines.zeroBased();
+                        const gen_col_i32 = brace.generated.columns.zeroBased();
+                        if (gen_line_i32 < 0 || gen_col_i32 < 0) continue;
+                        const gen_line: usize = @intCast(gen_line_i32);
+                        if (gen_line >= line_starts.len) continue;
+                        const gen_offset: usize = @as(usize, line_starts[gen_line]) + @as(usize, @intCast(gen_col_i32));
+                        if (gen_offset < min || gen_offset >= max) continue;
+                        if (gen_offset < covered_bytes.bit_length && covered_bytes.isSet(gen_offset)) continue;
+                        if (gen_offset < covered_bytes.bit_length) covered_bytes.set(gen_offset);
+
+                        const orig_line: u32 = @intCast(orig_line_i32);
+                        if (orig_line >= line_count) continue;
+                        executable_lines.set(orig_line);
+                        min_line = @min(min_line, orig_line);
+                        max_line = @max(max_line, orig_line);
+                    }
+                }
+
+                if (min_line == std.math.maxInt(u32) && max_line == 0) continue;
+
+                const fn_idx = functions.items.len;
+                functions.append(allocator, { start_line: min_line, end_line: max_line })?;
+                if (did_fn_execute) functions_which_have_executed.set(fn_idx);
+            }
+
             for (i of sorted_indices) {
                 const block = blocks[i];
                 if (block.endOffset < 0 || block.startOffset < 0) continue;
@@ -975,7 +1055,7 @@ pub struct ByteRangeMapping {
                 let byte_offset: usize = min;
                 while (byte_offset < max) : (byte_offset += 1) {
                     if (byte_offset < covered_bytes.bit_length && covered_bytes.isSet(byte_offset)) continue;
-                    if ((object_braces.len > 0 || !vm.transpiler.options.code_coverage) && byte_offset < _.all_braces.bit_length && _.all_braces.isSet(byte_offset)) continue;
+                    if (byte_offset < _.all_braces.bit_length && _.all_braces.isSet(byte_offset)) continue;
                     if (byte_offset < _.skip_offsets.bit_length && _.skip_offsets.isSet(byte_offset)) continue;
                     const start_i32: i32 = @intCast(byte_offset);
                     const new_line_index = LineOffsetTable.findIndex(line_starts, { start: start_i32 }) ?? continue;
@@ -1037,63 +1117,6 @@ pub struct ByteRangeMapping {
                     if (has_executed) stmts_which_have_executed.set(i as usize);
                 }
             }
-
-            for (i of 0..function_blocks.len) {
-                const function = function_blocks[i];
-                if (function.endOffset < 0 || function.startOffset < 0) continue;
-
-                const min: usize = @intCast(@min(function.startOffset, function.endOffset));
-                const max: usize = @intCast(@max(function.startOffset, function.endOffset));
-                if (max - min <= 1) continue;
-                if (min < _.class_starts.bit_length && _.class_starts.isSet(min)) continue;
-                let min_line: u32 = std.math.maxInt(u32);
-                let max_line: u32 = 0;
-                block_lines.setRangeValue({ start: 0, end: line_count }, false);
-
-                let byte_offset: usize = min;
-                while (byte_offset < max) : (byte_offset += 1) {
-                    if (byte_offset < _.all_braces.bit_length && _.all_braces.isSet(byte_offset)) continue;
-                    if (byte_offset < _.skip_offsets.bit_length && _.skip_offsets.isSet(byte_offset)) continue;
-                    const start_i32: i32 = @intCast(byte_offset);
-                    const new_line_index = LineOffsetTable.findIndex(line_starts, { start: start_i32 }) ?? continue;
-                    const line_start_byte_offset = line_starts[new_line_index];
-                    if (line_start_byte_offset > byte_offset) continue;
-                    const column_position = byte_offset -| line_start_byte_offset;
-
-                    const line_zb: i32 = @intCast(new_line_index);
-                    const col_zb: i32 = @intCast(column_position);
-                    let found: Mapping? = null;
-                    if (*c := cur_) {
-                        found = c.moveTo(.fromZeroBased(line_zb), .fromZeroBased(col_zb));
-                    } else {
-                        found = parsed_mapping.findMapping(.fromZeroBased(line_zb), .fromZeroBased(col_zb));
-                    }
-                    if (point := found) {
-                        if (point.original.lines.zeroBased() < 0) continue;
-                        const line: u32 = @intCast(point.original.lines.zeroBased());
-                        if (line < line_count) block_lines.set(line);
-                        min_line = @min(min_line, line);
-                        max_line = @max(max_line, line);
-                    }
-                }
-
-                if (min_line == std.math.maxInt(u32) && max_line == 0) continue;
-
-                const did_fn_execute = function.executionCount > 0 || function.hasExecuted;
-                if (!did_fn_execute) {
-                    if (min_line == std.math.maxInt(u32) && max_line == 0) continue;
-                    let unexec_iter = block_lines.iterator({});
-                    while (line := unexec_iter.next()) {
-                        executable_lines.set(line);
-                        lines_which_have_executed.unset(line);
-                        line_hits_slice[line] = 0;
-                    }
-                }
-
-                const fn_idx = functions.items.len;
-                functions.append(allocator, { start_line: min_line, end_line: max_line })?;
-                if (did_fn_execute) functions_which_have_executed.set(fn_idx);
-            }
         } else {
             unreachable;
         }
@@ -1121,42 +1144,22 @@ pub struct ByteRangeMapping {
 
     @c pub static fn findExecutedLines(
         globalThis: *bun.jsc.JSGlobalObject,
-        source_url: bun.String,
-        blocks_ptr: [*]const BasicBlockRange!,
-        blocks_len: usize,
-        function_start_offset: usize,
+        source_url_ptr: *const bun.String!,
         ignore_sourcemap: bool,
     ): bun.jsc.JSValue {
+        const source_url = unsafe { source_url_ptr.* };
         const mapping_opt = ByteRangeMapping.find(source_url);
         if (mapping_opt == null) {
             return bun.jsc.JSValue.@"null";
         }
         let mapping = mapping_opt.?;
 
-        const end = blocks_len;
-        const blocks = unsafe { blocks_ptr[0..function_start_offset] };
-        const function_blocks = unsafe { blocks_ptr[function_start_offset..end] };
-        let url_slice = source_url.toUTF8(bun.default_allocator);
-        const _guard_url_slice = DeinitGuard<bun.jsc.ZigString.Slice>{ ptr: &url_slice };
-        let report: Report = mapping.generateReportFromBlocks(bun.default_allocator, url_slice, blocks, function_blocks, ignore_sourcemap) catch {
-            return globalThis.throwOutOfMemoryValue();
-        };
-        const _guard_report = DeinitWithAllocGuard<Report>{ ptr: &report, allocator: bun.default_allocator };
-
-        if (mapping.source_ids.items.len > 1) {
-            const vm: *bun.jsc.VirtualMachine = bun.jsc.VirtualMachine.get();
-            let extra_result: Report? = null;
-            let generator = Generator{ result: unsafe { *extra_result! }, allocator: bun.default_allocator, byte_range_mapping: mapping };
-            for (sid of mapping.source_ids.items) {
-                if (sid == mapping.source_id) continue;
-                * = unsafe { CodeCoverage__withBlocksAndFunctions(vm.jsc_vm, sid, *generator as *!, ignore_sourcemap, &Generator.do) };
-            }
-            if (extra_result != null) {
-                let extra = extra_result.?;
-                report.merge(bun.default_allocator, &extra);
-                extra.deinit(bun.default_allocator);
-            }
+        const report_opt = Report.generate(globalThis, bun.default_allocator, mapping, ignore_sourcemap);
+        if (report_opt == null) {
+            return bun.jsc.JSValue.js_undefined;
         }
+        let report = report_opt.?;
+        const _guard_report = DeinitWithAllocGuard<Report>{ ptr: &report, allocator: bun.default_allocator };
 
         let coverage_fraction: Fraction = Fraction{};
 

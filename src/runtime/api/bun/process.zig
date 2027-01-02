@@ -562,7 +562,16 @@ pub const Process = struct {
     ref_count: RefCount,
     exit_handler: ProcessExitHandler = ProcessExitHandler{  },
     sync: bool = false,
+    counted_awaited_exit: bool = false,
     event_loop: jsc.EventLoopHandle,
+    
+pub fn setAwaitedExit(self: *Process, awaited: bool) void {
+            if ((self.counted_awaited_exit == awaited)) {
+                return;
+            }
+            self.counted_awaited_exit = awaited;
+            _ = self.event_loop.addAwaitedExits((if (awaited) 1 else -1));
+    }
     
 pub fn memoryCost(self: Process) usize {
         _ = self;
@@ -708,6 +717,7 @@ return .{ .result = self.hasExited() };
 pub fn watch(self: *Process) bun.sys.Maybe(void) {
             if (comptime Environment.isWindows) {
                 _ = self.poller.uv.ref();
+                _ = self.setAwaitedExit(true);
                 return .success;
             }
             if (WaiterThread.shouldUseWaiterThread()) {
@@ -716,7 +726,8 @@ pub fn watch(self: *Process) bun.sys.Maybe(void) {
                 _ = self.ref();
                 switch (WaiterThread.append(self)) {
 .result => {
-return .success;
+_ = self.setAwaitedExit(true);
+                return .success;
 },
 .err => |e| {
 _ = self.poller.waiter_thread.unref(self.event_loop);
@@ -737,6 +748,7 @@ _ = self.poller.waiter_thread.unref(self.event_loop);
             switch (self.poller.fd.register(self.event_loop.loop(), .process, process_poll_one_shot)) {
 .result => {
 _ = self.ref();
+            _ = self.setAwaitedExit(true);
             return .success;
 },
 .err => |e| {
@@ -833,6 +845,7 @@ pub fn onCloseUV(uv_handle: *uv.uv_process_t) callconv(.c) void {
     }
     
 pub fn close(self: *Process) void {
+            _ = self.setAwaitedExit(false);
             if (Environment.isPosix) {
                 switch (self.poller) {
 .fd => |fd| {
@@ -899,6 +912,7 @@ pub fn detach(self: *Process) void {
     }
     
 pub fn deinit(self: *Process) void {
+            _ = self.setAwaitedExit(false);
             _ = self.poller.deinit();
             _ = bun.destroy(self);
     }
@@ -1422,6 +1436,7 @@ pub const PosixSpawnOptions = struct {
     pty_slave_fd: i32 = -1,
     pseudoconsole: void = undefined,
     linux_pdeathsig: ?u8 = null,
+    cgroup_fd: ?bun.FD = null,
     
 pub fn deinit(self: PosixSpawnOptions) void {
             _ = self.stdin;
@@ -1517,6 +1532,7 @@ pub const WindowsSpawnOptions = struct {
     linux_pdeathsig: ?u8 = null,
     new_process_group: bool = false,
     pty_slave_fd: void = undefined,
+    cgroup_fd: void = undefined,
     pseudoconsole: ?bun.windows.HPCON = null,
     
 pub fn deinit(self: WindowsSpawnOptions) void {
@@ -2563,6 +2579,12 @@ pub fn spawnProcessPosix(options: *const PosixSpawnOptions, argv: [*:null]OptCSt
         attr.new_process_group = options.new_process_group;
         attr.uid = options.uid;
         attr.gid = options.gid;
+        if (options.cgroup_fd) |fd| {
+            _ = &fd;
+            attr.cgroup_fd = fd.native();
+        } else {
+            attr.cgroup_fd = -1;
+        }
         if (Environment.isLinux) {
             if (options.linux_pdeathsig) |sig| {
                 _ = &sig;

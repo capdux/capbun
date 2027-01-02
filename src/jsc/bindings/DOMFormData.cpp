@@ -128,8 +128,13 @@ ExceptionOr<void> DOMFormData::append(const String& name, RefPtr<Blob> blob, con
 }
 void DOMFormData::remove(const StringView name)
 {
-    m_items.removeAllMatching([name](const auto& item) {
-        return item.name == name;
+    Vector<Item> removed;
+    m_items.removeAllMatching([name, &removed](auto& item) {
+        if (item.name == name) {
+            removed.append(WTF::move(item));
+            return true;
+        }
+        return false;
     });
 }
 
@@ -189,10 +194,15 @@ ExceptionOr<void> DOMFormData::set(const String& name, Item&& item)
     }
 
     if (initialMatchLocation) {
-        m_items[*initialMatchLocation] = WTF::move(item);
+        Vector<Item> removed;
+        removed.append(std::exchange(m_items[*initialMatchLocation], WTF::move(item)));
 
-        m_items.removeAllMatching([&name](const auto& item) {
-            return item.name == name;
+        m_items.removeAllMatching([&name, &removed](auto& entry) {
+            if (entry.name == name) {
+                removed.append(WTF::move(entry));
+                return true;
+            }
+            return false;
         },
             *initialMatchLocation + 1);
         return {};

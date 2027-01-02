@@ -14,6 +14,108 @@ struct Globals {
     pub const TestStr = js_ast.E.String{ data: "test" };
 }
 
+/// Parses an identifier or property chain such as `a.b["c-d"].e` or `process.env['APP_B']`.
+pub fn parseGlobalName(allocator: std.mem.Allocator, key: []const u8): ([]const string)? {
+    if (key.len == 0) return null;
+    let parts = std.array_list.Managed(string).init(allocator);
+    let i: usize = 0;
+    const n = key.len;
+
+    // First segment must be an identifier
+    const first_start = i;
+    while (i < n && key[i] != '.' && key[i] != '[') : (i += 1) {}
+    const first = key[first_start..i];
+    if (first.len == 0 || !js_lexer.isIdentifier(first)) {
+        parts.deinit();
+        return null;
+    }
+    parts.append(first) catch {
+        parts.deinit();
+        return null;
+    };
+
+    while (i < n) {
+        if (key[i] == '.') {
+            i += 1;
+            const seg_start = i;
+            while (i < n && key[i] != '.' && key[i] != '[') : (i += 1) {}
+            const seg = key[seg_start..i];
+            if (seg.len == 0 || !js_lexer.isIdentifier(seg)) {
+                parts.deinit();
+                return null;
+            }
+            parts.append(seg) catch {
+                parts.deinit();
+                return null;
+            };
+        } else if (key[i] == '[') {
+            i += 1;
+            if (i >= n || (key[i] != '"' && key[i] != '\'')) {
+                parts.deinit();
+                return null;
+            }
+            const quote = key[i];
+            i += 1;
+            let buf = std.array_list.Managed(u8).init(allocator);
+            let closed = false;
+            while (i < n) {
+                const ch = key[i];
+                if (ch == quote) {
+                    i += 1;
+                    closed = true;
+                    break;
+                }
+                if (ch == '\\') {
+                    i += 1;
+                    if (i >= n) break;
+                    const esc = key[i];
+                    const decoded_ch: u8 = switch (esc) {
+                        'n' => '\n',
+                        'r' => '\r',
+                        't' => '\t',
+                        '\\' => '\\',
+                        '"' => '"',
+                        '\'' => '\'',
+                        else => esc,
+                    };
+                    buf.append(decoded_ch) catch {
+                        buf.deinit();
+                        parts.deinit();
+                        return null;
+                    };
+                    i += 1;
+                } else {
+                    buf.append(ch) catch {
+                        buf.deinit();
+                        parts.deinit();
+                        return null;
+                    };
+                    i += 1;
+                }
+            }
+            if (!closed || i >= n || key[i] != ']') {
+                buf.deinit();
+                parts.deinit();
+                return null;
+            }
+            i += 1;
+            parts.append(buf.items) catch {
+                buf.deinit();
+                parts.deinit();
+                return null;
+            };
+        } else {
+            parts.deinit();
+            return null;
+        }
+    }
+
+    return parts.toOwnedSlice() catch {
+        parts.deinit();
+        return null;
+    };
+}
+
 pub fn isNodeEnvKey(key: []const u8): bool {
     return strings.eqlComptime(key, "process.env.NODE_ENV") ||
         strings.eqlComptime(key, "process.env[\"NODE_ENV\"]") ||
@@ -168,16 +270,10 @@ pub struct DefineData {
         log: *logger.Log,
         allocator: std.mem.Allocator,
     ): DefineData! {
-        let keySplitter = std.mem.splitScalar(u8, key, '.');
-        while (part := keySplitter.next()) {
-            if (!js_lexer.isIdentifier(part)) {
-                if (strings.eql(part, key)) {
-                    log.addErrorFmt(null, logger.Loc{}, allocator, "define key \"{s}\" must be a valid identifier", .{ key })?;
-                } else {
-                    log.addErrorFmt(null, logger.Loc{}, allocator, "define key \"{s}\" contains invalid identifier \"{s}\"", .{ part, value_str })?;
-                }
-                break;
-            }
+        if (parsed_parts := parseGlobalName(allocator, key)) {
+            unsafe { allocator.free(parsed_parts); }
+        } else {
+            log.addErrorFmt(null, logger.Loc{}, allocator, "define key \"{s}\" must be an identifier or a property chain such as a.b[\"c-d\"]", .{ key })?;
         }
 
         // check for nested identifiers
@@ -412,9 +508,61 @@ pub struct Define {
         }
     }
 
+    fn hasParts(parts: []const string): bool {
+        if (parts.len == 0) return false;
+        if (parts.len == 1) return _.identifiers.contains(parts[0]);
+        const tail = parts[parts.len - 1];
+        if (entries := _.dots.get(tail)) {
+            for (entry of entries) {
+                if (arePartsEqual(entry.parts, parts)) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    fn insertParts(*_, allocator: std.mem.Allocator, parts: []const string, value: DefineData)! {
+        if (parts.len == 0) return;
+        if (parts.len == 1) {
+            _.identifiers.put(parts[0], value)?;
+            return;
+        }
+        const tail = parts[parts.len - 1];
+        let initial_values: []DotDefine = empty_dot_defines[0..0];
+
+        const gpe_entry = _.dots.getOrPut(tail)?;
+
+        if (gpe_entry.found_existing) {
+            for (*part of gpe_entry.value_ptr.*) {
+                if (arePartsEqual(part.parts, parts)) {
+                    part.data = part.data.merge(value);
+                    return;
+                }
+            }
+
+            initial_values = gpe_entry.value_ptr.*;
+        }
+
+        let list = std.array_list.Managed(DotDefine).initCapacity(allocator, initial_values.len + 1)?;
+        if (initial_values.len > 0) {
+            list.appendSliceAssumeCapacity(initial_values);
+        }
+
+        list.appendAssumeCapacity(DotDefine{
+            data: value,
+            parts: parts,
+        });
+        gpe_entry.value_ptr.* = list.toOwnedSlice()?;
+    }
+
     fn insert(*_, allocator: std.mem.Allocator, key: []const u8, value: DefineData)! {
-        // If it has a dot, then it's a DotDefine.
-        // e.g. process.env.NODE_ENV
+        if (parsed_parts := parseGlobalName(allocator, key)) {
+            _.insertParts(allocator, parsed_parts, value)?;
+            return;
+        }
+
+        // Fallback for env var keys that may contain non-identifier characters (e.g. `$` or `-`).
         if (last_dot := strings.lastIndexOfChar(key, '.')) {
             const tail = key[last_dot + 1 .. key.len];
             const remainder = key[0..last_dot];
@@ -426,36 +574,8 @@ pub struct Define {
                 parts[i] = split;
             }
             parts[i] = tail;
-            let initial_values: []DotDefine = empty_dot_defines[0..0];
-
-            // "NODE_ENV"
-            const gpe_entry = _.dots.getOrPut(tail)?;
-
-            if (gpe_entry.found_existing) {
-                for (*part of gpe_entry.value_ptr.*) {
-                    // ["process", "env"] === ["process", "env"] (if that actually worked)
-                    if (arePartsEqual(part.parts, parts)) {
-                        part.data = part.data.merge(value);
-                        return;
-                    }
-                }
-
-                initial_values = gpe_entry.value_ptr.*;
-            }
-
-            let list = std.array_list.Managed(DotDefine).initCapacity(allocator, initial_values.len + 1)?;
-            if (initial_values.len > 0) {
-                list.appendSliceAssumeCapacity(initial_values);
-            }
-
-            list.appendAssumeCapacity(DotDefine{
-                data: value,
-                // TODO: do we need to allocate this?
-                parts: parts,
-            });
-            gpe_entry.value_ptr.* = list.toOwnedSlice()?;
+            _.insertParts(allocator, parts, value)?;
         } else {
-            // e.g. IS_BROWSER
             _.identifiers.put(key, value)?;
         }
     }
@@ -527,19 +647,43 @@ pub struct Define {
             }
         }
 
-        // Step 3. Load environment data into hash tables first so explicit user
-        // defines override ambient env vars (e.g. when env = "inline").
-        // These are only strings. We do not parse them as JSON.
-        if (*string_defines_ := string_defines) {
-            let iter = string_defines_.iterator();
-            define.insertFromIterator(allocator, @TypeOf(&iter), &iter)?;
-        }
-
-        // Step 4. Load user data into hash tables.
-        // At this stage, user data has already been validated.
+        // Step 3. Load user defines first so explicit user defines take precedence over
+        // ambient env vars (including bracket keys like `process.env["PUBLIC_api.url"]`).
         if (*user_defines := _user_defines) {
             let iter = user_defines.iterator();
             define.insertFromIterator(allocator, @TypeOf(&iter), &iter)?;
+        }
+
+        // Step 4. Load environment data into hash tables, skipping any key already
+        // defined by the user (either dotted `process.env.a.b` or bracketed `process.env["a.b"]`).
+        if (*string_defines_ := string_defines) {
+            let iter = string_defines_.iterator();
+            while (entry := iter.next()) {
+                const key = entry.key_ptr.*;
+                if (strings.hasPrefixComptime(key, "process.env.")) {
+                    const env_name = key["process.env.".len..];
+                    const bracket_parts: [3]string = [ "process", "env", env_name ];
+                    if (define.hasParts(bracket_parts[0..3])) {
+                        continue;
+                    }
+                    const dot_count = std.mem.count(u8, env_name, ".");
+                    let split_parts = unsafe { allocator.alloc(string, dot_count + 3)? };
+                    split_parts[0] = "process";
+                    split_parts[1] = "env";
+                    let sp = std.mem.splitScalar(u8, env_name, '.');
+                    let si: usize = 2;
+                    while (seg := sp.next()) : (si += 1) {
+                        split_parts[si] = seg;
+                    }
+                    if (define.hasParts(split_parts)) {
+                        unsafe { allocator.free(split_parts); }
+                        continue;
+                    }
+                    define.insertParts(allocator, split_parts, entry.value_ptr.*)?;
+                } else {
+                    define.insert(allocator, key, entry.value_ptr.*)?;
+                }
+            }
         }
 
         return define;

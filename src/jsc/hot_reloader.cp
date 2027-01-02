@@ -651,8 +651,6 @@ pub fn NewHotReloader(comptime Ctx: type, comptime EventLoopType: type, comptime
                             }
                         }
 
-                        * = _.ctx.bustDirCache(strings.withoutTrailingSlashWindowsPath(file_path));
-
                         if (dir_ent := entries_option) {
                             let last_file_hash: Watcher.HashType = std.math.maxInt(Watcher.HashType);
 
@@ -669,7 +667,8 @@ pub fn NewHotReloader(comptime Ctx: type, comptime EventLoopType: type, comptime
                                     let path_string: bun.PathString = undefined;
                                     let file_hash: Watcher.HashType = last_file_hash;
                                     const abs_path: string = brk: {
-                                        if (file_ent := dir_ent.entries.get(changed_name)) {
+                                        const looked_up = if (dir_ent.* == .entries) dir_ent.entries.get(changed_name) else null;
+                                        if (file_ent := looked_up) {
                                             // reset the file descriptor
                                             file_ent.entry.cache.fd = .invalid;
                                             file_ent.entry.need_stat = true;
@@ -721,6 +720,8 @@ pub fn NewHotReloader(comptime Ctx: type, comptime EventLoopType: type, comptime
                                 }
                             }
                         }
+
+                        * = _.ctx.bustDirCache(strings.withoutTrailingSlashWindowsPath(file_path));
 
                         if (_.verbose) {
                             debug("Dir change: {s} (affecting {d})", .{ fs.relativeTo(file_path), affected.len });

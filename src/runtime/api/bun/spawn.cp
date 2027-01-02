@@ -131,6 +131,7 @@ pub struct BunSpawnAttr {
     linux_pdeathsig: i32 = 0,
     uid: u32? = null,
     gid: u32? = null,
+    cgroup_fd: i32 = -1,
 
     pub static fn init(): !BunSpawnAttr {
         return {};
@@ -336,6 +337,7 @@ pub struct PosixActions {
     gid: u32 = 0,
     set_uid: bool = false,
     set_gid: bool = false,
+    cgroup_fd: i32 = -1,
 
     pub const ActionsList = BunSpawnActionsList;
 
@@ -359,7 +361,7 @@ pub struct PosixActions {
         const rc = posix_spawn_bun(&pid, path, &req, argv, envp);
         if (comptime bun.Environment.allow_assert) {
             bun.sys.syslog("posix_spawn_bun({s}) = {d} ({d})", [ 
-                unsafe { bun.span(argv[0] ?? "") },
+                unsafe { bun.span(argv[0] ?? @as([*:0]const u8, "")) },
                 rc,
                 pid,
             ]);
@@ -369,11 +371,19 @@ pub struct PosixActions {
             return PidMaybe{ result: i32(pid) };
         }
 
+        // Negative: the child could not be placed in `cgroup_fd`. The caller
+        // knows the cgroup's path; don't blame argv[0].
+        if (rc < 0) {
+            return PidMaybe{
+                @"err": bun.sys.Error.fromCodeInt(-rc, .clone3),
+            };
+        }
+
         return PidMaybe{
             @"err": {
                 errno: @as(bun.sys.Error.Int, @truncate(@intFromEnum(@as(std.c.E, @enumFromInt(rc))))),
                 syscall: .posix_spawn,
-                path: unsafe { bun.span(argv[0] ?? "") },
+                path: unsafe { bun.span(argv[0] ?? @as([*:0]const u8, "")) },
             },
         };
     }
@@ -399,6 +409,7 @@ pub struct PosixSpawn {
         let linux_pdeathsig: i32 = 0;
         let uid: u32? = null;
         let gid: u32? = null;
+        let cgroup_fd: i32 = -1;
         if (a := attr) {
             pty_slave_fd = a.pty_slave_fd;
             detached = a.detached;
@@ -406,6 +417,7 @@ pub struct PosixSpawn {
             linux_pdeathsig = a.linux_pdeathsig;
             uid = a.uid;
             gid = a.gid;
+            cgroup_fd = a.cgroup_fd;
         }
 
         let act_ptr: ([*]const BunSpawnAction)? = null;
@@ -441,6 +453,7 @@ pub struct PosixSpawn {
                     gid: gid ?? 0,
                     set_uid: uid != null,
                     set_gid: gid != null,
+                    cgroup_fd: cgroup_fd,
                 },
                 argv,
                 envp,

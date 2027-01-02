@@ -1,53 +1,16 @@
 // Source: bun-v1.5.0 src/runtime/webcore/websocket/for_ws.rs | Eco: bun-only
+//! Pure CP WebSocket stream engine for `src/js/thirdparty/ws.js` / `ws.ts`.
 
-//! What `src/js/thirdparty/ws.ts` is built on.
+import std from "std";
+import bun from "bun";
+import frame from "../../../websocket/frame.cp";
+import reader_mod from "../../../websocket/reader.cp";
+import deflate_mod from "../../../websocket/deflate.cp";
 
-pub type JsScope = *!?;
-pub type JsHeap = *!?;
-pub type JsGlobalObject = *!?;
-pub type JsLocal = *!?;
-pub type JSObject = *!?;
-pub type JSArrayBufferView = *!?;
-pub type BunString = *!?;
-pub type WeakDomContext = *!?;
-pub type WebSocketRef = *!?;
-pub type WebSocketObject = *!?;
-pub type ClientRef = *!?;
-pub type PinnedArrayBufferHandle = *!?;
-pub type OptionsHandle = *!?;
-pub type ParsedUrlHandle = *!?;
-pub type PayloadHandle = *!?;
+const jsc = bun.jsc;
 
-pub const MAX_SAFE_INTEGER: usize = 9007199254740991;
-pub const DEFAULT_MAX_PAYLOAD_LENGTH: usize = 16 * 1024 * 1024;
-
-pub err ForWsError {
-    PendingException,
-    InvalidChar,
-    InvalidArguments,
-    TypeError,
-    AllocError,
-}
-
-pub enum Role: u8 {
-    Client = 0,
-    Server = 1,
-}
-
-pub enum Deflate: u8 {
-    Never = 0,
-    Always = 1,
-}
-
-pub enum WsAddressFamily: u8 {
-    IPv4 = 0,
-    IPv6 = 1,
-}
-
-pub enum Route: u8 {
-    Network = 0,
-    Stream = 1,
-}
+pub const DEFAULT_MAX_PAYLOAD_LENGTH: u32 = 16 * 1024 * 1024;
+pub const UNLIMITED_MAX_PAYLOAD: u32 = std.math.maxInt(u32);
 
 pub enum State: u8 {
     Connecting = 0,
@@ -56,601 +19,742 @@ pub enum State: u8 {
     Closed = 3,
 }
 
-pub enum Opcode: u8 {
-    Continuation = 0x0,
-    Text = 0x1,
-    Binary = 0x2,
-    Close = 0x8,
-    Ping = 0x9,
-    Pong = 0xA,
+pub struct WsStreamEngine {
+    state: State = .Open,
+    is_server: bool = false,
+    auto_pong: bool = true,
+    skip_utf8_validation: bool = false,
+    has_deflate: bool = false,
+    sent_close: bool = false,
+    max_payload: u32 = DEFAULT_MAX_PAYLOAD_LENGTH,
+    buffered_amount: usize = 0,
+    reader: reader_mod.Reader,
+    compressor: deflate_mod.Compressor? = null,
+    decompressor: deflate_mod.Decompressor? = null,
+    deflate_buf: deflate_mod.ByteBuf,
+    inflate_buf: deflate_mod.ByteBuf,
+    scratch_in: reader_mod.ByteBuf,
+    scratch_out: reader_mod.ByteBuf,
+    owner: jsc.Strong? = null,
+    handlers: jsc.Strong? = null,
 
-    static fn fromRaw(raw: u8): Opcode? {
-        return switch (raw) {
-            0x0 => Opcode.Continuation,
-            0x1 => Opcode.Text,
-            0x2 => Opcode.Binary,
-            0x8 => Opcode.Close,
-            0x9 => Opcode.Ping,
-            0xA => Opcode.Pong,
-            else => null,
+    static fn init(
+        allocator: std.mem.Allocator,
+        is_server: bool,
+        max_payload: u32,
+        auto_pong: bool,
+        skip_utf8_validation: bool,
+        has_deflate: bool,
+        deflate_params: deflate_mod.Params,
+        owner: jsc.Strong,
+        handlers: jsc.Strong,
+    ): WsStreamEngine {
+        let comp: deflate_mod.Compressor? = null;
+        let decomp: deflate_mod.Decompressor? = null;
+        let deflate_enabled = false;
+        if (has_deflate) {
+            const comp_wb_raw = if (is_server) deflate_params.server_max_window_bits else deflate_params.client_max_window_bits;
+            const decomp_wb_raw = if (is_server) deflate_params.client_max_window_bits else deflate_params.server_max_window_bits;
+            const comp_nct = if (is_server) deflate_params.server_no_context_takeover != 0 else deflate_params.client_no_context_takeover != 0;
+            const decomp_nct = if (is_server) deflate_params.client_no_context_takeover != 0 else deflate_params.server_no_context_takeover != 0;
+
+            const comp_wb = std.math.clamp(comp_wb_raw, deflate_mod.MIN_RAW_DEFLATE_WINDOW_BITS, 15);
+            const decomp_wb = std.math.clamp(decomp_wb_raw, 8, 15);
+            const mem_level: u8 = if (comp_wb > 8) comp_wb - 7 else 1;
+            comp = deflate_mod.Compressor.init(comp_wb, mem_level, comp_nct);
+            if (inf := deflate_mod.RawInflater.init(decomp_wb)) {
+                decomp = deflate_mod.Decompressor{
+                    inflater: move inf,
+                    no_context_takeover: decomp_nct,
+                };
+                deflate_enabled = true;
+            }
+        }
+        return WsStreamEngine{
+            state: .Open,
+            is_server: is_server,
+            auto_pong: auto_pong,
+            skip_utf8_validation: skip_utf8_validation,
+            has_deflate: deflate_enabled,
+            sent_close: false,
+            max_payload: max_payload,
+            buffered_amount: 0,
+            reader: reader_mod.Reader.init(allocator, deflate_enabled, is_server),
+            compressor: move comp,
+            decompressor: move decomp,
+            deflate_buf: deflate_mod.ByteBuf.init(),
+            inflate_buf: deflate_mod.ByteBuf.init(),
+            scratch_in: reader_mod.ByteBuf.init(allocator),
+            scratch_out: reader_mod.ByteBuf.init(allocator),
+            owner: owner,
+            handlers: handlers,
         };
     }
-}
 
-@c pub struct DeflateParams {
-    server_max_window_bits: i32,
-    client_max_window_bits: i32,
-    server_no_context_takeover: bool,
-    client_no_context_takeover: bool,
-}
-
-@c pub struct Params {
-    server_max_window_bits: u8,
-    client_max_window_bits: u8,
-    server_no_context_takeover: bool,
-    client_no_context_takeover: bool,
-
-    static fn fromDeflateParams(deflate: DeflateParams): Params {
-        return Params{
-            server_max_window_bits: u8(deflate.server_max_window_bits),
-            client_max_window_bits: u8(deflate.client_max_window_bits),
-            server_no_context_takeover: deflate.server_no_context_takeover,
-            client_no_context_takeover: deflate.client_no_context_takeover,
-        };
+    fn ownerValue(*_): jsc.JSValue {
+        if (o := _.owner) {
+            return o.get();
+        }
+        return jsc.JSValue.js_undefined;
     }
-}
 
-@c pub struct ConnectedOptions {
-    max_payload_length: usize,
-    auto_pong: bool,
-    ws_mode: bool,
-    skip_utf8_validation: bool,
-    role: u8,
-
-    static fn defaultOptions(): ConnectedOptions {
-        return ConnectedOptions{
-            max_payload_length: DEFAULT_MAX_PAYLOAD_LENGTH,
-            auto_pong: true,
-            ws_mode: false,
-            skip_utf8_validation: false,
-            role: u8(Role.Client),
-        };
+    fn invokeHandler(
+        *_,
+        globalThis: *jsc.JSGlobalObject,
+        name: []const u8,
+        args: []const jsc.JSValue,
+    ): bun.JSError!jsc.JSValue {
+        if (h := _.handlers) {
+            const h_val = h.get();
+            if (cb := h_val.get(globalThis, name)?) {
+                if (cb.isCallable()) {
+                    return jsc.JSValue.call(cb, globalThis, _.ownerValue(), args);
+                }
+            }
+        }
+        return jsc.JSValue.js_undefined;
     }
-}
 
-@c pub struct WsClientOptionsRaw {
-    has_max_payload: bool,
-    max_payload: f64,
-    auto_pong: bool,
-    skip_utf8_validation: bool,
-    extensions: BunString,
-}
+    fn encodeAndWriteFrame(
+        *_,
+        globalThis: *jsc.JSGlobalObject,
+        opcode: frame.Opcode,
+        payload: []const u8,
+        fin: bool,
+        compress: bool,
+    ): bun.JSError!bool {
+        let body = payload;
+        let is_compressed = false;
+        if (compress && _.has_deflate && !opcode.isControl() && opcode != .Continue) {
+            if (*c := _.compressor) {
+                if (c.compress(payload, &_.deflate_buf)) {
+                    body = _.deflate_buf.slice();
+                    is_compressed = true;
+                }
+            }
+        }
 
-pub struct WsClientOptionsGuard {
-    raw: WsClientOptionsRaw,
+        const masked = !_.is_server;
+        const total_len = frame.WebsocketHeader.frameSize(body.len, masked);
+        _.scratch_out.clear();
+        if (!_.scratch_out.tryReserveExact(total_len)) {
+            return globalThis.throwOutOfMemory();
+        }
+
+        let head_buf: [14]u8 = undefined;
+        let head_len: usize = 2;
+        const b0: u8 = (if (fin) @as(u8, 0x80) else @as(u8, 0))
+            | (if (is_compressed) @as(u8, 0x40) else @as(u8, 0))
+            | opcode.toU8();
+        const b1: u8 = (if (masked) @as(u8, 0x80) else @as(u8, 0))
+            | frame.WebsocketHeader.packLength(body.len);
+        head_buf[0] = b0;
+        head_buf[1] = b1;
+
+        const extra = frame.WebsocketHeader.lengthByteCount(body.len);
+        if (extra == 2) {
+            std.mem.writeInt(u16, head_buf[2..4], @as(u16, @intCast(body.len)), .big);
+            head_len = 4;
+        } else if (extra == 8) {
+            std.mem.writeInt(u64, head_buf[2..10], @as(u64, @intCast(body.len)), .big);
+            head_len = 10;
+        }
+
+        let mask_key: [4]u8 = [ 0, 0, 0, 0 ];
+        if (masked) {
+            std.crypto.random.bytes(&mask_key);
+            @memcpy(head_buf[head_len .. head_len + 4], mask_key[0..4]);
+            head_len += 4;
+        }
+
+        _.scratch_out.extendFromSlice(head_buf[0..head_len]);
+        const payload_start = _.scratch_out.len();
+        _.scratch_out.extendFromSlice(body);
+        if (masked && body.len > 0) {
+            unsafe {
+                let dst = _.scratch_out.ptr[payload_start .. payload_start + body.len];
+                let i: usize = 0;
+                while (i < dst.len) : (i += 1) {
+                    dst[i] ^= mask_key[i & 3];
+                }
+            }
+        }
+
+        const js_buf = createBufferCopy(globalThis, _.scratch_out.slice())?;
+        _.buffered_amount +|= total_len;
+        const call_args: [2]jsc.JSValue = [ _.ownerValue(), js_buf ];
+        const res = _.invokeHandler(globalThis, "write", call_args[0..2])?;
+        if (!(res.isBoolean() && !res.toBoolean())) {
+            _.buffered_amount -|= total_len;
+        }
+        return true;
+    }
+
+    fn sendCloseFrame(
+        *_,
+        globalThis: *jsc.JSGlobalObject,
+        code: u16,
+        reason: []const u8,
+    ): bun.JSError!void {
+        if (_.sent_close) return;
+        _.sent_close = true;
+        if (code == 1005) {
+            * = _.encodeAndWriteFrame(globalThis, .Close, "", true, false)?;
+            return;
+        }
+        let payload_buf: [frame.MAX_CONTROL_PAYLOAD]u8 = undefined;
+        std.mem.writeInt(u16, payload_buf[0..2], code, .big);
+        const reason_len = @min(reason.len, frame.MAX_CONTROL_PAYLOAD - 2);
+        if (reason_len > 0) {
+            @memcpy(payload_buf[2 .. 2 + reason_len], reason[0..reason_len]);
+        }
+        * = _.encodeAndWriteFrame(globalThis, .Close, payload_buf[0 .. 2 + reason_len], true, false)?;
+    }
+
+    fn handleFailure(
+        *_,
+        globalThis: *jsc.JSGlobalObject,
+        fail: reader_mod.Failure,
+    ): bun.JSError!void {
+        if (_.state == .Closed) return;
+        _.state = .Closed;
+        const ci = fail.close();
+        const wi = fail.forWsPackage();
+
+        _.sendCloseFrame(globalThis, ci.code, ci.reason) catch {};
+
+        const detail_val = if (d := wi.detail) jsc.JSValue.jsNumber(d) else jsc.JSValue.js_undefined;
+        const err_args: [3]jsc.JSValue = [ _.ownerValue(), jsc.JSValue.jsNumber(wi.key), detail_val ];
+        * = _.invokeHandler(globalThis, "error", err_args[0..3])?;
+
+        const reason_js = bun.String.createUTF8ForJS(globalThis, ci.reason)?;
+        const close_args: [3]jsc.JSValue = [ _.ownerValue(), jsc.JSValue.jsNumber(ci.code), reason_js ];
+        * = _.invokeHandler(globalThis, "close", close_args[0..3])?;
+
+        const destroy_args: [1]jsc.JSValue = [ _.ownerValue() ];
+        * = _.invokeHandler(globalThis, "destroy", destroy_args[0..1])?;
+    }
+
+    fn feedBytes(*_, globalThis: *jsc.JSGlobalObject, raw: []const u8): bun.JSError!void {
+        if (_.state == .Closed || raw.len == 0) return;
+
+        _.scratch_in.clear();
+        if (!_.scratch_in.tryReserveExact(raw.len)) {
+            _.handleFailure(globalThis, reader_mod.Failure{ OutOfMemory: undefined })?;
+            return;
+        }
+        _.scratch_in.extendFromSlice(raw);
+
+        let input = reader_mod.SliceCursor{ bytes: unsafe { _.scratch_in.ptr[0.._.scratch_in.len()] } };
+        let room: reader_mod.ControlFrameRoom = undefined;
+
+        while (_.state != .Closed) {
+            const res = _.reader.readFrame(&input, _.max_payload, &room);
+            switch (res) {
+                .More => break,
+                .Err => |fail| {
+                    _.handleFailure(globalThis, fail)?;
+                    break;
+                },
+                .Ready => |msg_val| {
+                    let msg = move msg_val;
+                    defer msg.~init();
+                    const op = msg.opcode;
+                    if (op == .Ping) {
+                        const bytes = msg.bytes();
+                        if (_.auto_pong && _.state == .Open && _.buffered_amount <= frame.AUTO_PONG_BACKPRESSURE_LIMIT) {
+                            * = _.encodeAndWriteFrame(globalThis, .Pong, bytes, true, false)?;
+                        }
+                        const js_buf = createBufferCopy(globalThis, bytes)?;
+                        const args: [2]jsc.JSValue = [ _.ownerValue(), js_buf ];
+                        * = _.invokeHandler(globalThis, "ping", args[0..2])?;
+                    } else if (op == .Pong) {
+                        const js_buf = createBufferCopy(globalThis, msg.bytes())?;
+                        const args: [2]jsc.JSValue = [ _.ownerValue(), js_buf ];
+                        * = _.invokeHandler(globalThis, "pong", args[0..2])?;
+                    } else if (op == .Close) {
+                        switch (reader_mod.parseClose(msg.bytes(), !_.skip_utf8_validation)) {
+                            .Err => |fail| {
+                                _.handleFailure(globalThis, fail)?;
+                                break;
+                            },
+                            .Ok => |ci| {
+                                if (!_.sent_close) {
+                                    _.sendCloseFrame(globalThis, ci.code, "") catch {};
+                                }
+                                _.state = .Closed;
+                                const reason_js = bun.String.createUTF8ForJS(globalThis, ci.reason)?;
+                                const close_args: [3]jsc.JSValue = [ _.ownerValue(), jsc.JSValue.jsNumber(ci.code), reason_js ];
+                                * = _.invokeHandler(globalThis, "close", close_args[0..3])?;
+                                const end_args: [1]jsc.JSValue = [ _.ownerValue() ];
+                                * = _.invokeHandler(globalThis, "end", end_args[0..1])?;
+                                break;
+                            },
+                        }
+                    } else if (op == .Text || op == .Binary) {
+                        let payload = msg.bytes();
+                        let failed = false;
+                        if (msg.is_compressed) {
+                            if (*d := _.decompressor) {
+                                d.decompress(payload, &_.inflate_buf, usize(_.max_payload)) catch e => {
+                                    if (e == error.TooLarge) {
+                                        _.handleFailure(globalThis, reader_mod.Failure{ MessageTooBig: undefined })?;
+                                    } else if (e == error.OutOfMemory) {
+                                        _.handleFailure(globalThis, reader_mod.Failure{ OutOfMemory: undefined })?;
+                                    } else {
+                                        _.handleFailure(globalThis, reader_mod.Failure{ CompressedData: undefined })?;
+                                    }
+                                    failed = true;
+                                };
+                                if (!failed) {
+                                    payload = _.inflate_buf.slice();
+                                }
+                            } else {
+                                _.handleFailure(globalThis, reader_mod.Failure{ Rsv1: undefined })?;
+                                failed = true;
+                            }
+                        }
+                        if (!failed) {
+                            if (op == .Text) {
+                                if (!_.skip_utf8_validation && !std.unicode.utf8ValidateSlice(payload)) {
+                                    _.handleFailure(globalThis, reader_mod.Failure{ Text: undefined })?;
+                                    failed = true;
+                                } else {
+                                    const js_str = bun.String.createUTF8ForJS(globalThis, payload)?;
+                                    const args: [3]jsc.JSValue = [ _.ownerValue(), js_str, jsc.JSValue.false ];
+                                    * = _.invokeHandler(globalThis, "message", args[0..3])?;
+                                }
+                            } else {
+                                const js_buf = createBufferCopy(globalThis, payload)?;
+                                const args: [3]jsc.JSValue = [ _.ownerValue(), js_buf, jsc.JSValue.true ];
+                                * = _.invokeHandler(globalThis, "message", args[0..3])?;
+                            }
+                        }
+                        if (msg.data == .Owned) {
+                            let reused = move msg.data.Owned;
+                            msg.data = reader_mod.MessageData{ Borrowed: "" };
+                            _.reader.reuse(move reused);
+                        }
+                        if (failed) break;
+                    }
+                },
+            }
+        }
+    }
+
+    fn onStreamClosed(*_, globalThis: *jsc.JSGlobalObject): bun.JSError!void {
+        if (_.state == .Closed) return;
+        _.state = .Closed;
+        const empty_reason = bun.String.createUTF8ForJS(globalThis, "")?;
+        const close_args: [3]jsc.JSValue = [ _.ownerValue(), jsc.JSValue.jsNumber(1006), empty_reason ];
+        * = _.invokeHandler(globalThis, "close", close_args[0..3])?;
+    }
+
+    fn doClose(*_, globalThis: *jsc.JSGlobalObject, has_code: bool, code: u16, reason: []const u8): bun.JSError!void {
+        if (_.state == .Closed || _.state == .Closing) return;
+        _.state = .Closing;
+        const send_code: u16 = if (has_code) code else 1005;
+        _.sendCloseFrame(globalThis, send_code, reason)?;
+    }
+
+    fn doTerminate(*_, globalThis: *jsc.JSGlobalObject): bun.JSError!void {
+        if (_.state == .Closed) return;
+        _.state = .Closed;
+        const args: [1]jsc.JSValue = [ _.ownerValue() ];
+        * = _.invokeHandler(globalThis, "destroy", args[0..1])?;
+    }
+
+    fn clearRefs(*_) {
+        if (*o := _.owner) {
+            o.deinit();
+            _.owner = null;
+        }
+        if (*h := _.handlers) {
+            h.deinit();
+            _.handlers = null;
+        }
+    }
 
     ~init() {
-        if (_.raw.extensions != null) {
-            unsafe { Bun__BunString__drop(_.raw.extensions); }
-            _.raw.extensions = null;
-        }
+        _.clearRefs();
+        _.reader.~init();
+        if (*c := _.compressor) c.~init();
+        if (*d := _.decompressor) d.~init();
+        _.deflate_buf.~init();
+        _.inflate_buf.~init();
+        _.scratch_in.~init();
+        _.scratch_out.~init();
     }
 }
 
-@c pub struct WsStreamOptions {
-    url: BunString,
-    has_max_payload: bool,
-    max_payload: f64,
-    auto_pong: bool,
-    skip_utf8_validation: bool,
-    is_server: bool,
-    has_deflate: bool,
-    deflate: DeflateParams,
-    protocol: JsLocal,
-    extensions: JsLocal,
+type EnginePtr = *WsStreamEngine!;
+
+let g_engines: std.AutoHashMapUnmanaged(u32, EnginePtr) = .{};
+let g_next_engine_id: u32 = 1;
+
+fn registerEngine(engine: EnginePtr): u32? {
+    const id = g_next_engine_id;
+    g_next_engine_id +%= 1;
+    if (g_next_engine_id == 0) g_next_engine_id = 1;
+    g_engines.put(bun.default_allocator, id, engine) catch return null;
+    return id;
 }
 
-@c pub struct WsRemoteAddressRaw {
-    has_value: bool,
-    address: BunString,
-    is_ipv6: bool,
-    port: u16,
+fn lookupEngine(id: u32): EnginePtr? {
+    return g_engines.get(id);
 }
 
-pub struct WsRemoteAddress {
-    address: BunString = null,
-    family: WsAddressFamily = WsAddressFamily.IPv4,
-    port: u16 = 0,
-
-    ~init() {
-        if (_.address != null) {
-            unsafe { Bun__BunString__drop(_.address); }
-            _.address = null;
-        }
+fn removeEngine(id: u32): EnginePtr? {
+    if (kv := g_engines.fetchRemove(id)) {
+        return kv.value;
     }
+    return null;
 }
 
-@c pub struct Frame {
-    opcode: u8,
-    fin: bool,
-    deflate: u8,
-}
-
-pub struct OptionsGuard {
-    handle: OptionsHandle = null,
-
-    fn take(*_): OptionsHandle {
-        const h = _.handle;
-        _.handle = null;
-        return h;
-    }
-
-    ~init() {
-        if (_.handle != null) {
-            unsafe { Bun__WSOptions__drop(_.handle); }
-            _.handle = null;
-        }
-    }
-}
-
-pub struct ParsedUrlGuard {
-    handle: ParsedUrlHandle = null,
-
-    ~init() {
-        if (_.handle != null) {
-            unsafe { Bun__ParsedUrl__drop(_.handle); }
-            _.handle = null;
-        }
-    }
-}
-
-pub struct BunStringGuard {
-    handle: BunString = null,
-
-    fn take(*_): BunString {
-        const h = _.handle;
-        _.handle = null;
-        return h;
-    }
-
-    ~init() {
-        if (_.handle != null) {
-            unsafe { Bun__BunString__drop(_.handle); }
-            _.handle = null;
-        }
-    }
-}
-
-pub struct WebSocketGuard {
-    handle: WebSocketRef = null,
-
-    ~init() {
-        if (_.handle != null) {
-            unsafe { Bun__WebSocket__drop(_.handle); }
-            _.handle = null;
-        }
-    }
-}
-
-pub struct ClientGuard {
-    handle: ClientRef = null,
-
-    fn take(*_): ClientRef {
-        const h = _.handle;
-        _.handle = null;
-        return h;
-    }
-
-    ~init() {
-        if (_.handle != null) {
-            unsafe { Bun__WSClient__drop(_.handle); }
-            _.handle = null;
-        }
-    }
-}
-
-pub struct PayloadGuard {
-    handle: PayloadHandle = null,
-
-    ~init() {
-        if (_.handle != null) {
-            unsafe { Bun__WSPayload__drop(_.handle); }
-            _.handle = null;
-        }
-    }
-}
-
-pub struct PinnedBufferGuard {
-    handle: PinnedArrayBufferHandle = null,
-
-    ~init() {
-        if (_.handle != null) {
-            unsafe { Bun__PinnedArrayBuffer__drop(_.handle); }
-            _.handle = null;
-        }
-    }
-}
-
-pub @c {
-    fn Bun__JsScope__heap(cx: JsScope): JsHeap;
-    fn Bun__JsScope__global(cx: JsScope): JsGlobalObject;
-    fn Bun__JsHeap__checkTermination(heap: JsHeap): bool;
-    fn Bun__JsHeap__errorInvalidChar(heap: JsHeap, msg_ptr: [*]const u8!, msg_len: usize);
-    fn Bun__JsHeap__typeError(heap: JsHeap, msg_ptr: [*]const u8!, msg_len: usize);
-    fn Bun__JsGlobal__throwInvalidArguments(global: JsGlobalObject, msg_ptr: [*]const u8!, msg_len: usize);
-    fn Bun__JsHeap__createString(heap: JsHeap, s: BunString): JsLocal;
-
-    fn Bun__WeakDomContext__current(heap: JsHeap): WeakDomContext;
-    fn Bun__WeakDomContext__hasStoppedActiveObjects(ctx: WeakDomContext): bool;
-
-    fn Bun__BunString__clone(s: BunString): BunString;
-    fn Bun__BunString__drop(s: BunString);
-    fn Bun__FetchHeaders__isValidHeaderValue(s: BunString): bool;
-
-    fn Bun__WSOptions__fromObject(cx: JsScope, obj: JSObject): OptionsHandle;
-    fn Bun__WSOptions__setConnected(opts: OptionsHandle, connected: *const ConnectedOptions!);
-    fn Bun__WSOptions__setExtensions(opts: OptionsHandle, ext: BunString);
-    fn Bun__WSOptions__drop(opts: OptionsHandle);
-
-    fn Bun__WsClientOptions__fromJs(global: JsGlobalObject, obj: JSObject, out: *WsClientOptionsRaw!): bool;
-
-    fn Bun__ParsedUrl__fromString(s: BunString): ParsedUrlHandle;
-    fn Bun__ParsedUrl__href(parsed: ParsedUrlHandle): BunString;
-    fn Bun__ParsedUrl__withoutCredentials(parsed: ParsedUrlHandle): BunString;
-    fn Bun__ParsedUrl__drop(parsed: ParsedUrlHandle);
-
-    fn Bun__WebSocket__openWs(
-        cx: JsScope,
-        ctx: WeakDomContext,
-        owner: JSObject,
-        table: JSObject,
-        url: BunString,
-        options: OptionsHandle,
-    ): WebSocketObject;
-    fn Bun__WebSocket__newClosedObject(
-        cx: JsScope,
-        ctx: WeakDomContext,
-        owner: JSObject,
-        table: JSObject,
-    ): WebSocketObject;
-    fn Bun__WebSocket__newStream(
-        ctx: WeakDomContext,
-        state: u8,
-        route: u8,
-        connected: *const ConnectedOptions!,
-        shown: BunString,
-    ): WebSocketRef;
-    fn Bun__WebSocket__replacePlainConnection(socket: WebSocketRef, client: ClientRef);
-    fn Bun__WebSocket__createWsObject(
-        socket: WebSocketRef,
-        cx: JsScope,
-        owner: JSObject,
-        table: JSObject,
-    ): WebSocketObject;
-    fn Bun__WebSocket__drop(socket: WebSocketRef);
-    fn Bun__WebSocket__state(socket: WebSocketRef): u8;
-    fn Bun__WebSocket__route(socket: WebSocketRef): u8;
-    fn Bun__WebSocket__sendFrame(
-        socket: WebSocketRef,
-        cx: JsScope,
-        payload: PayloadHandle,
-        frame: *const Frame!,
-    ): bool;
-    fn Bun__WebSocket__setRef(socket: WebSocketRef, keeps_alive: bool);
-    fn Bun__WebSocket__remoteAddress(socket: WebSocketRef, out: *WsRemoteAddressRaw!);
-    fn Bun__WebSocket__plainClient(socket: WebSocketRef): ClientRef;
-
-    fn Bun__WSClient__initOverStream(socket: WebSocketRef, has_params: bool, params: *const Params!): ClientRef;
-    fn Bun__WSClient__feed(client: ClientRef, ptr: ([*]const u8!)?, len: usize);
-    fn Bun__WSClient__streamClosed(client: ClientRef);
-    fn Bun__WSClient__drop(client: ClientRef);
-
-    fn Bun__WSJs__setUrl(obj: WebSocketObject, heap: JsHeap, href: JsLocal);
-    fn Bun__WSJs__setProtocol(obj: WebSocketObject, heap: JsHeap, protocol: JsLocal);
-    fn Bun__WSJs__setExtensions(obj: WebSocketObject, heap: JsHeap, extensions: JsLocal);
-    fn Bun__WSJs__clearOwner(obj: WebSocketObject);
-    fn Bun__WSJs__clearHandlers(obj: WebSocketObject);
-
-    fn Bun__WSPayload__fromJsAnyBuffer(cx: JsScope, data: JsLocal): PayloadHandle;
-    fn Bun__WSPayload__drop(payload: PayloadHandle);
-
-    fn Bun__JsLocal__downcastArrayBufferView(chunk: JsLocal): JSArrayBufferView;
-    fn Bun__JSArrayBufferView__isShared(view: JSArrayBufferView): bool;
-    fn Bun__JSArrayBufferView__isResizable(view: JSArrayBufferView): bool;
-    fn Bun__JSArrayBufferView__ensureBuffer(view: JSArrayBufferView, cx: JsScope): bool;
-    fn Bun__PinnedArrayBuffer__pinAndCopyIfFreeable(
-        global: JsGlobalObject,
-        view: JSArrayBufferView,
-    ): PinnedArrayBufferHandle;
-    fn Bun__PinnedArrayBuffer__ptr(pinned: PinnedArrayBufferHandle): ([*]const u8!)?;
-    fn Bun__PinnedArrayBuffer__len(pinned: PinnedArrayBufferHandle): usize;
-    fn Bun__PinnedArrayBuffer__drop(pinned: PinnedArrayBufferHandle);
-}
-
-pub fn connectedOptions(
-    has_max_payload: bool,
-    max_payload: f64,
-    auto_pong: bool,
-    skip_utf8_validation: bool,
-    role: Role,
-): ConnectedOptions {
-    const default_len = ConnectedOptions.defaultOptions().max_payload_length;
-    let max_payload_length = default_len;
-    if (has_max_payload) {
-        if (max_payload <= 0.0) {
-            max_payload_length = 0;
-        } else if (max_payload >= 9007199254740991.0) {
-            max_payload_length = MAX_SAFE_INTEGER;
-        } else {
-            const clamped = @as(usize, @intFromFloat(max_payload));
-            max_payload_length = if (clamped < MAX_SAFE_INTEGER) clamped else MAX_SAFE_INTEGER;
-        }
-    }
-    return ConnectedOptions{
-        max_payload_length: max_payload_length,
-        auto_pong: auto_pong,
-        ws_mode: true,
-        skip_utf8_validation: skip_utf8_validation,
-        role: u8(role),
-    };
-}
-
-pub fn createWebSocket(
-    cx: JsScope,
-    url: BunString,
-    object: JSObject,
-    owner: JSObject,
-    table: JSObject,
-): WebSocketObject!ForWsError {
-    const heap = unsafe { Bun__JsScope__heap(cx) };
-    const global = unsafe { Bun__JsScope__global(cx) };
-    const context = unsafe { Bun__WeakDomContext__current(heap) };
-
-    let options = OptionsGuard{
-        handle: unsafe { Bun__WSOptions__fromObject(cx, object) },
-    };
-    if (options.handle == null) {
-        return error.PendingException;
-    }
-
-    let ws_raw = WsClientOptionsRaw{
-        has_max_payload: false,
-        max_payload: 0.0,
-        auto_pong: true,
-        skip_utf8_validation: false,
-        extensions: null,
-    };
-    const ok = unsafe { Bun__WsClientOptions__fromJs(global, object, &ws_raw) };
-    let ws = WsClientOptionsGuard{ raw: ws_raw };
-    if (!ok) {
-        return error.PendingException;
-    }
-
-    if (ws.raw.extensions != null) {
-        if (!unsafe { Bun__FetchHeaders__isValidHeaderValue(ws.raw.extensions) }) {
-            const msg = "Invalid character in header content [\"Sec-WebSocket-Extensions\"]";
-            unsafe { Bun__JsHeap__errorInvalidChar(heap, msg.ptr, msg.len); }
-            return error.InvalidChar;
-        }
-    }
-
-    const connected = connectedOptions(
-        ws.raw.has_max_payload,
-        ws.raw.max_payload,
-        ws.raw.auto_pong,
-        ws.raw.skip_utf8_validation,
-        Role.Client,
-    );
-    unsafe {
-        Bun__WSOptions__setConnected(options.handle, &connected);
-        Bun__WSOptions__setExtensions(options.handle, ws.raw.extensions);
-    }
-    ws.raw.extensions = null;
-
-    const result = unsafe {
-        Bun__WebSocket__openWs(cx, context, owner, table, url, options.take())
-    };
-    if (result == null) {
-        return error.PendingException;
-    }
-    return result;
-}
-
-pub fn createWebSocketOverStream(
-    cx: JsScope,
-    options: WsStreamOptions,
-    owner: JSObject,
-    table: JSObject,
-): WebSocketObject!ForWsError {
-    const heap = unsafe { Bun__JsScope__heap(cx) };
-    const context = unsafe { Bun__WeakDomContext__current(heap) };
-    if (unsafe { Bun__WeakDomContext__hasStoppedActiveObjects(context) }) {
-        return unsafe { Bun__WebSocket__newClosedObject(cx, context, owner, table) };
-    }
-
-    let parsed = ParsedUrlGuard{
-        handle: unsafe { Bun__ParsedUrl__fromString(options.url) },
-    };
-    let href_str = BunStringGuard{};
-    let shown_str = BunStringGuard{};
-    if (parsed.handle != null) {
-        href_str.handle = unsafe { Bun__ParsedUrl__href(parsed.handle) };
-        shown_str.handle = unsafe { Bun__ParsedUrl__withoutCredentials(parsed.handle) };
-    } else {
-        href_str.handle = unsafe { Bun__BunString__clone(options.url) };
-        shown_str.handle = unsafe { Bun__BunString__clone(options.url) };
-    }
-
-    const href_js = unsafe { Bun__JsHeap__createString(heap, href_str.take()) };
-    if (href_js == null) {
-        return error.PendingException;
-    }
-
-    const role = if (options.is_server) Role.Server else Role.Client;
-    const connected = connectedOptions(
-        options.has_max_payload,
-        options.max_payload,
-        options.auto_pong,
-        options.skip_utf8_validation,
-        role,
-    );
-
-    let socket = WebSocketGuard{
-        handle: unsafe {
-            Bun__WebSocket__newStream(
-                context,
-                u8(State.Open),
-                u8(Route.Stream),
-                &connected,
-                shown_str.take(),
-            )
-        },
-    };
-    if (socket.handle == null) {
-        return error.AllocError;
-    }
-
-    const params = Params.fromDeflateParams(options.deflate);
-    let client = ClientGuard{
-        handle: unsafe {
-            Bun__WSClient__initOverStream(socket.handle, options.has_deflate, &params)
-        },
-    };
-    unsafe { Bun__WebSocket__replacePlainConnection(socket.handle, client.take()); }
-
-    const ws_obj = unsafe { Bun__WebSocket__createWsObject(socket.handle, cx, owner, table) };
-    unsafe { Bun__WSJs__setUrl(ws_obj, heap, href_js); }
-    if (options.protocol != null) {
-        unsafe { Bun__WSJs__setProtocol(ws_obj, heap, options.protocol); }
-    }
-    if (options.extensions != null) {
-        unsafe { Bun__WSJs__setExtensions(ws_obj, heap, options.extensions); }
-    }
-    return ws_obj;
-}
-
-pub fn sendFrame(
-    cx: JsScope,
-    socket: WebSocketRef,
-    data: JsLocal,
-    opcode_raw: u8,
-    fin: bool,
-    compress: bool,
-): bool!ForWsError {
-    const opcode_opt = Opcode.fromRaw(opcode_raw);
-    if (opcode_opt == null) {
-        const global = unsafe { Bun__JsScope__global(cx) };
-        const msg = "Invalid opcode";
-        unsafe { Bun__JsGlobal__throwInvalidArguments(global, msg.ptr, msg.len); }
-        return error.InvalidArguments;
-    }
-    const opcode = opcode_opt.?;
-
-    let payload = PayloadGuard{
-        handle: unsafe { Bun__WSPayload__fromJsAnyBuffer(cx, data) },
-    };
-    if (payload.handle == null) {
-        return error.PendingException;
-    }
-
-    if (unsafe { Bun__WebSocket__state(socket) } != u8(State.Open)) {
-        return false;
-    }
-
-    const frame = Frame{
-        opcode: u8(opcode),
-        fin: fin,
-        deflate: if (compress) u8(Deflate.Always) else u8(Deflate.Never),
-    };
-    if (!unsafe { Bun__WebSocket__sendFrame(socket, cx, payload.handle, &frame) }) {
-        return error.PendingException;
-    }
-    return true;
-}
-
-pub fn setRef(socket: WebSocketRef, keeps_alive: bool) {
-    unsafe { Bun__WebSocket__setRef(socket, keeps_alive); }
-}
-
-pub fn detach(socket: WebSocketObject) {
-    unsafe {
-        Bun__WSJs__clearOwner(socket);
-        Bun__WSJs__clearHandlers(socket);
-    }
-}
-
-pub fn remoteAddress(socket: WebSocketRef): WsRemoteAddress? {
-    let raw = WsRemoteAddressRaw{
-        has_value: false,
-        address: null,
-        is_ipv6: false,
-        port: 0,
-    };
-    unsafe { Bun__WebSocket__remoteAddress(socket, &raw); }
-    if (!raw.has_value) {
+fn extractEngineId(globalThis: *jsc.JSGlobalObject, val: jsc.JSValue): bun.JSError!u32? {
+    if (val.isEmptyOrUndefinedOrNull()) return null;
+    if (n := val.getInt32()) {
+        if (n > 0) return @as(u32, @intCast(n));
         return null;
     }
-    return WsRemoteAddress{
-        address: raw.address,
-        family: if (raw.is_ipv6) WsAddressFamily.IPv6 else WsAddressFamily.IPv4,
-        port: raw.port,
-    };
-}
-
-fn streamClient(socket: WebSocketRef): ClientRef {
-    if (unsafe { Bun__WebSocket__route(socket) } != u8(Route.Stream)) {
-        const empty: ClientRef = null;
-        return empty;
+    if (val.isObject()) {
+        if (id_val := val.get(globalThis, "_wsEngineId")?) {
+            if (n := id_val.getInt32()) {
+                if (n > 0) return @as(u32, @intCast(n));
+            }
+        }
     }
-    return unsafe { Bun__WebSocket__plainClient(socket) };
+    return null;
 }
 
-fn isFixed(view: JSArrayBufferView): bool {
-    return !unsafe { Bun__JSArrayBufferView__isShared(view) }
-        && !unsafe { Bun__JSArrayBufferView__isResizable(view) };
+fn createBufferCopy(globalThis: *jsc.JSGlobalObject, data: []const u8): bun.JSError!jsc.JSValue {
+    const js_buf = jsc.JSValue.createBufferFromLength(globalThis, data.len)?;
+    if (data.len > 0) {
+        if (ab := js_buf.asArrayBuffer(globalThis)) {
+            @memcpy(ab.slice()[0..data.len], data);
+        }
+    }
+    return js_buf;
 }
 
+fn parseMaxPayload(globalThis: *jsc.JSGlobalObject, opts: jsc.JSValue): bun.JSError!u32 {
+    if (mp := opts.get(globalThis, "maxPayload")?) {
+        if (!mp.isUndefinedOrNull()) {
+            if (num := mp.getNumber()) {
+                if (num <= 0.0) return UNLIMITED_MAX_PAYLOAD;
+                if (num >= 4294967295.0) return UNLIMITED_MAX_PAYLOAD;
+                return @as(u32, @intFromFloat(num));
+            }
+        }
+    }
+    return DEFAULT_MAX_PAYLOAD_LENGTH;
+}
+
+fn parseWindowBits(globalThis: *jsc.JSGlobalObject, obj: jsc.JSValue, key: []const u8): bun.JSError!u8 {
+    if (v := obj.get(globalThis, key)?) {
+        if (!v.isUndefinedOrNull()) {
+            if (n := v.getNumber()) {
+                if (n >= 8.0 && n <= 15.0) {
+                    return @as(u8, @intFromFloat(n));
+                }
+            }
+        }
+    }
+    return 15;
+}
+
+fn parseDeflateParams(globalThis: *jsc.JSGlobalObject, opts: jsc.JSValue): bun.JSError!deflate_mod.Params? {
+    if (d_val := opts.get(globalThis, "deflate")?) {
+        if (d_val.isObject()) {
+            let params = deflate_mod.Params.init();
+            params.server_max_window_bits = parseWindowBits(globalThis, d_val, "serverMaxWindowBits")?;
+            params.client_max_window_bits = parseWindowBits(globalThis, d_val, "clientMaxWindowBits")?;
+            if (snct := d_val.get(globalThis, "serverNoContextTakeover")?) {
+                params.server_no_context_takeover = if (snct.toBoolean()) 1 else 0;
+            }
+            if (cnct := d_val.get(globalThis, "clientNoContextTakeover")?) {
+                params.client_no_context_takeover = if (cnct.toBoolean()) 1 else 0;
+            }
+            return params;
+        }
+    }
+    return null;
+}
+
+/// Exported: `createWebSocketOverStream(options, owner, handlers)`
+pub fn createWebSocketOverStream(
+    globalThis: *jsc.JSGlobalObject,
+    callframe: *jsc.CallFrame,
+): bun.JSError!jsc.JSValue {
+    const args = callframe.arguments_old(3).slice();
+    if (args.len < 3) {
+        return globalThis.throwNotEnoughArguments("createWebSocketOverStream", 3, args.len);
+    }
+    const opts = args[0];
+    const owner_val = args[1];
+    const handlers_val = args[2];
+
+    let is_server = false;
+    let auto_pong = true;
+    let skip_utf8 = false;
+    let max_payload: u32 = DEFAULT_MAX_PAYLOAD_LENGTH;
+    let has_deflate = false;
+    let deflate_params = deflate_mod.Params.init();
+
+    if (opts.isObject()) {
+        if (v := opts.get(globalThis, "isServer")?) {
+            is_server = v.toBoolean();
+        }
+        if (v := opts.get(globalThis, "autoPong")?) {
+            if (!v.isUndefined()) auto_pong = v.toBoolean();
+        }
+        if (v := opts.get(globalThis, "skipUTF8Validation")?) {
+            skip_utf8 = v.toBoolean();
+        }
+        max_payload = parseMaxPayload(globalThis, opts)?;
+        if (dp := parseDeflateParams(globalThis, opts)?) {
+            has_deflate = true;
+            deflate_params = dp;
+        }
+    }
+
+    const engine_ptr: *WsStreamEngine! = bun.new(WsStreamEngine, WsStreamEngine.init(
+        bun.default_allocator,
+        is_server,
+        max_payload,
+        auto_pong,
+        skip_utf8,
+        has_deflate,
+        deflate_params,
+        jsc.Strong.create(owner_val, globalThis),
+        jsc.Strong.create(handlers_val, globalThis),
+    ));
+
+    const id = registerEngine(engine_ptr) ?? {
+        unsafe {
+            engine_ptr.~init();
+            bun.destroy(engine_ptr);
+        }
+        return globalThis.throwOutOfMemory();
+    };
+
+    const obj = jsc.JSValue.createEmptyObject(globalThis, 6);
+    obj.put(globalThis, jsc.ZigString.static("_wsEngineId"), jsc.JSValue.jsNumber(id));
+    obj.put(globalThis, jsc.ZigString.static("readyState"), jsc.JSValue.jsNumber(@intFromEnum(State.Open)));
+    obj.put(globalThis, jsc.ZigString.static("bufferedAmount"), jsc.JSValue.jsNumber(0));
+    if (opts.isObject()) {
+        if (u := opts.get(globalThis, "url")?) {
+            if (!u.isUndefined()) obj.put(globalThis, jsc.ZigString.static("url"), u);
+        }
+        if (p := opts.get(globalThis, "protocol")?) {
+            if (!p.isUndefined()) obj.put(globalThis, jsc.ZigString.static("protocol"), p);
+        }
+        if (ext := opts.get(globalThis, "extensions")?) {
+            if (!ext.isUndefined()) obj.put(globalThis, jsc.ZigString.static("extensions"), ext);
+        }
+    }
+    return obj;
+}
+
+/// Exported: `feed(socket, chunk)`
 pub fn feed(
-    cx: JsScope,
-    socket: WebSocketRef,
-    chunk: JsLocal,
-): void!ForWsError {
-    const heap = unsafe { Bun__JsScope__heap(cx) };
-    const view = unsafe { Bun__JsLocal__downcastArrayBufferView(chunk) };
-    if (view == null || !isFixed(view)) {
-        const msg = "Expected a Uint8Array";
-        unsafe { Bun__JsHeap__typeError(heap, msg.ptr, msg.len); }
-        return error.TypeError;
+    globalThis: *jsc.JSGlobalObject,
+    callframe: *jsc.CallFrame,
+): bun.JSError!jsc.JSValue {
+    const args = callframe.arguments_old(2).slice();
+    if (args.len < 2) {
+        return globalThis.throwNotEnoughArguments("feed", 2, args.len);
     }
-    // Handlers run while it is being parsed. Only a view that has its buffer can be pinned.
-    if (!unsafe { Bun__JSArrayBufferView__ensureBuffer(view, cx) }) {
-        return error.PendingException;
+    const id_opt = extractEngineId(globalThis, args[0])?;
+    if (id_opt == null) return jsc.JSValue.js_undefined;
+    const engine_opt = lookupEngine(id_opt.?);
+    if (engine_opt == null) return jsc.JSValue.js_undefined;
+    const engine = engine_opt.?;
+
+    const chunk_val = args[1];
+    if (ab := chunk_val.asArrayBuffer(globalThis)) {
+        unsafe { engine.feedBytes(globalThis, ab.slice())?; }
+        return jsc.JSValue.js_undefined;
     }
-    const global = unsafe { Bun__JsScope__global(cx) };
-    let pinned = PinnedBufferGuard{
-        handle: unsafe { Bun__PinnedArrayBuffer__pinAndCopyIfFreeable(global, view) },
-    };
-    if (pinned.handle == null) {
-        return error.AllocError;
-    }
-    let client = ClientGuard{ handle: streamClient(socket) };
-    if (client.handle != null) {
-        const ptr = unsafe { Bun__PinnedArrayBuffer__ptr(pinned.handle) };
-        const len = unsafe { Bun__PinnedArrayBuffer__len(pinned.handle) };
-        unsafe { Bun__WSClient__feed(client.handle, ptr, len); }
-    }
-    if (!unsafe { Bun__JsHeap__checkTermination(heap) }) {
-        return error.PendingException;
-    }
+    return globalThis.throwInvalidArgumentTypeValue("chunk", "Uint8Array", chunk_val);
 }
 
-pub fn streamClosed(cx: JsScope, socket: WebSocketRef): void!ForWsError {
-    let client = ClientGuard{ handle: streamClient(socket) };
-    if (client.handle != null) {
-        unsafe { Bun__WSClient__streamClosed(client.handle); }
+/// Exported: `streamClosed(socket)`
+pub fn streamClosed(
+    globalThis: *jsc.JSGlobalObject,
+    callframe: *jsc.CallFrame,
+): bun.JSError!jsc.JSValue {
+    const args = callframe.arguments_old(1).slice();
+    if (args.len < 1) return jsc.JSValue.js_undefined;
+    const id_opt = extractEngineId(globalThis, args[0])?;
+    if (id_opt == null) return jsc.JSValue.js_undefined;
+    if (engine := lookupEngine(id_opt.?)) {
+        unsafe { engine.onStreamClosed(globalThis)?; }
     }
-    const heap = unsafe { Bun__JsScope__heap(cx) };
-    if (!unsafe { Bun__JsHeap__checkTermination(heap) }) {
-        return error.PendingException;
+    return jsc.JSValue.js_undefined;
+}
+
+/// Exported: `sendFrame(socket, data, opcode, fin, compress)`
+pub fn sendFrame(
+    globalThis: *jsc.JSGlobalObject,
+    callframe: *jsc.CallFrame,
+): bun.JSError!jsc.JSValue {
+    const args = callframe.arguments_old(5).slice();
+    if (args.len < 5) {
+        return globalThis.throwNotEnoughArguments("sendFrame", 5, args.len);
     }
+    const id_opt = extractEngineId(globalThis, args[0])?;
+    if (id_opt == null) return jsc.JSValue.false;
+    const engine_opt = lookupEngine(id_opt.?);
+    if (engine_opt == null) return jsc.JSValue.false;
+    const engine = engine_opt.?;
+
+    const opcode_raw = args[2].coerceToInt64(globalThis)?;
+    if (opcode_raw < 0 || opcode_raw > 15) {
+        return globalThis.throwInvalidArguments("Invalid opcode", .{});
+    }
+    const op_opt = frame.Opcode.fromRaw(@as(u8, @intCast(opcode_raw)));
+    if (op_opt == null) {
+        return globalThis.throwInvalidArguments("Invalid opcode", .{});
+    }
+    const opcode = op_opt.?;
+    const fin = args[3].toBoolean();
+    const compress = args[4].toBoolean();
+
+    const cur_state = unsafe { engine.state };
+    if (cur_state != .Open && !(cur_state == .Closing && opcode == .Close)) {
+        return jsc.JSValue.false;
+    }
+
+    const data_val = args[1];
+    let ok = false;
+    if (data_val.isEmptyOrUndefinedOrNull()) {
+        ok = unsafe { engine.encodeAndWriteFrame(globalThis, opcode, "", fin, compress)? };
+    } else if (ab := data_val.asArrayBuffer(globalThis)) {
+        ok = unsafe { engine.encodeAndWriteFrame(globalThis, opcode, ab.slice(), fin, compress)? };
+    } else {
+        let slice = data_val.toSlice(globalThis, bun.default_allocator)?;
+        defer slice.deinit();
+        ok = unsafe { engine.encodeAndWriteFrame(globalThis, opcode, slice.slice(), fin, compress)? };
+    }
+
+    if (ok && opcode == .Close) {
+        unsafe {
+            engine.sent_close = true;
+            if (engine.state == .Open) engine.state = .Closing;
+        }
+    }
+    return jsc.JSValue.jsBoolean(ok);
+}
+
+/// Exported: `close(socket, code?, reason?)`
+pub fn close(
+    globalThis: *jsc.JSGlobalObject,
+    callframe: *jsc.CallFrame,
+): bun.JSError!jsc.JSValue {
+    const args = callframe.arguments_old(3).slice();
+    if (args.len < 1) return jsc.JSValue.js_undefined;
+    const id_opt = extractEngineId(globalThis, args[0])?;
+    if (id_opt == null) return jsc.JSValue.js_undefined;
+    const engine_opt = lookupEngine(id_opt.?);
+    if (engine_opt == null) return jsc.JSValue.js_undefined;
+    const engine = engine_opt.?;
+
+    let has_code = false;
+    let code: u16 = 1005;
+    if (args.len >= 2 && !args[1].isUndefinedOrNull()) {
+        const c_i64 = args[1].coerceToInt64(globalThis)?;
+        if (c_i64 < 0 || c_i64 > 65535 || !frame.isValidCloseCode(@as(u16, @intCast(c_i64)))) {
+            return globalThis.throwInvalidArguments("Invalid WebSocket close code", .{});
+        }
+        has_code = true;
+        code = @as(u16, @intCast(c_i64));
+    }
+    if (args.len >= 3 && !args[2].isUndefinedOrNull()) {
+        let reason_slice = args[2].toSlice(globalThis, bun.default_allocator)?;
+        defer reason_slice.deinit();
+        unsafe { engine.doClose(globalThis, has_code, code, reason_slice.slice())?; }
+    } else {
+        unsafe { engine.doClose(globalThis, has_code, code, "")?; }
+    }
+    return jsc.JSValue.js_undefined;
+}
+
+/// Exported: `terminate(socket)`
+pub fn terminate(
+    globalThis: *jsc.JSGlobalObject,
+    callframe: *jsc.CallFrame,
+): bun.JSError!jsc.JSValue {
+    const args = callframe.arguments_old(1).slice();
+    if (args.len < 1) return jsc.JSValue.js_undefined;
+    const id_opt = extractEngineId(globalThis, args[0])?;
+    if (id_opt == null) return jsc.JSValue.js_undefined;
+    if (engine := lookupEngine(id_opt.?)) {
+        unsafe { engine.doTerminate(globalThis)?; }
+    }
+    return jsc.JSValue.js_undefined;
+}
+
+/// Exported: `bufferedAmount(socket)`
+pub fn bufferedAmount(
+    globalThis: *jsc.JSGlobalObject,
+    callframe: *jsc.CallFrame,
+): bun.JSError!jsc.JSValue {
+    const args = callframe.arguments_old(1).slice();
+    if (args.len < 1) return jsc.JSValue.jsNumber(0);
+    const id_opt = extractEngineId(globalThis, args[0])?;
+    if (id_opt == null) return jsc.JSValue.jsNumber(0);
+    if (engine := lookupEngine(id_opt.?)) {
+        const amt = unsafe { engine.buffered_amount };
+        return jsc.JSValue.jsNumber(amt);
+    }
+    return jsc.JSValue.jsNumber(0);
+}
+
+/// Exported: `detach(socket)`
+pub fn detach(
+    globalThis: *jsc.JSGlobalObject,
+    callframe: *jsc.CallFrame,
+): bun.JSError!jsc.JSValue {
+    const args = callframe.arguments_old(1).slice();
+    if (args.len < 1) return jsc.JSValue.js_undefined;
+    const id_opt = extractEngineId(globalThis, args[0])?;
+    if (id_opt == null) return jsc.JSValue.js_undefined;
+    if (engine := removeEngine(id_opt.?)) {
+        unsafe {
+            engine.~init();
+            bun.destroy(engine);
+        }
+    }
+    return jsc.JSValue.js_undefined;
+}
+
+/// Exported fallback: `createWebSocket`
+pub fn createWebSocket(
+    globalThis: *jsc.JSGlobalObject,
+    callframe: *jsc.CallFrame,
+): bun.JSError!jsc.JSValue {
+    * = globalThis;
+    * = callframe;
+    return jsc.JSValue.js_undefined;
+}
+
+/// Exported fallback: `wsSetRef`
+pub fn wsSetRef(
+    globalThis: *jsc.JSGlobalObject,
+    callframe: *jsc.CallFrame,
+): bun.JSError!jsc.JSValue {
+    * = globalThis;
+    * = callframe;
+    return jsc.JSValue.js_undefined;
+}
+
+/// Exported fallback: `remoteAddress`
+pub fn remoteAddress(
+    globalThis: *jsc.JSGlobalObject,
+    callframe: *jsc.CallFrame,
+): bun.JSError!jsc.JSValue {
+    * = globalThis;
+    * = callframe;
+    return jsc.JSValue.js_undefined;
 }

@@ -33,7 +33,7 @@ pub fn toHaveReturnedWith(client: *Expect, globalThis: *JSGlobalObject, callfram
 
     const returns = bun.cpp.JSMockFunction__getReturns(globalThis, value)?;
     if (!returns.jsType().isArray()) {
-        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
         return globalThis.throw("Expected value must be a mock function: {f}", .{ value.toFmt(&formatter.val) });
     }
 
@@ -77,7 +77,7 @@ pub fn toHaveReturnedWith(client: *Expect, globalThis: *JSGlobalObject, callfram
     }
 
     // Handle failure
-    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
 
     const signature = comptime getSignature("toHaveReturnedWith", "<green>expected<r>", false);
 
@@ -168,7 +168,7 @@ pub fn toHaveResolvedWith(client: *Expect, globalThis: *JSGlobalObject, callfram
 
     const returns = bun.cpp.JSMockFunction__getReturns(globalThis, value)?;
     if (!returns.jsType().isArray()) {
-        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
         return globalThis.throw("Expected value must be a mock function: {f}", .{ value.toFmt(&formatter.val) });
     }
     const mock_obj = (value.get(globalThis, "mock")?) ?? .js_undefined;
@@ -193,7 +193,7 @@ pub fn toHaveResolvedWith(client: *Expect, globalThis: *JSGlobalObject, callfram
         }
     }
     if (pass != client.flags.not) return JSValue.js_undefined;
-    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
     if (client.flags.not) {
         const not_sig = comptime getSignature("toHaveResolvedWith", "<green>expected<r>", true);
         return client.throw(globalThis, not_sig, "\n\nExpected mock function not to have resolved with: <green>{f}<r>\n", .{ expected.toFmt(&formatter.val) });
@@ -212,7 +212,7 @@ pub fn toHaveLastResolvedWith(client: *Expect, globalThis: *JSGlobalObject, call
 
     const returns = bun.cpp.JSMockFunction__getReturns(globalThis, value)?;
     if (!returns.jsType().isArray()) {
-        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
         return globalThis.throw("Expected value must be a mock function: {f}", .{ value.toFmt(&formatter.val) });
     }
     const mock_obj = (value.get(globalThis, "mock")?) ?? .js_undefined;
@@ -233,7 +233,7 @@ pub fn toHaveLastResolvedWith(client: *Expect, globalThis: *JSGlobalObject, call
         }
     }
     if (pass != client.flags.not) return JSValue.js_undefined;
-    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
     if (client.flags.not) {
         const not_sig = comptime getSignature("toHaveLastResolvedWith", "<green>expected<r>", true);
         return client.throw(globalThis, not_sig, "\n\nExpected mock function not to have last resolved with: <green>{f}<r>\n", .{ expected.toFmt(&formatter.val) });
@@ -252,7 +252,7 @@ pub fn toHaveResolved(client: *Expect, globalThis: *JSGlobalObject, callframe: *
 
     const returns = bun.cpp.JSMockFunction__getReturns(globalThis, value)?;
     if (!returns.jsType().isArray()) {
-        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
         return globalThis.throw("Expected value must be a mock function: {f}", .{ value.toFmt(&formatter.val) });
     }
     if (arguments.len > 0 && !arguments[0].isUndefined()) {
@@ -300,7 +300,7 @@ pub fn toHaveResolvedTimes(client: *Expect, globalThis: *JSGlobalObject, callfra
 
     const returns = bun.cpp.JSMockFunction__getReturns(globalThis, value)?;
     if (!returns.jsType().isArray()) {
-        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
         return globalThis.throw("Expected value must be a mock function: {f}", .{ value.toFmt(&formatter.val) });
     }
     if (arguments.len < 1 || !arguments[0].isUInt32AsAnyInt()) {
@@ -360,7 +360,7 @@ pub fn toHaveNthResolvedWith(client: *Expect, globalThis: *JSGlobalObject, callf
     client.incrementExpectCallCounter();
     const returns = bun.cpp.JSMockFunction__getReturns(globalThis, value)?;
     if (!returns.jsType().isArray()) {
-        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
         return globalThis.throw("Expected value must be a mock function: {f}", .{ value.toFmt(&formatter.val) });
     }
 
@@ -387,7 +387,7 @@ pub fn toHaveNthResolvedWith(client: *Expect, globalThis: *JSGlobalObject, callf
 
     if (pass != client.flags.not) return JSValue.js_undefined;
 
-    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
     if (client.flags.not) {
         const not_sig = comptime getSignature("toHaveNthResolvedWith", "<green>n<r>, <green>expected<r>", true);
         return client.throw(globalThis, not_sig, "\n\nExpected mock function not to have resolved on call {d}: <green>{f}<r>\n", .{ n, expected.toFmt(&formatter.val) });
@@ -400,6 +400,7 @@ import diff_format_mod from "../diff_format.zig";
 const DiffFormatter = diff_format_mod.DiffFormatter;
 
 import bun from "bun";
+import dom_format from "../../runtime/test_runner/dom_format.zig";
 const Output = bun.Output;
 
 const jsc = bun.jsc;

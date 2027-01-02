@@ -133,8 +133,9 @@ pub const TimerObjectInternals = struct {
     this_value: jsc.JSRef = .empty(),
     flags: TimerObjectFlags = .{},
     generation: u32 = 0,
+    hot_reload_counter: u32 = 0,
     
-pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.id = 0; self_ptr.interval = 0; self_ptr.this_value = .empty(); self_ptr.flags = .{}; self_ptr.generation = 0; return self_ptr; }
+pub fn _create(allocator: std.mem.Allocator) !*@This() { const self_ptr = try allocator.create(@This()); self_ptr.* = undefined; self_ptr.id = 0; self_ptr.interval = 0; self_ptr.this_value = .empty(); self_ptr.flags = .{}; self_ptr.generation = 0; self_ptr.hot_reload_counter = 0; return self_ptr; }
     
 pub fn eventLoopTimer(self: *TimerObjectInternals) *EventLoopTimer {
             switch (self.flags.kind) {
@@ -425,7 +426,7 @@ pub fn run(self: *TimerObjectInternals, globalThis: *jsc.JSGlobalObject, timer: 
 pub fn init(self: *TimerObjectInternals, timer: JSValue, global: *JSGlobalObject, id: u64, kind: Kind, interval: u31, callback: JSValue, arguments: JSValue) void {
             var vm = global.bunVM();
             _ = &vm;
-            self.* = .{ .id = id, .flags = .{ .kind = kind, .epoch = vm.timer.epoch }, .interval = interval, .generation = vm.test_isolation_generation, .this_value = .empty() };
+            self.* = .{ .id = id, .flags = .{ .kind = kind, .epoch = vm.timer.epoch }, .interval = interval, .generation = vm.test_isolation_generation, .hot_reload_counter = vm.hot_reload_counter, .this_value = .empty() };
             if ((kind == .setImmediate)) {
                 _ = ImmediateObject.js.argumentsSetCached(timer, global, arguments);
                 _ = ImmediateObject.js.callbackSetCached(timer, global, callback);

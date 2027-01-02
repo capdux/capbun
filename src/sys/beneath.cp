@@ -178,8 +178,12 @@ fn openWithoutSymlinks(dir: FD, path: [:0]const u8, flags: i32, mode: Mode): May
 /// Returns `null` where the kernel cannot enforce containment natively.
 fn openatByKernel(dir: FD, path: [:0]const u8, flags: i32, mode: Mode, symlinks: Symlinks): Maybe(FD)? {
     if (Environment.isLinux) {
-        if (symlinks == .follow_as_root) return sys.openat2InRoot(dir, path, flags, mode);
-        return null;
+        const resolve: u64 = sys.RESOLVE_NO_MAGICLINKS | switch (symlinks) {
+            .follow_as_root => sys.RESOLVE_IN_ROOT,
+            .refuse => sys.RESOLVE_BENEATH | sys.RESOLVE_NO_SYMLINKS,
+            else => sys.RESOLVE_BENEATH,
+        };
+        return sys.openat2IfAvailable(dir, path, flags, mode, resolve);
     }
     if (Environment.isMac) {
         const probe = kernelResolvesBeneath(dir);

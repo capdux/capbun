@@ -18,18 +18,18 @@ pub fn toHaveLength(
     const value: JSValue = client.getValue(globalThis, thisValue, "toHaveLength", "<green>expected<r>")?;
 
     if (!value.isObject() && !value.isString()) {
-        let fmt = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true };
+        let fmt = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole };
         return globalThis.throw("Received value does not have a length property: {f}", .{ value.toFmt(&fmt) });
     }
 
     if (!expected.isNumber()) {
-        let fmt = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true };
+        let fmt = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole };
         return globalThis.throw("Expected value must be a non-negative integer: {f}", .{ expected.toFmt(&fmt) });
     }
 
     const expected_length: f64 = expected.asNumber();
     if (@round(expected_length) != expected_length || std.math.isInf(expected_length) || std.math.isNan(expected_length) || expected_length < 0) {
-        let fmt = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true };
+        let fmt = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole };
         return globalThis.throw("Expected value must be a non-negative integer: {f}", .{ expected.toFmt(&fmt) });
     }
 
@@ -39,7 +39,7 @@ pub fn toHaveLength(
     const actual_length = value.getLengthIfPropertyExistsInternal(globalThis)?;
 
     if (actual_length == std.math.inf(f64)) {
-        let fmt = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true };
+        let fmt = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole };
         return globalThis.throw("Received value does not have a length property: {f}", .{ value.toFmt(&fmt) });
     } else if (std.math.isNan(actual_length)) {
         return globalThis.throw("Received value has non-number length property: {}", .{ actual_length });
@@ -66,6 +66,7 @@ pub fn toHaveLength(
 }
 
 import bun from "bun";
+import dom_format from "../../runtime/test_runner/dom_format.zig";
 
 const jsc = bun.jsc;
 const CallFrame = bun.jsc.CallFrame;

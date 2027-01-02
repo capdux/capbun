@@ -724,14 +724,17 @@ pub fn transpileSourceCode(
             if (mi := module_info) {
                 module_info_deserialized = unsafe { @ptrCast(mi.asDeserialized()) };
             }
-            _guard_mi.armed = false;
-
             if (jsc_vm.isWatcherEnabled()) {
-                let resolved_source = jsc_vm.refCountedResolvedSource(printer.ctx.written, input_specifier, path.text, null, false);
+                let resolved_source = jsc_vm.refCountedResolvedSource(printer.ctx.written, input_specifier, path.text, null, false) catch {
+                    const global = globalObject ?? jsc_vm.global;
+                    return global.ERR(.STRING_TOO_LONG, "Cannot create a string longer than 2147483647 characters", .{}).throw();
+                };
+                _guard_mi.armed = false;
                 resolved_source.is_commonjs_module = is_commonjs_module;
                 resolved_source.module_info = module_info_deserialized;
                 return resolved_source;
             }
+            _guard_mi.armed = false;
 
             // Pass along package.json type "module" if set.
             const tag: ResolvedSource.Tag = switch (loader) {

@@ -234,6 +234,15 @@ pub struct FreeSliceGuard<T> {
                         }
                     }
 
+                    if (comptime @hasDecl(P, "lowerImportToDynamic")) {
+                        if (record.kind == .dynamic) {
+                            p.import_records_for_current_part.append(allocator, st.import_record_index)?;
+                            stmts[stmts_end] = p.lowerImportToDynamic(&st, stmt.loc);
+                            stmts_end += 1;
+                            continue;
+                        }
+                    }
+
                     const namespace_ref = st.namespace_ref;
                     const convert_star_to_clause = !p.options.bundle && (p.symbols.items[namespace_ref.innerIndex()].use_count_estimate == 0);
 

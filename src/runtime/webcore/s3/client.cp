@@ -518,6 +518,8 @@ export class S3UploadStreamWrapper {
         log("writeTerminated", .{});
         const _self_guard = DerefGuard<S3UploadStreamWrapper>{ ptr: _ };
         _.detachSink();
+        _.endPromise.deinit();
+        _.endPromise = .empty;
         if (!_.task.ended) {
             _.task.fail(.{
                 .code = "UnknownError",
@@ -547,21 +549,33 @@ export class S3UploadStreamWrapper {
         const _self_guard = DerefGuard<S3UploadStreamWrapper>{ ptr: wrapper };
         switch (result) {
             .success => {
-                if (wrapper.endPromise.hasValue()) {
+                if (wrapper.task.isGraphStopped()) {
+                    wrapper.detachSink();
+                    wrapper.detachLateSink();
+                    wrapper.endPromise.deinit();
+                    wrapper.endPromise = .empty;
+                } else if (wrapper.endPromise.hasValue()) {
                     wrapper.endPromise.resolve(wrapper.global, .jsNumber(wrapper.total_written))?;
                     wrapper.endPromise = .empty;
                 }
             },
             .failure(s3_err) => {
-                const js_err = s3_err.toJS(wrapper.global, wrapper.path);
-                if (sink := wrapper.sink) {
-                    wrapper.sink = null;
-                    sink.cancel(js_err);
-                    sink.deref();
-                }
-                if (wrapper.endPromise.hasValue()) {
-                    wrapper.endPromise.reject(wrapper.global, js_err)?;
+                if (wrapper.task.isGraphStopped()) {
+                    wrapper.detachSink();
+                    wrapper.detachLateSink();
+                    wrapper.endPromise.deinit();
                     wrapper.endPromise = .empty;
+                } else if (wrapper.sink != null || wrapper.endPromise.hasValue()) {
+                    const js_err = s3_err.toJS(wrapper.global, wrapper.path);
+                    if (sink := wrapper.sink) {
+                        wrapper.sink = null;
+                        sink.cancel(js_err);
+                        sink.deref();
+                    }
+                    if (wrapper.endPromise.hasValue()) {
+                        wrapper.endPromise.reject(wrapper.global, js_err)?;
+                        wrapper.endPromise = .empty;
+                    }
                 }
             },
         }
@@ -670,7 +684,8 @@ pub fn uploadStream(
         .callback = unsafe { @ptrCast(&S3UploadStreamWrapper.resolve) },
         .callback_context = undefined,
         .globalThis = globalThis,
-        .state = .wait_stream_check,
+        .state = .not_started,
+        .graph_context_id = MultiPartUpload.currentGraphContextId(globalThis),
         .options = options,
         .acl = acl,
         .storage_class = storage_class,
@@ -679,6 +694,7 @@ pub fn uploadStream(
     });
 
     task.poll_ref.ref(task.vm);
+    task.startGraphWatch();
 
     let ctx = bun.new(S3UploadStreamWrapper, .{
         .ref_count = .initExactRefs(2),

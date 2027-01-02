@@ -301,6 +301,7 @@ pub const LoweredModule = struct {
     entry_path: []const u8,
     mod_hash: [16]u8,
     dep_paths: std.array_list.Managed([]u8),
+    dep_is_static: std.array_list.Managed(bool),
     in_export: bool,
     runs_tests: bool,
     imports_test_module: bool,
@@ -366,6 +367,7 @@ pub const LoweredModule = struct {
             entry_path: "",
             mod_hash: @splat(@as(u8, '0')),
             dep_paths: std.array_list.Managed([]u8).init(allocator),
+            dep_is_static: std.array_list.Managed(bool).init(allocator),
             in_export: false,
             runs_tests: false,
             imports_test_module: false,
@@ -424,6 +426,7 @@ pub const LoweredModule = struct {
             _.allocator.free(dp);
         }
         _.dep_paths.deinit();
+        _.dep_is_static.deinit();
     }
 
     fn stringSlice(idx: u32): []const u8 {
@@ -1392,11 +1395,13 @@ pub const LoweredModule = struct {
             while (di < _.dep_paths.items.len) : (di += 1) {
                 if (std.mem.eql(u8, _.dep_paths.items[di], resolved)) {
                     _.allocator.free(resolved);
+                    if (di < _.dep_is_static.items.len) _.dep_is_static.items[di] = true;
                     return @as(u32, @intCast(di));
                 }
             }
             const dep_idx = @as(u32, @intCast(_.dep_paths.items.len));
             _.dep_paths.append(resolved) catch return null;
+            _.dep_is_static.append(true) catch return null;
             return dep_idx;
         }
         return null;
@@ -1479,6 +1484,7 @@ pub const LoweredModule = struct {
             } else {
                 dep_idx = @as(u32, @intCast(_.dep_paths.items.len));
                 _.dep_paths.append(resolved)?;
+                _.dep_is_static.append(false)?;
             }
             return _.emitImportModule(0x8000_0000 | dep_idx, wire_records.NONE);
         }
@@ -1486,7 +1492,7 @@ pub const LoweredModule = struct {
         return _.emitImportDynamic(spec_v, wire_records.NONE);
     }
 
-    fn addDepAndEmitCall(*_, spec: []const u8): u32! {
+    fn addDepAndEmitCall(*_, spec: []const u8, is_static: bool): u32! {
         if (resolved := resolveRelativePath(_.allocator, _.entry_path, spec)) {
             let dep_idx: u32 = 0;
             let found = false;
@@ -1495,6 +1501,9 @@ pub const LoweredModule = struct {
                 if (std.mem.eql(u8, _.dep_paths.items[di], resolved)) {
                     dep_idx = @as(u32, @intCast(di));
                     found = true;
+                    if (is_static && di < _.dep_is_static.items.len) {
+                        _.dep_is_static.items[di] = true;
+                    }
                     break;
                 }
             }
@@ -1503,6 +1512,7 @@ pub const LoweredModule = struct {
             } else {
                 dep_idx = @as(u32, @intCast(_.dep_paths.items.len));
                 _.dep_paths.append(resolved)?;
+                _.dep_is_static.append(is_static)?;
             }
             const undef = _.emitUndefined()?;
             const call_args: [1]u32 = [ undef ];
@@ -3647,7 +3657,7 @@ pub const LoweredModule = struct {
                 if (_.peek() == '(') {
                     if (!_.runs_tests) {
                         if (rel_spec := _.tryConsumeSingleRelativeStringArg()) {
-                            obj = _.addDepAndEmitCall(rel_spec)?;
+                            obj = _.addDepAndEmitCall(rel_spec, false)?;
                             return _.parsePostfixTail(obj);
                         }
                     }
@@ -7610,7 +7620,7 @@ pub const LoweredModule = struct {
                         return;
                     }
                     const src_obj = if (is_rel && !_.runs_tests)
-                        _.addDepAndEmitCall(re_spec)?
+                        _.addDepAndEmitCall(re_spec, true)?
                     else if (is_rel)
                         _.emitAwait(_.emitImportDynamic(_.emitString(re_spec)?, _.emitImportAttrOptions(re_imp_type)?)?)?
                     else
@@ -7793,7 +7803,7 @@ pub const LoweredModule = struct {
                     const mod_obj = if (_.runs_tests)
                         _.emitAwait(_.emitImportDynamic(_.emitString(spec)?, _.emitImportAttrOptions(imp_type)?)?)?
                     else
-                        _.addDepAndEmitCall(spec)?;
+                        _.addDepAndEmitCall(spec, true)?;
                     let ns_key = std.array_list.Managed(u8).init(_.allocator);
                     defer ns_key.deinit();
                     ns_key.appendSlice("__bun_aot_imp_")?;
@@ -8520,7 +8530,7 @@ pub const LoweredModule = struct {
         let hoisted_ends = std.array_list.Managed(usize).init(_.allocator);
         defer hoisted_ends.deinit();
 
-        if (_.runs_tests && (std.mem.indexOf(u8, _.source, "vi.mock(") != null || std.mem.indexOf(u8, _.source, "jest.mock(") != null || std.mem.indexOf(u8, _.source, "vi.unmock(") != null || std.mem.indexOf(u8, _.source, "jest.unmock(") != null || std.mem.indexOf(u8, _.source, "mock.module(") != null)) {
+        if (_.runs_tests && (std.mem.indexOf(u8, _.source, "vi.mock(") != null || std.mem.indexOf(u8, _.source, "jest.mock(") != null || std.mem.indexOf(u8, _.source, "vi.unmock(") != null || std.mem.indexOf(u8, _.source, "jest.unmock(") != null)) {
             // Pass 1: hoist `import ... from "bun:test"` so vi/jest/mock are bound first
             let scan_pos: usize = 0;
             while (scan_pos < _.source.len) {
@@ -8601,8 +8611,7 @@ pub const LoweredModule = struct {
                 const is_hoist_mock = std.mem.startsWith(u8, rem, "vi.mock(") ||
                     std.mem.startsWith(u8, rem, "jest.mock(") ||
                     std.mem.startsWith(u8, rem, "vi.unmock(") ||
-                    std.mem.startsWith(u8, rem, "jest.unmock(") ||
-                    std.mem.startsWith(u8, rem, "mock.module(");
+                    std.mem.startsWith(u8, rem, "jest.unmock(");
                 if (is_hoist_mock) {
                     _.parseStatement()?;
                     hoisted_starts.append(h_start)?;

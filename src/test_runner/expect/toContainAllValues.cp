@@ -55,7 +55,7 @@ pub fn toContainAllValues(
     if (pass) return thisValue;
 
     // handle failure
-    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalObject, quote_strings: true } };
+    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalObject, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
     const value_fmt = value.toFmt(&formatter.val);
     const expected_fmt = expected.toFmt(&formatter.val);
     if (not) {
@@ -72,6 +72,7 @@ pub fn toContainAllValues(
 }
 
 import bun from "bun";
+import dom_format from "../../runtime/test_runner/dom_format.zig";
 
 const jsc = bun.jsc;
 const CallFrame = bun.jsc.CallFrame;

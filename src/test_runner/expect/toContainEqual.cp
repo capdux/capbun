@@ -92,7 +92,7 @@ pub fn toContainEqual(
 
     // handle failure
     let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{
-        val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true },
+        val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole },
     };
     const value_fmt = value.toFmt(&formatter.val);
     const expected_fmt = expected.toFmt(&formatter.val);
@@ -109,6 +109,7 @@ pub fn toContainEqual(
 }
 
 import bun from "bun";
+import dom_format from "../../runtime/test_runner/dom_format.zig";
 const strings = bun.strings;
 
 const jsc = bun.jsc;

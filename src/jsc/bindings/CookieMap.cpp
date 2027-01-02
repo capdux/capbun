@@ -224,12 +224,24 @@ bool CookieMap::has(const String& name) const
 
 void CookieMap::removeInternal(const String& name)
 {
-    // Remove any existing matching cookies
+    // Defer destruction of removed entries until both vectors are updated so
+    // external string finalizers can safely re-enter this CookieMap.
+    Vector<KeyValuePair<String, String>> removedOriginal;
+    Vector<Ref<Cookie>> removedModified;
+
     m_originalCookies.removeAllMatching([&](auto& cookie) {
-        return cookie.key == name;
+        if (cookie.key == name) {
+            removedOriginal.append(WTF::move(cookie));
+            return true;
+        }
+        return false;
     });
     m_modifiedCookies.removeAllMatching([&](auto& cookie) {
-        return cookie->name() == name;
+        if (cookie->name() == name) {
+            removedModified.append(WTF::move(cookie));
+            return true;
+        }
+        return false;
     });
 }
 

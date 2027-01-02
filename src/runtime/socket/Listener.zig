@@ -263,6 +263,20 @@ pub fn __cp_deinit(self: *NamedPipeCtxErrGuard) void {
     }
 };
 
+pub const ErrHotKeyGuard = struct {
+    key: ?[]u8,
+    __cp_dropped: bool = false,
+    
+pub fn __cp_deinit(self: *ErrHotKeyGuard) void {
+        if (self.__cp_dropped) return;
+        self.__cp_dropped = true;
+            if (self.key) |k| {
+                _ = &k;
+                _ = bun.default_allocator.free(k);
+            }
+    }
+};
+
 pub const Listener = @This();
 
 handlers: Handlers,
@@ -273,6 +287,10 @@ group: uws.SocketGroup = .{},
 secure_ctx: ?*BoringSSL.SSL_CTX = null,
 ssl: bool = false,
 protos: ?[]const u8 = null,
+socket_flags: i32 = 0,
+allow_half_open: bool = false,
+hot_key: ?[]u8 = null,
+hot_run: u32 = 0,
 strong_data: jsc.Strong.Optional = .empty,
 strong_self: jsc.Strong.Optional = .empty,
 strong_alpn_callback: jsc.Strong.Optional = .empty,
@@ -409,7 +427,39 @@ pub fn stop(self: *Listener, globalObject: *jsc.JSGlobalObject, callframe: *jsc.
         return JSValue.js_undefined;
 }
 
+pub fn registerForHotReload(self: *Listener, key: ?[]u8) void {
+        if (key) |k| {
+            _ = &k;
+            const vm = jsc.VirtualMachine.get();
+            if (vm.hotMap()) |hot| {
+                _ = &hot;
+                if ((hot.getEntry(k) != null)) {
+                    _ = bun.default_allocator.free(k);
+                    return;
+                }
+                _ = hot.insert(k, self);
+                self.hot_key = k;
+                self.hot_run = vm.hot_reload_counter;
+            } else {
+                _ = bun.default_allocator.free(k);
+            }
+        }
+}
+
+pub fn unregisterForHotReload(self: *Listener) void {
+        if (self.hot_key) |k| {
+            _ = &k;
+            self.hot_key = null;
+            if (jsc.VirtualMachine.get().hotMap()) |hot| {
+                _ = &hot;
+                _ = hot.remove(k);
+            }
+            _ = bun.default_allocator.free(k);
+        }
+}
+
 pub fn doStop(self: *Listener, force_close: bool) void {
+        _ = self.unregisterForHotReload();
         if ((self.listener == .none)) {
             return;
         }
@@ -482,6 +532,7 @@ pub fn unlinkUnixSocketPath(self: Listener) void {
 
 pub fn release(self: *Listener) void {
         _ = log("deinit", .{});
+        _ = self.unregisterForHotReload();
         _ = self.strong_self.deinit();
         _ = self.strong_data.deinit();
         _ = self.strong_alpn_callback.deinit();
@@ -854,6 +905,88 @@ else => GaiErrorInfo{ .code = "ENOTFOUND", .errno = -3008 },
 });
 }
 
+pub fn isNetServer(globalObject: *jsc.JSGlobalObject, default_data: JSValue) bun.JSError!bool {
+        if (((default_data == .zero) or (!default_data.isObject()))) {
+            return false;
+        }
+        var sym_name = ZigString.init("::bunnetserveroptions::");
+        _ = &sym_name;
+        const sym = JSValue.symbolFor(globalObject, (&sym_name));
+        return default_data.hasOwnPropertyValue(globalObject, sym);
+}
+
+pub fn hotReloadKey(vm: *jsc.VirtualMachine, globalObject: *jsc.JSGlobalObject, config: *const SocketConfig) bun.JSError!?[]u8 {
+        if ((vm.hotMap() == null)) {
+            return null;
+        }
+        if ((config.reusePort or (config.fd != null))) {
+            return null;
+        }
+        if (config.port) |p| {
+            _ = &p;
+            if ((p == 0)) {
+                return null;
+            }
+        }
+        if (try isNetServer(globalObject, config.default_data)) {
+            return null;
+        }
+        const addr = config.hostname_or_unix.slice();
+        if (config.port) |p| {
+            _ = &p;
+            return bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "\xffh{s}:{d}", .{ addr, p }));
+        }
+        return bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "\xffu{s}", .{ addr }));
+}
+
+pub fn copyCallbacksFrom(dst: *Handlers, src: *const Handlers) void {
+        _ = dst.onOpen.unprotect();
+        _ = dst.onClose.unprotect();
+        _ = dst.onData.unprotect();
+        _ = dst.onWritable.unprotect();
+        _ = dst.onTimeout.unprotect();
+        _ = dst.onConnectError.unprotect();
+        _ = dst.onEnd.unprotect();
+        _ = dst.onError.unprotect();
+        _ = dst.onHandshake.unprotect();
+        _ = dst.onSession.unprotect();
+        _ = dst.onServerName.unprotect();
+        _ = dst.onAlpnCallback.unprotect();
+        dst.onOpen = src.onOpen;
+        dst.onClose = src.onClose;
+        dst.onData = src.onData;
+        dst.onWritable = src.onWritable;
+        dst.onTimeout = src.onTimeout;
+        dst.onConnectError = src.onConnectError;
+        dst.onEnd = src.onEnd;
+        dst.onError = src.onError;
+        dst.onHandshake = src.onHandshake;
+        dst.onSession = src.onSession;
+        dst.onServerName = src.onServerName;
+        dst.onAlpnCallback = src.onAlpnCallback;
+        dst.binary_type = src.binary_type;
+        _ = dst.onOpen.protect();
+        _ = dst.onClose.protect();
+        _ = dst.onData.protect();
+        _ = dst.onWritable.protect();
+        _ = dst.onTimeout.protect();
+        _ = dst.onConnectError.protect();
+        _ = dst.onEnd.protect();
+        _ = dst.onError.protect();
+        _ = dst.onHandshake.protect();
+        _ = dst.onSession.protect();
+        _ = dst.onServerName.protect();
+        _ = dst.onAlpnCallback.protect();
+}
+
+pub fn stopStaleListener(stale: ?*Listener, handlers: *const Handlers) void {
+        if (stale) |previous| {
+            _ = &previous;
+            _ = copyCallbacksFrom((&previous.handlers), handlers);
+            _ = previous.doStop(false);
+        }
+}
+
 pub fn applyEcdhCurveFromTLSOpt(globalObject: *jsc.JSGlobalObject, opts: JSValue, ctx: *BoringSSL.SSL_CTX) bun.JSError!bool {
         const tls_js = ((try opts.getTruthy(globalObject, "tls")) orelse { return true; });
         if ((!tls_js.isObject())) {
@@ -910,13 +1043,52 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue) bun.JSError!JSVa
         const ssl = (if ((socket_config.ssl != null)) (&socket_config.ssl.?) else null);
         const ssl_enabled = (ssl != null);
         const socket_flags = socket_config.socketFlags();
+        const allow_half_open = socket_config.allowHalfOpen;
+        var hot_key = try hotReloadKey(vm, globalObject, (&socket_config));
+        _ = &hot_key;
+        var _guard_hot_key = ErrHotKeyGuard{ .key = hot_key };
+        _ = &_guard_hot_key;
+        var ___guard_hot_key_moved = false; _ = &___guard_hot_key_moved;
+        defer if (!___guard_hot_key_moved) { ___guard_hot_key_moved = true; cp_drop(_guard_hot_key); };
+        const hot_run = vm.hot_reload_counter;
+        var stale: ?*Listener = null;
+        _ = &stale;
+        if (hot_key) |k| {
+            _ = &k;
+            if (vm.hotMap()) |hot| {
+                _ = &hot;
+                if (hot.get(k, Listener)) |previous| {
+                    _ = &previous;
+                    if ((previous.hot_run != hot_run)) {
+                        stale = previous;
+                    }
+                }
+            }
+        }
+        if (stale) |previous| {
+            _ = &previous;
+            const unchanged = (((((!ssl_enabled) and (!previous.ssl)) and (previous.socket_flags == socket_flags)) and (previous.allow_half_open == allow_half_open)) and (previous.handlers.globalObject == globalObject));
+            if (unchanged) {
+                if (previous.strong_self.get()) |this_value| {
+                    _ = &this_value;
+                    _ = copyCallbacksFrom((&previous.handlers), handlers);
+                    if ((socket_config.default_data == .zero)) {
+                        _ = previous.strong_data.clearWithoutDeallocation();
+                    } else {
+                        _ = previous.strong_data.set(globalObject, socket_config.default_data);
+                    }
+                    previous.hot_run = hot_run;
+                    return this_value;
+                }
+            }
+        }
         if ((Environment.isWindows and (port == null))) {
             var buf: bun.PathBuffer = undefined;
             _ = &buf;
             if (normalizePipeName(hostname_or_unix.slice(), buf[0..])) |pipe_name| {
                 _ = &pipe_name;
                 const connection: Listener.UnixOrHost = .{ .unix = bun.handleOom(hostname_or_unix.intoOwnedSlice(bun.default_allocator)) };
-                var socket: Listener = .{ .handlers = handlers.*, .connection = connection, .ssl = ssl_enabled, .listener = .none, .protos = (if ((ssl != null)) ssl.?.takeProtos() else null) };
+                var socket: Listener = .{ .handlers = handlers.*, .connection = connection, .ssl = ssl_enabled, .listener = .none, .protos = (if ((ssl != null)) ssl.?.takeProtos() else null), .socket_flags = socket_flags, .allow_half_open = allow_half_open };
                 _ = &socket;
                 _ = vm.eventLoop().ensureWaker();
                 if ((socket_config.default_data != .zero)) {
@@ -928,10 +1100,13 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue) bun.JSError!JSVa
                 _ = &_guard_named_pipe;
                 var ___guard_named_pipe_moved = false; _ = &___guard_named_pipe_moved;
                 defer if (!___guard_named_pipe_moved) { ___guard_named_pipe_moved = true; cp_drop(_guard_named_pipe); };
+                _ = stopStaleListener(stale, (&this_ptr.handlers));
                 const named_pipe = (blk_catch_7: { break :blk_catch_7 ((WindowsNamedPipeListeningContext.listen(globalObject, pipe_name, 511, ssl, this_ptr)) catch |__ce_7| { _ = &__ce_7; return globalObject.throwInvalidArguments("Failed to listen at {s}", .{ pipe_name }); }); });
                 this_ptr.listener = .{ .namedPipe = named_pipe };
                 _guard_named_pipe.armed = false;
                 _guard_handlers.armed = false;
+                _guard_hot_key.key = null;
+                _ = this_ptr.registerForHotReload(hot_key);
                 const this_value = this_ptr.toJS(globalObject);
                 _ = this_ptr.strong_self.set(globalObject, this_value);
                 _ = this_ptr.poll_ref.ref(handlers.vm);
@@ -939,7 +1114,7 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue) bun.JSError!JSVa
             }
         }
         _ = vm.eventLoop().ensureWaker();
-        var this_ptr: *Listener = bun.new(Listener, .{ .handlers = handlers.*, .connection = undefined, .ssl = ssl_enabled, .protos = (if ((ssl != null)) ssl.?.takeProtos() else null) });
+        var this_ptr: *Listener = bun.new(Listener, .{ .handlers = handlers.*, .connection = undefined, .ssl = ssl_enabled, .protos = (if ((ssl != null)) ssl.?.takeProtos() else null), .socket_flags = socket_flags, .allow_half_open = allow_half_open });
         _ = &this_ptr;
         _ = this_ptr.group.init(uws.Loop.get(), null, this_ptr);
         _ = bun.asan.registerRootRegion((&this_ptr.group), @sizeOf(uws.SocketGroup));
@@ -1007,6 +1182,7 @@ pub fn listen(globalObject: *jsc.JSGlobalObject, opts: JSValue) bun.JSError!JSVa
         defer if (!___guard_hostname_moved) { ___guard_hostname_moved = true; cp_drop(_guard_hostname); };
         var connection: UnixOrHost = (if ((port != null)) .{ .host = .{ .host = hostname, .port = port.? } } else (if ((socket_config.fd != null)) .{ .fd = socket_config.fd.? } else .{ .unix = hostname }));
         _ = &connection;
+        _ = stopStaleListener(stale, (&this_ptr.handlers));
         var errno: c_int = 0;
         _ = &errno;
         var maybe_ls: ?*uws.ListenSocket = null;
@@ -1153,6 +1329,8 @@ const addr = ZigString.initUTF8(u).toJS(globalObject);
         _guard_listener.armed = false;
         _guard_hostname.armed = false;
         _guard_handlers.armed = false;
+        _guard_hot_key.key = null;
+        _ = this_ptr.registerForHotReload(hot_key);
         const this_value = this_ptr.toJS(globalObject);
         _ = this_ptr.strong_self.set(globalObject, this_value);
         _ = this_ptr.poll_ref.ref(handlers.vm);

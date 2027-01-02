@@ -60,6 +60,13 @@ pub union(EventLoopKind) EventLoopHandle {
         }
     }
 
+    fn addAwaitedExits(delta: i32) {
+        switch (_) {
+            .js => _.js.addAwaitedExits(delta),
+            .mini => {},
+        }
+    }
+
     static fn init(context: auto): EventLoopHandle {
         const Context = @TypeOf(context);
         return switch (Context) {

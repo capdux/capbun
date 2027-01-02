@@ -137,6 +137,8 @@ pub const Stdio = union(enum) {
     pipe: void,
     ipc: void,
     readable_stream: jsc.WebCore.ReadableStream,
+    file_slice: jsc.WebCore.ReadableStream,
+    socket_fd: void,
     
 pub fn byteSlice(self: *const Stdio) []const u8 {
             return (switch (self.*) {
@@ -158,7 +160,7 @@ _ = self.blob.detach();
 .memfd => |fd| {
 _ = fd.close();
 },
-.readable_stream => {
+.readable_stream, .file_slice => {
 
 },
 else => {
@@ -272,7 +274,7 @@ if ((i == 0)) {
             break :brk SpawnStdio.buffer;
 },
 .dup2 => SpawnStdio{ .dup2 = .{ .out = self.dup2.out, .to = self.dup2.to } },
-.capture, .pipe, .array_buffer, .readable_stream => SpawnStdio.buffer,
+.capture, .pipe, .array_buffer, .readable_stream, .file_slice, .socket_fd => SpawnStdio.buffer,
 .ipc => SpawnStdio.ipc,
 .fd => |fd| SpawnStdio{ .pipe = fd },
 .memfd => |fd| SpawnStdio{ .pipe = fd },
@@ -319,7 +321,7 @@ if ((i == 0)) {
             break :brk SpawnStdio{ .buffer = createZeroedPipe() };
 },
 .ipc => SpawnStdio{ .ipc = createZeroedPipe() },
-.capture, .pipe, .array_buffer, .readable_stream => SpawnStdio{ .buffer = createZeroedPipe() },
+.capture, .pipe, .array_buffer, .readable_stream, .file_slice, .socket_fd => SpawnStdio{ .buffer = createZeroedPipe() },
 .fd => |fd| SpawnStdio{ .pipe = fd },
 .dup2 => SpawnStdio{ .dup2 = .{ .out = self.dup2.out, .to = self.dup2.to } },
 .path => |pathlike| SpawnStdio{ .path = pathlike.slice() },
@@ -345,7 +347,7 @@ pub fn asSpawnOption(self: *Stdio, i: i32) Stdio.Result {
     
 pub fn isPiped(self: Stdio) bool {
             return (switch (self) {
-.capture, .array_buffer, .blob, .pipe, .readable_stream => true,
+.capture, .array_buffer, .blob, .pipe, .readable_stream, .file_slice => true,
 .ipc => Environment.isWindows,
 else => false,
 });
@@ -428,10 +430,20 @@ pub fn extract(out_stdio: *Stdio, globalThis: *jsc.JSGlobalObject, i: i32, value
                         if ((str.eqlComptime("pipe") or str.eqlComptime("overlapped"))) {
                             out_stdio.* = .pipe;
                         } else {
-                            if (str.eqlComptime("ipc")) {
-                                out_stdio.* = .ipc;
+                            if (str.eqlComptime("socket-fd")) {
+                                if ((i < 3)) {
+                                    return globalThis.throwInvalidArguments("stdio: 'socket-fd' is only supported at indices >= 3", .{});
+                                }
+                                if (is_sync) {
+                                    return globalThis.throwInvalidArguments("stdio: 'socket-fd' cannot be used with spawnSync", .{});
+                                }
+                                out_stdio.* = .socket_fd;
                             } else {
-                                return globalThis.throwInvalidArguments("stdio must be an array of 'inherit', 'pipe', 'ignore', Bun.file(pathOrFd), number, or null", .{});
+                                if (str.eqlComptime("ipc")) {
+                                    out_stdio.* = .ipc;
+                                } else {
+                                    return globalThis.throwInvalidArguments("stdio must be an array of 'inherit', 'pipe', 'ignore', Bun.file(pathOrFd), number, or null", .{});
+                                }
                             }
                         }
                     }
@@ -602,7 +614,7 @@ _ = (if ((i == 0)) ({
                         const stream_val = try jsc.WebCore.ReadableStream.fromBlobCopyRef(globalThis, (&b.Blob), 0);
                         if (try jsc.WebCore.ReadableStream.fromJS(stream_val, globalThis)) |stream| {
                             _ = &stream;
-                            stdio.* = .{ .readable_stream = stream };
+                            stdio.* = .{ .file_slice = stream };
                         } else {
                             stdio.* = .ignore;
                         }

@@ -803,14 +803,9 @@ pub fn buildWithVm(ctx: bun.cli.Command.Context, cwd: []const u8, vm: *VirtualMa
         }
     }
 
-    // Write the runtime file to disk if there are any client chunks
-    {
-        let runtime_file_index: u32 = 0;
-        if (idx := maybe_runtime_file_index) {
-            runtime_file_index = idx;
-        } else {
-            bun.Output.panic("Runtime file not found. This is an unexpected bug in Bun. Please file a bug report on GitHub.", .{});
-        }
+    // Write the runtime file to disk if there are any client chunks. The runtime
+    // file doesn't exist if no bundled module uses its helpers.
+    if (runtime_file_index := maybe_runtime_file_index) {
         let any_client_chunks = false;
         for (file of bundled_outputs) {
             if (s := file.side) {

@@ -673,7 +673,6 @@ if (comptime Environment.isWindows) {
                         }
                     }
                 }
-                _ = self.ctx.bustDirCache(strings.withoutTrailingSlashWindowsPath(file_path));
                 if (entries_option) |dir_ent| {
                     _ = &dir_ent;
                     var last_file_hash: Watcher.HashType = std.math.maxInt(Watcher.HashType);
@@ -693,7 +692,8 @@ if (comptime Environment.isWindows) {
                             var file_hash: Watcher.HashType = last_file_hash;
                             _ = &file_hash;
                             const abs_path: []const u8 = brk: {
-                            if (dir_ent.entries.get(changed_name)) |file_ent| {
+                            const looked_up = (if ((dir_ent.* == .entries)) dir_ent.entries.get(changed_name) else null);
+                            if (looked_up) |file_ent| {
                                 _ = &file_ent;
                                 file_ent.entry.cache.fd = .invalid;
                                 file_ent.entry.need_stat = true;
@@ -739,6 +739,7 @@ if (comptime Environment.isWindows) {
                         }
                     }
                 }
+                _ = self.ctx.bustDirCache(strings.withoutTrailingSlashWindowsPath(file_path));
                 if (self.verbose) {
                     _ = debug("Dir change: {s} (affecting {d})", .{ fs.relativeTo(file_path), affected.len });
                 }

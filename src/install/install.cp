@@ -27,8 +27,7 @@ pub struct StorePathFormatter {
     fn format(writer: *std.Io.Writer)!std.Io.Writer.Error {
         for (c of _.str) {
             switch (c) {
-                '/' => writer.writeByte('+')?,
-                '\\' => writer.writeByte('+')?,
+                '/', '\\', ':', '#', '?' => writer.writeByte('+')?,
                 else => writer.writeByte(c)?,
             }
         }

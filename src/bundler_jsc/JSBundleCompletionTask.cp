@@ -5,10 +5,10 @@
 import std from "std";
 import bun from "bun";
 import bv2 from "../bundler/bundle_v2.zig";
-import aot_engine from "../aot/engine.cp";
-import aot_embed from "../aot/embed.cp";
-import build_cmd from "../cli/build_command.cp";
-import aot_compile_options from "../runtime/cli/compile_options.cp";
+import aot_engine from "../aot/engine.zig";
+import aot_embed from "../aot/embed.zig";
+import build_cmd from "../cli/build_command.zig";
+import aot_compile_options from "../runtime/cli/compile_options.zig";
 
 const BundleThread = bv2.BundleThread;
 const BundleV2 = bv2.BundleV2;
@@ -199,40 +199,21 @@ pub struct JSBundleCompletionTask {
         transpiler.options.env.behavior = config.env_behavior;
         transpiler.options.env.prefix = config.env_prefix.slice();
         transpiler.options.env.disable_default_env_files = config.disable_default_env_files;
+        transpiler.setNodeEnv(config.node_env);
         transpiler.options.drop_labels = config.drop_labels.map.keys();
         transpiler.options.bundler_feature_flags = &config.features;
         if (config.force_node_env != .unspecified) {
             transpiler.options.force_node_env = config.force_node_env;
+            transpiler.options.env.node_env = config.force_node_env;
             transpiler.options.production = config.force_node_env == .production;
         }
 
         transpiler.options.entry_points = config.entry_points.keys();
-        transpiler.options.jsx = options.JSX.Pragma{
-            factory: if (config.jsx.factory.len > 0)
-                options.JSX.Pragma.memberListToComponentsIfDifferent(alloc, [], config.jsx.factory)?
-            else
-                options.JSX.Pragma.Defaults.Factory,
-            fragment: if (config.jsx.fragment.len > 0)
-                options.JSX.Pragma.memberListToComponentsIfDifferent(alloc, [], config.jsx.fragment)?
-            else
-                options.JSX.Pragma.Defaults.Fragment,
-            runtime: config.jsx.runtime,
-            development: config.jsx.development,
-            package_name: if (config.jsx.import_source.len > 0) config.jsx.import_source else "react",
-            classic_import_source: if (config.jsx.import_source.len > 0) config.jsx.import_source else "react",
-            side_effects: config.jsx.side_effects,
-            parse: true,
-            import_source: {
-                development: if (config.jsx.import_source.len > 0)
-                    std.fmt.allocPrint(alloc, "{s}/jsx-dev-runtime", [config.jsx.import_source])?
-                else
-                    "react/jsx-dev-runtime",
-                production: if (config.jsx.import_source.len > 0)
-                    std.fmt.allocPrint(alloc, "{s}/jsx-runtime", [config.jsx.import_source])?
-                else
-                    "react/jsx-runtime",
-            },
-        };
+        transpiler.options.jsx = options.JSX.Pragma.fromApi(config.jsx, alloc)?;
+        if (config.jsx.development_origin != .stated) {
+            transpiler.options.jsx.stated = {};
+            transpiler.options.jsx.development = config.jsx.development;
+        }
         transpiler.options.no_macros = config.no_macros;
         transpiler.options.loaders = options.loadersFromTransformOptions(alloc, config.loaders, config.target)?;
         transpiler.options.entry_naming = config.names.entry_point.data;
@@ -307,6 +288,15 @@ pub struct JSBundleCompletionTask {
 
         transpiler.configureLinker();
         transpiler.configureDefines()?;
+
+        if (!config.jsx.development) {
+            transpiler.options.force_node_env = .unspecified;
+            transpiler.options.jsx.development = false;
+        }
+        if (config.react_fast_refresh && transpiler.options.production) {
+            bun.handleOom(_.log.addError(null, Logger.Loc.Empty, "reactFastRefresh requires development: true"));
+            return error.BuildFailed;
+        }
 
         if (!transpiler.options.production) {
             transpiler.options.conditions.appendSlice(&["development"])?;
@@ -591,6 +581,29 @@ pub struct JSBundleCompletionTask {
 
         const dirname = std.fs.path.dirname(full_outfile_path) ?? ".";
         const basename = std.fs.path.basename(full_outfile_path);
+        const entry_key = if (strings.hasSuffixComptime(basename, ".exe"))
+            basename[0 .. basename.len - 4]
+        else
+            basename;
+
+        let restore_entry_dest = true;
+        const orig_entry_dest = output_files.items[entry_point_index].dest_path;
+        output_files.items[entry_point_index].dest_path = entry_key;
+        defer if (restore_entry_dest) {
+            output_files.items[entry_point_index].dest_path = orig_entry_dest;
+        }
+
+        if (compile_options.assets.items.len > 0) {
+            if (err_msg := build_cmd.collectCompileAssets(
+                bun.default_allocator,
+                compile_options.assets.items,
+                entry_key,
+                output_files,
+            )) {
+                defer unsafe { bun.default_allocator.free(err_msg); }
+                return bun.StandaloneModuleGraph.CompileResult.failFmt("{s}", [err_msg]);
+            }
+        }
 
         let root_dir = bun.FD.cwd().stdDir();
         const _root_dir_guard = StdDirCloseGuard<@TypeOf(root_dir)>{ dir: unsafe { &root_dir } };
@@ -662,6 +675,7 @@ pub struct JSBundleCompletionTask {
         };
 
         if (result == .success) {
+            restore_entry_dest = false;
             output_files.items[entry_point_index].dest_path = full_outfile_path;
             output_files.items[entry_point_index].is_executable = true;
         }

@@ -450,6 +450,29 @@ pub struct Route {
             }
         }
 
+        // `--tsconfig-override` wins over these on the server, and a page doesn't read it.
+        const cli_args = bun.cli.Command.get().args;
+        if (cli_args.tsconfig_override == null) {
+            if (cli_jsx := cli_args.jsx) {
+                config.jsx.runtime = cli_jsx.runtime;
+                config.jsx.development = cli_jsx.development;
+                config.jsx.development_origin = cli_jsx.development_origin;
+                if (cli_jsx.factory.len > 0) {
+                    config.jsx.factory = bun.handleOom(unsafe { bun.default_allocator.dupe(u8, cli_jsx.factory) });
+                }
+                if (cli_jsx.fragment.len > 0) {
+                    config.jsx.fragment = bun.handleOom(unsafe { bun.default_allocator.dupe(u8, cli_jsx.fragment) });
+                }
+                if (cli_jsx.import_source.len > 0) {
+                    config.jsx.import_source = bun.handleOom(unsafe { bun.default_allocator.dupe(u8, cli_jsx.import_source) });
+                }
+            } else {
+                config.jsx.runtime = ._none;
+            }
+        } else {
+            config.jsx.runtime = ._none;
+        }
+
         if (!is_development) {
             config.force_node_env = .production;
             bun.handleOom(config.define.put("process.env.NODE_ENV", "\"production\""));
@@ -457,6 +480,7 @@ pub struct Route {
                 bun.handleOom(config.define.put("process.env.BUN_ENV", "\"production\""));
             }
             config.jsx.development = false;
+            config.jsx.development_origin = .stated;
         } else {
             config.force_node_env = .development;
             if (config.define.get("process.env.NODE_ENV") == null) {
@@ -466,6 +490,7 @@ pub struct Route {
                 bun.handleOom(config.define.put("process.env.BUN_ENV", "\"development\""));
             }
             config.jsx.development = true;
+            config.jsx.development_origin = .stated;
         }
         // Production defaults to no sourcemaps so original sources are not served publicly.
         config.source_map = if (mode := bun.cli.Command.get().args.serve_sourcemap)

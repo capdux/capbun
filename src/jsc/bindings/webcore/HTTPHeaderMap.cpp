@@ -281,8 +281,13 @@ bool HTTPHeaderMap::removeUncommonHeader(const StringView name)
     ASSERT(!findHTTPHeaderName(name, headerName));
 #endif
 
+    Vector<UncommonHeader, 1> removed;
     return m_uncommonHeaders.removeFirstMatching([&](auto& header) {
-        return equalIgnoringASCIICase(header.key, name);
+        if (equalIgnoringASCIICase(header.key, name)) {
+            removed.append(WTF::move(header));
+            return true;
+        }
+        return false;
     });
 }
 
@@ -355,8 +360,7 @@ String HTTPHeaderMap::getIndex(HTTPHeaderMap::HeaderIndex index) const
 void HTTPHeaderMap::set(HTTPHeaderName name, const String& value)
 {
     if (name == HTTPHeaderName::SetCookie) {
-        m_setCookieHeaders.clear();
-        m_setCookieHeaders.append(value);
+        auto removed = std::exchange(m_setCookieHeaders, { value });
         return;
     }
 
@@ -395,13 +399,17 @@ bool HTTPHeaderMap::contains(HTTPHeaderName name) const
 bool HTTPHeaderMap::remove(HTTPHeaderName name)
 {
     if (name == HTTPHeaderName::SetCookie) {
-        bool any = m_setCookieHeaders.size() > 0;
-        m_setCookieHeaders.clear();
-        return any;
+        auto removed = std::exchange(m_setCookieHeaders, {});
+        return !removed.isEmpty();
     }
 
+    Vector<CommonHeader, 1> removed;
     return m_commonHeaders.removeFirstMatching([&](auto& header) {
-        return header.key == name;
+        if (header.key == name) {
+            removed.append(WTF::move(header));
+            return true;
+        }
+        return false;
     });
 }
 

@@ -187,6 +187,10 @@ pub struct FrameMessage {
 /// For a control frame that took several reads.
 pub type ControlFrameRoom = [MAX_CONTROL_PAYLOAD]u8;
 
+pub struct SliceCursor {
+    bytes: []u8,
+}
+
 pub union(enum) ReadFrameResult { More: void, Ready: FrameMessage, Err: Failure }
 union(enum) HeadOutcome { More: void, Ready: bool, Err: Failure }
 union(enum) ParseHeadOutcome { More: void, Len: usize, Err: Failure }
@@ -208,12 +212,14 @@ pub struct Reader {
     remaining: u32 = 0,
     unfinished_message: Opcode? = null,
     compression: Compression = .Disabled,
+    expect_masked: bool = true,
 
-    static fn init(allocator: std.mem.Allocator, has_compression: bool): Reader {
+    static fn init(allocator: std.mem.Allocator, has_compression: bool, expect_masked: bool): Reader {
         let r = Reader{
             allocator: allocator,
             buffer: ByteBuf.init(allocator),
             compression: if (has_compression) .Enabled else .Disabled,
+            expect_masked: expect_masked,
         };
         @memset(r.partial_head[0..PARTIAL_HEAD_LEN], 0);
         return r;
@@ -224,7 +230,7 @@ pub struct Reader {
 
     /// Takes what `input` has of one frame, and unmasks it in place.
     @inline
-    fn readFrame(*_, input: *[]u8, max_len: u32, room: *ControlFrameRoom): ReadFrameResult {
+    fn readFrame(*_, input: *SliceCursor, max_len: u32, room: *ControlFrameRoom): ReadFrameResult {
         if (_.remaining == 0) {
             switch (_.readHead(input, max_len)) {
                 .Err => |f| return ReadFrameResult{ Err: f },
@@ -232,10 +238,10 @@ pub struct Reader {
                 .Ready => |ok| { if (!ok) return ReadFrameResult{ More: undefined }; },
             }
         }
-        const cur = input.*;
+        const cur = input.bytes;
         const len = @min(cur.len, usize(_.remaining));
         const chunk = cur[0..len];
-        input.* = cur[len..];
+        input.bytes = cur[len..];
         unmask(chunk, _.mask);
         _.remaining -= u32(len);
         if (_.remaining != 0) _.mask = std.math.rotr(u32, _.mask, (u32(len) % 4) * 8);
@@ -282,14 +288,14 @@ pub struct Reader {
 
     /// False if `input` ends first.
     @inline
-    fn readHead(*_, input: *[]u8, max_len: u32): HeadOutcome {
+    fn readHead(*_, input: *SliceCursor, max_len: u32): HeadOutcome {
         const kept = usize(_.partial_head_len);
         let joined: [MAX_HEAD_LEN]u8 = undefined;
-        let bytes: []const u8 = input.*;
+        let bytes: []const u8 = input.bytes;
         if (kept != 0) {
-            const added = @min(input.*.len, MAX_HEAD_LEN - kept);
+            const added = @min(input.bytes.len, MAX_HEAD_LEN - kept);
             @memcpy(joined[0..kept], _.partial_head[0..kept]);
-            @memcpy(joined[kept .. kept + added], input.*[0..added]);
+            @memcpy(joined[kept .. kept + added], input.bytes[0..added]);
             bytes = joined[0 .. kept + added];
         }
         switch (_.parseHead(bytes, max_len)) {
@@ -298,12 +304,12 @@ pub struct Reader {
                 @memcpy(_.partial_head[0..bytes.len], bytes);
                 _.partial_head_len = u8(bytes.len);
                 let empty: [0]u8 = undefined;
-                input.* = empty[0..0];
+                input.bytes = empty[0..0];
                 return HeadOutcome{ Ready: false };
             },
             .Len => |len| {
                 _.partial_head_len = 0;
-                input.* = input.*[len - kept ..];
+                input.bytes = input.bytes[len - kept ..];
                 return HeadOutcome{ Ready: true };
             },
         }
@@ -315,8 +321,8 @@ pub struct Reader {
         if (bytes.len < 2) return ParseHeadOutcome{ More: undefined };
         const header = WebsocketHeader.fromSlice([ bytes[0], bytes[1] ]);
         const rest = bytes[2..];
-        if (!header.mask()) return ParseHeadOutcome{ Err: Failure{ Unmasked: undefined } };
-        if (rest.len < 4) return ParseHeadOutcome{ More: undefined };
+        if (header.mask() != _.expect_masked) return ParseHeadOutcome{ Err: Failure{ Unmasked: undefined } };
+        if (_.expect_masked && rest.len < 4) return ParseHeadOutcome{ More: undefined };
 
         const opcode = header.opcode();
         if (header.compressed()) {
@@ -351,9 +357,14 @@ pub struct Reader {
             len = std.mem.readInt(u64, rest[0..8], .big);
             after_len = rest[8..];
         }
-        if (after_len.len < 4) return ParseHeadOutcome{ More: undefined };
-        const mask_bytes = after_len[0..4];
-        const tail = after_len[4..];
+        let mask_val: u32 = 0;
+        let tail: []const u8 = after_len;
+        if (_.expect_masked) {
+            if (after_len.len < 4) return ParseHeadOutcome{ More: undefined };
+            const mask_bytes = after_len[0..4];
+            tail = after_len[4..];
+            mask_val = std.mem.readInt(u32, mask_bytes, .little);
+        }
 
         if (opcode == .Continue) {
             if (unfinished := _.unfinished_message) {
@@ -373,7 +384,7 @@ pub struct Reader {
             }
             _.unfinished_message = if (!header.isFinal()) _.opcode else null;
         }
-        _.mask = std.mem.readInt(u32, mask_bytes, .little);
+        _.mask = mask_val;
         _.remaining = u32(len);
         return ParseHeadOutcome{ Len: bytes.len - tail.len };
     }
@@ -428,8 +439,8 @@ pub struct Reader {
 fn unmaskWords(block: []u8, mask: u32) {
     let i: usize = 0;
     while (i + 4 <= block.len) : (i += 4) {
-        const w = std.mem.readInt(u32, block[i .. i + 4], .little);
-        std.mem.writeInt(u32, block[i .. i + 4], w ^ mask, .little);
+        const w = std.mem.readInt(u32, block[i..][0..4], .little);
+        std.mem.writeInt(u32, block[i..][0..4], w ^ mask, .little);
     }
 }
 
@@ -438,7 +449,7 @@ fn unmask(data: []u8, mask: u32) {
     if (mask == 0) return;
     let offset: usize = 0;
     while (offset + 64 <= data.len) : (offset += 64) unmaskWords(data[offset .. offset + 64], mask);
-    const steps = [ 32, 16, 8, 4 ];
+    const steps: [4]usize = [ 32, 16, 8, 4 ];
     for (step of steps) {
         if (offset + step <= data.len) {
             unmaskWords(data[offset .. offset + step], mask);

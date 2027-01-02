@@ -73,10 +73,20 @@ fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .ar
 fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) { const __T = @TypeOf(val); if (comptime @typeInfo(__T) == .comptime_int) { if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift; const u_s: usize = @intCast(shift); return @as(i64, val) << @as(u6, @truncate(u_s)); } if (comptime @typeInfo(__T) == .int) { const ST = std.math.Log2Int(__T); const u_s: usize = @intCast(shift); return val << @as(ST, @truncate(u_s)); } return val << shift; }
 fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) { const __T = @TypeOf(val); if (comptime @typeInfo(__T) == .comptime_int) { if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift; const u_s: usize = @intCast(shift); return @as(i64, val) >> @as(u6, @truncate(u_s)); } if (comptime @typeInfo(__T) == .int) { const ST = std.math.Log2Int(__T); const u_s: usize = @intCast(shift); return val >> @as(ST, @truncate(u_s)); } return val >> shift; }
 
+const Message = struct { __cp_no_message_sentinel: void = {} };
+fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
+pub fn CpUnpackElemType(comptime __cp_T: type, comptime __cp_idx: usize) type { if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{__cp_idx})); }
+pub fn cp_unpack_elem(__cp_v: anytype, comptime __cp_idx: usize) CpUnpackElemType(@TypeOf(__cp_v), __cp_idx) { const __cp_T = @TypeOf(__cp_v); if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) or @typeInfo(__cp_T) == .array) return __cp_v[__cp_idx]; return @field(__cp_v, std.fmt.comptimePrint("{d}", .{__cp_idx})); }
+pub fn CpUnpackTailType(comptime __cp_T: type, comptime __cp_off: usize) type { if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{__cp_off})); }
+pub fn cp_unpack_tail(__cp_v: anytype, comptime __cp_off: usize) CpUnpackTailType(@TypeOf(__cp_v), __cp_off) { return __cp_v[__cp_v.len - __cp_off]; }
+pub fn CpUnpackSliceType(comptime __cp_T: type, comptime __cp_start: usize) type { _ = __cp_start; if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return __cp_T; return []const i32; }
+pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start: usize, comptime __cp_suf: usize) CpUnpackSliceType(@TypeOf(__cp_v), __cp_start) { return __cp_v[__cp_start .. __cp_v.len - __cp_suf]; }
+
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else { return @typeName(__cp_T); } }
 pub const bun = @import("bun");
 pub const table_mod = @import("../../trim/table.zig");
 pub const apply_mod = @import("../../trim/apply.zig");
+pub const model_mod = @import("../../trim/model.zig");
 pub const error_mod = @import("../../trim/error.zig");
 pub const edges_mod = @import("../../trim/edges.zig");
 pub const removable = @import("../../trim/removable_features/mod.zig");
@@ -108,7 +118,11 @@ const ApplyPlan = apply_mod.ApplyPlan;
 const ApplySummary = apply_mod.ApplySummary;
 const ApplyErr = apply_mod.ApplyErr;
 const PlannedRange = apply_mod.PlannedRange;
+const PlannedIcuPackage = apply_mod.PlannedIcuPackage;
 const RefusedEntryPoint = apply_mod.RefusedEntryPoint;
+const RemovedIcuItems = model_mod.RemovedIcuItems;
+const IcuRemovalReason = model_mod.IcuRemovalReason;
+const U32Range = model_mod.U32Range;
 const TrimError = error_mod.TrimError;
 const ByteBuf = error_mod.ByteBuf;
 const SectionImage = section_mod.SectionImage;
@@ -283,7 +297,7 @@ pub fn writeRange(out: *std.array_list.Managed(u8), range: RemovableRange) !void
         _ = try out.appendSlice(",\"end\":");
         _ = try appendU64(out, range.range.end);
         _ = try out.appendSlice(",\"set\":");
-        _ = try appendU64(out, (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(range.set)) == .@"enum") @intFromEnum(range.set) else range.set.value))) == .@"enum") cp_cast_int(u64, @intFromEnum((if (@typeInfo(@TypeOf(range.set)) == .@"enum") @intFromEnum(range.set) else range.set.value))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(range.set)) == .@"enum") @intFromEnum(range.set) else range.set.value))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(range.set)) == .@"enum") @intFromEnum(range.set) else range.set.value))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr((if (@typeInfo(@TypeOf(range.set)) == .@"enum") @intFromEnum(range.set) else range.set.value))) else cp_cast_int(u64, (if (@typeInfo(@TypeOf(range.set)) == .@"enum") @intFromEnum(range.set) else range.set.value))));
+        _ = try appendU64(out, (if (comptime @typeInfo(@TypeOf(range.set.value)) == .@"enum") cp_cast_int(u64, @intFromEnum(range.set.value)) else if (comptime @typeInfo(@TypeOf(range.set.value)) == .pointer and @typeInfo(@TypeOf(range.set.value)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(range.set.value)) else cp_cast_int(u64, range.set.value)));
         _ = try out.appendSlice(",\"isCode\":");
         _ = try appendBool(out, range.is_code);
         _ = try out.appendSlice(",\"canBeCut\":");
@@ -299,11 +313,11 @@ pub fn writeIcuRun(out: *std.array_list.Managed(u8), run: IcuItemRun) !void {
         _ = try out.appendSlice(",\"itemCount\":");
         _ = try appendU64(out, (if (comptime @typeInfo(@TypeOf(run.item_count)) == .@"enum") cp_cast_int(u64, @intFromEnum(run.item_count)) else if (comptime @typeInfo(@TypeOf(run.item_count)) == .pointer and @typeInfo(@TypeOf(run.item_count)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(run.item_count)) else cp_cast_int(u64, run.item_count)));
         _ = try out.appendSlice(",\"set\":");
-        _ = try appendU64(out, (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(run.set)) == .@"enum") @intFromEnum(run.set) else run.set.value))) == .@"enum") cp_cast_int(u64, @intFromEnum((if (@typeInfo(@TypeOf(run.set)) == .@"enum") @intFromEnum(run.set) else run.set.value))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(run.set)) == .@"enum") @intFromEnum(run.set) else run.set.value))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(run.set)) == .@"enum") @intFromEnum(run.set) else run.set.value))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr((if (@typeInfo(@TypeOf(run.set)) == .@"enum") @intFromEnum(run.set) else run.set.value))) else cp_cast_int(u64, (if (@typeInfo(@TypeOf(run.set)) == .@"enum") @intFromEnum(run.set) else run.set.value))));
+        _ = try appendU64(out, (if (comptime @typeInfo(@TypeOf(run.set.value)) == .@"enum") cp_cast_int(u64, @intFromEnum(run.set.value)) else if (comptime @typeInfo(@TypeOf(run.set.value)) == .pointer and @typeInfo(@TypeOf(run.set.value)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(run.set.value)) else cp_cast_int(u64, run.set.value)));
         if (run.locale_group) |group| {
             _ = &group;
             _ = try out.appendSlice(",\"localeGroup\":");
-            _ = try appendU64(out, (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(group)) == .@"enum") @intFromEnum(group) else group.value))) == .@"enum") cp_cast_int(u64, @intFromEnum((if (@typeInfo(@TypeOf(group)) == .@"enum") @intFromEnum(group) else group.value))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(group)) == .@"enum") @intFromEnum(group) else group.value))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(group)) == .@"enum") @intFromEnum(group) else group.value))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr((if (@typeInfo(@TypeOf(group)) == .@"enum") @intFromEnum(group) else group.value))) else cp_cast_int(u64, (if (@typeInfo(@TypeOf(group)) == .@"enum") @intFromEnum(group) else group.value))));
+            _ = try appendU64(out, (if (comptime @typeInfo(@TypeOf(group.value)) == .@"enum") cp_cast_int(u64, @intFromEnum(group.value)) else if (comptime @typeInfo(@TypeOf(group.value)) == .pointer and @typeInfo(@TypeOf(group.value)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(group.value)) else cp_cast_int(u64, group.value)));
         }
         _ = try out.append(125);
 }
@@ -331,7 +345,7 @@ pub fn writeIcuLanguage(out: *std.array_list.Managed(u8), lang: IcuLanguage) !vo
         const local_name: [4]u8 = lang.name;
         _ = try appendJsonString(out, sliceToNul(local_name[0..4]));
         _ = try out.appendSlice(",\"group\":");
-        _ = try appendU64(out, (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(lang.group)) == .@"enum") @intFromEnum(lang.group) else lang.group.value))) == .@"enum") cp_cast_int(u64, @intFromEnum((if (@typeInfo(@TypeOf(lang.group)) == .@"enum") @intFromEnum(lang.group) else lang.group.value))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(lang.group)) == .@"enum") @intFromEnum(lang.group) else lang.group.value))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(lang.group)) == .@"enum") @intFromEnum(lang.group) else lang.group.value))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr((if (@typeInfo(@TypeOf(lang.group)) == .@"enum") @intFromEnum(lang.group) else lang.group.value))) else cp_cast_int(u64, (if (@typeInfo(@TypeOf(lang.group)) == .@"enum") @intFromEnum(lang.group) else lang.group.value))));
+        _ = try appendU64(out, (if (comptime @typeInfo(@TypeOf(lang.group.value)) == .@"enum") cp_cast_int(u64, @intFromEnum(lang.group.value)) else if (comptime @typeInfo(@TypeOf(lang.group.value)) == .pointer and @typeInfo(@TypeOf(lang.group.value)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(lang.group.value)) else cp_cast_int(u64, lang.group.value)));
         _ = try out.append(125);
 }
 
@@ -343,11 +357,11 @@ pub fn writeModuleText(out: *std.array_list.Managed(u8), text: ModuleText) !void
         _ = try out.appendSlice(",\"module\":");
         _ = try appendU64(out, (if (comptime @typeInfo(@TypeOf(text.module)) == .@"enum") cp_cast_int(u64, @intFromEnum(text.module)) else if (comptime @typeInfo(@TypeOf(text.module)) == .pointer and @typeInfo(@TypeOf(text.module)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(text.module)) else cp_cast_int(u64, text.module)));
         _ = try out.appendSlice(",\"set\":");
-        _ = try appendU64(out, (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(text.set)) == .@"enum") @intFromEnum(text.set) else text.set.value))) == .@"enum") cp_cast_int(u64, @intFromEnum((if (@typeInfo(@TypeOf(text.set)) == .@"enum") @intFromEnum(text.set) else text.set.value))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(text.set)) == .@"enum") @intFromEnum(text.set) else text.set.value))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(text.set)) == .@"enum") @intFromEnum(text.set) else text.set.value))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr((if (@typeInfo(@TypeOf(text.set)) == .@"enum") @intFromEnum(text.set) else text.set.value))) else cp_cast_int(u64, (if (@typeInfo(@TypeOf(text.set)) == .@"enum") @intFromEnum(text.set) else text.set.value))));
+        _ = try appendU64(out, (if (comptime @typeInfo(@TypeOf(text.set.value)) == .@"enum") cp_cast_int(u64, @intFromEnum(text.set.value)) else if (comptime @typeInfo(@TypeOf(text.set.value)) == .pointer and @typeInfo(@TypeOf(text.set.value)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(text.set.value)) else cp_cast_int(u64, text.set.value)));
         if (text.readers) |readers| {
             _ = &readers;
             _ = try out.appendSlice(",\"readers\":");
-            _ = try appendU64(out, (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(readers)) == .@"enum") @intFromEnum(readers) else readers.value))) == .@"enum") cp_cast_int(u64, @intFromEnum((if (@typeInfo(@TypeOf(readers)) == .@"enum") @intFromEnum(readers) else readers.value))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(readers)) == .@"enum") @intFromEnum(readers) else readers.value))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(readers)) == .@"enum") @intFromEnum(readers) else readers.value))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr((if (@typeInfo(@TypeOf(readers)) == .@"enum") @intFromEnum(readers) else readers.value))) else cp_cast_int(u64, (if (@typeInfo(@TypeOf(readers)) == .@"enum") @intFromEnum(readers) else readers.value))));
+            _ = try appendU64(out, (if (comptime @typeInfo(@TypeOf(readers.value)) == .@"enum") cp_cast_int(u64, @intFromEnum(readers.value)) else if (comptime @typeInfo(@TypeOf(readers.value)) == .pointer and @typeInfo(@TypeOf(readers.value)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(readers.value)) else cp_cast_int(u64, readers.value)));
         }
         _ = try out.appendSlice(",\"canBeCut\":");
         _ = try appendBool(out, text.can_be_cut);
@@ -362,16 +376,16 @@ pub fn writeEntryPointNeeds(out: *std.array_list.Managed(u8), entry: EntryPointN
         _ = try out.appendSlice(",\"end\":");
         _ = try appendU64(out, entry.range.end);
         _ = try out.appendSlice(",\"own\":");
-        _ = try appendU64(out, (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(entry.@"own")) == .@"enum") @intFromEnum(entry.@"own") else entry.@"own".value))) == .@"enum") cp_cast_int(u64, @intFromEnum((if (@typeInfo(@TypeOf(entry.@"own")) == .@"enum") @intFromEnum(entry.@"own") else entry.@"own".value))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(entry.@"own")) == .@"enum") @intFromEnum(entry.@"own") else entry.@"own".value))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(entry.@"own")) == .@"enum") @intFromEnum(entry.@"own") else entry.@"own".value))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr((if (@typeInfo(@TypeOf(entry.@"own")) == .@"enum") @intFromEnum(entry.@"own") else entry.@"own".value))) else cp_cast_int(u64, (if (@typeInfo(@TypeOf(entry.@"own")) == .@"enum") @intFromEnum(entry.@"own") else entry.@"own".value))));
+        _ = try appendU64(out, (if (comptime @typeInfo(@TypeOf(entry.@"own".value)) == .@"enum") cp_cast_int(u64, @intFromEnum(entry.@"own".value)) else if (comptime @typeInfo(@TypeOf(entry.@"own".value)) == .pointer and @typeInfo(@TypeOf(entry.@"own".value)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(entry.@"own".value)) else cp_cast_int(u64, entry.@"own".value)));
         if (entry.always) |always| {
             _ = &always;
             _ = try out.appendSlice(",\"always\":");
-            _ = try appendU64(out, (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(always)) == .@"enum") @intFromEnum(always) else always.value))) == .@"enum") cp_cast_int(u64, @intFromEnum((if (@typeInfo(@TypeOf(always)) == .@"enum") @intFromEnum(always) else always.value))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(always)) == .@"enum") @intFromEnum(always) else always.value))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(always)) == .@"enum") @intFromEnum(always) else always.value))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr((if (@typeInfo(@TypeOf(always)) == .@"enum") @intFromEnum(always) else always.value))) else cp_cast_int(u64, (if (@typeInfo(@TypeOf(always)) == .@"enum") @intFromEnum(always) else always.value))));
+            _ = try appendU64(out, (if (comptime @typeInfo(@TypeOf(always.value)) == .@"enum") cp_cast_int(u64, @intFromEnum(always.value)) else if (comptime @typeInfo(@TypeOf(always.value)) == .pointer and @typeInfo(@TypeOf(always.value)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(always.value)) else cp_cast_int(u64, always.value)));
         }
         if (entry.sometimes) |sometimes| {
             _ = &sometimes;
             _ = try out.appendSlice(",\"sometimes\":");
-            _ = try appendU64(out, (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(sometimes)) == .@"enum") @intFromEnum(sometimes) else sometimes.value))) == .@"enum") cp_cast_int(u64, @intFromEnum((if (@typeInfo(@TypeOf(sometimes)) == .@"enum") @intFromEnum(sometimes) else sometimes.value))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(sometimes)) == .@"enum") @intFromEnum(sometimes) else sometimes.value))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(sometimes)) == .@"enum") @intFromEnum(sometimes) else sometimes.value))).pointer.size != .slice) cp_cast_int(u64, @intFromPtr((if (@typeInfo(@TypeOf(sometimes)) == .@"enum") @intFromEnum(sometimes) else sometimes.value))) else cp_cast_int(u64, (if (@typeInfo(@TypeOf(sometimes)) == .@"enum") @intFromEnum(sometimes) else sometimes.value))));
+            _ = try appendU64(out, (if (comptime @typeInfo(@TypeOf(sometimes.value)) == .@"enum") cp_cast_int(u64, @intFromEnum(sometimes.value)) else if (comptime @typeInfo(@TypeOf(sometimes.value)) == .pointer and @typeInfo(@TypeOf(sometimes.value)).pointer.size != .slice) cp_cast_int(u64, @intFromPtr(sometimes.value)) else cp_cast_int(u64, sometimes.value)));
         }
         _ = try out.append(125);
 }
@@ -495,22 +509,39 @@ pub fn describeSummary(allocator: Allocator, summary: ApplySummary) !std.array_l
         return out;
 }
 
-pub fn firstFeatureIndex(set: FeatureSet) u16 {
+pub fn firstFeature(set: FeatureSet) Feature {
         var iter = set.iter();
         _ = &iter;
         if (iter.next()) |feat| {
             _ = &feat;
-            return feat.index();
+            return feat;
         }
-        return Feature.BuiltinFunctions.index();
+        return Feature.BuiltinFunctions;
+}
+
+pub fn firstFeatureIndex(set: FeatureSet) u16 {
+        return firstFeature(set).index();
+}
+
+pub fn icuReasonEql(a: IcuRemovalReason, b: IcuRemovalReason) bool {
+        return (switch (a) {
+.UnwantedLanguage => (switch (b) {
+.UnwantedLanguage => true,
+.UnusedFeature => false,
+}),
+.UnusedFeature => |af| (switch (b) {
+.UnwantedLanguage => false,
+.UnusedFeature => |bf| (af == bf),
+}),
+});
 }
 
 pub fn findUnretainedInSet(sets: []const FeatureSet, set_opt: ?SetIndex, unretained: FeatureSet) ?Feature {
         const idx = ((set_opt) orelse { return null; });
-        if (((if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(idx)) == .@"enum") @intFromEnum(idx) else idx.value))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (@typeInfo(@TypeOf(idx)) == .@"enum") @intFromEnum(idx) else idx.value))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(idx)) == .@"enum") @intFromEnum(idx) else idx.value))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(idx)) == .@"enum") @intFromEnum(idx) else idx.value))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (@typeInfo(@TypeOf(idx)) == .@"enum") @intFromEnum(idx) else idx.value))) else cp_cast_int(usize, (if (@typeInfo(@TypeOf(idx)) == .@"enum") @intFromEnum(idx) else idx.value))) >= sets.len)) {
+        if (((if (comptime @typeInfo(@TypeOf(idx.value)) == .@"enum") cp_cast_int(usize, @intFromEnum(idx.value)) else if (comptime @typeInfo(@TypeOf(idx.value)) == .pointer and @typeInfo(@TypeOf(idx.value)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(idx.value)) else cp_cast_int(usize, idx.value)) >= sets.len)) {
             return null;
         }
-        var iter = sets[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(idx)) == .@"enum") @intFromEnum(idx) else idx.value))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (@typeInfo(@TypeOf(idx)) == .@"enum") @intFromEnum(idx) else idx.value))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(idx)) == .@"enum") @intFromEnum(idx) else idx.value))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(idx)) == .@"enum") @intFromEnum(idx) else idx.value))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (@typeInfo(@TypeOf(idx)) == .@"enum") @intFromEnum(idx) else idx.value))) else cp_cast_int(usize, (if (@typeInfo(@TypeOf(idx)) == .@"enum") @intFromEnum(idx) else idx.value)))))].iter();
+        var iter = sets[@as(usize, @intCast((if (comptime @typeInfo(@TypeOf(idx.value)) == .@"enum") cp_cast_int(usize, @intFromEnum(idx.value)) else if (comptime @typeInfo(@TypeOf(idx.value)) == .pointer and @typeInfo(@TypeOf(idx.value)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(idx.value)) else cp_cast_int(usize, idx.value))))].iter();
         _ = &iter;
         while (iter.next()) |feat| {
             _ = &feat;
@@ -530,7 +561,7 @@ pub fn rangesOverlapEntry(entry: EntryPointNeeds, ranges: []const RemovableRange
             if ((r.range.start >= entry.range.end)) {
                 break;
             }
-            const set_idx = (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(r.set)) == .@"enum") @intFromEnum(r.set) else r.set.value))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (@typeInfo(@TypeOf(r.set)) == .@"enum") @intFromEnum(r.set) else r.set.value))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(r.set)) == .@"enum") @intFromEnum(r.set) else r.set.value))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(r.set)) == .@"enum") @intFromEnum(r.set) else r.set.value))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (@typeInfo(@TypeOf(r.set)) == .@"enum") @intFromEnum(r.set) else r.set.value))) else cp_cast_int(usize, (if (@typeInfo(@TypeOf(r.set)) == .@"enum") @intFromEnum(r.set) else r.set.value)));
+            const set_idx = (if (comptime @typeInfo(@TypeOf(r.set.value)) == .@"enum") cp_cast_int(usize, @intFromEnum(r.set.value)) else if (comptime @typeInfo(@TypeOf(r.set.value)) == .pointer and @typeInfo(@TypeOf(r.set.value)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(r.set.value)) else cp_cast_int(usize, r.set.value));
             if (((set_idx < removed_sets.len) and removed_sets[@as(usize, @intCast(set_idx))])) {
                 return true;
             }
@@ -538,7 +569,7 @@ pub fn rangesOverlapEntry(entry: EntryPointNeeds, ranges: []const RemovableRange
         return false;
 }
 
-pub fn buildApplyPlan(allocator: Allocator, tbl: *const TrimTable, requested: FeatureSet, used: FeatureSet, removes_unused: bool, planned_ranges_out: *std.array_list.Managed(PlannedRange), refused_out: *std.array_list.Managed(RefusedEntryPoint)) !ApplyPlan {
+pub fn buildApplyPlan(allocator: Allocator, tbl: *const TrimTable, requested: FeatureSet, used: FeatureSet, removes_unused: bool, planned_ranges_out: *std.array_list.Managed(PlannedRange), refused_out: *std.array_list.Managed(RefusedEntryPoint), icu_packages_out: *std.array_list.Managed(PlannedIcuPackage)) !ApplyPlan {
         var direct_retained = FeatureSet.empty();
         _ = &direct_retained;
         var retained = FeatureSet.empty();
@@ -619,20 +650,20 @@ pub fn buildApplyPlan(allocator: Allocator, tbl: *const TrimTable, requested: Fe
         const runs_library_text = ((!removes_unused) or used.contains(.WorkerConstructor));
         for (cp_iter_slice(tbl.ranges.asSlice())) |r| {
             _ = &r;
-            const set_idx = (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(r.set)) == .@"enum") @intFromEnum(r.set) else r.set.value))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (@typeInfo(@TypeOf(r.set)) == .@"enum") @intFromEnum(r.set) else r.set.value))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(r.set)) == .@"enum") @intFromEnum(r.set) else r.set.value))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(r.set)) == .@"enum") @intFromEnum(r.set) else r.set.value))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (@typeInfo(@TypeOf(r.set)) == .@"enum") @intFromEnum(r.set) else r.set.value))) else cp_cast_int(usize, (if (@typeInfo(@TypeOf(r.set)) == .@"enum") @intFromEnum(r.set) else r.set.value)));
+            const set_idx = (if (comptime @typeInfo(@TypeOf(r.set.value)) == .@"enum") cp_cast_int(usize, @intFromEnum(r.set.value)) else if (comptime @typeInfo(@TypeOf(r.set.value)) == .pointer and @typeInfo(@TypeOf(r.set.value)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(r.set.value)) else cp_cast_int(usize, r.set.value));
             if (((set_idx < removed_sets.len) and removed_sets[@as(usize, @intCast(set_idx))])) {
                 _ = try planned_ranges_out.append(PlannedRange{ .range = r.range, .contents = (if (r.is_code) Contents.Code else Contents.Data), .can_be_cut = r.can_be_cut, .can_be_filled = r.can_be_filled, .named_feature = firstFeatureIndex(sets[@as(usize, @intCast(set_idx))]) });
             }
         }
         for (cp_iter_slice(tbl.module_texts.asSlice())) |mt| {
             _ = &mt;
-            const set_idx = (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(mt.set)) == .@"enum") @intFromEnum(mt.set) else mt.set.value))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (@typeInfo(@TypeOf(mt.set)) == .@"enum") @intFromEnum(mt.set) else mt.set.value))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(mt.set)) == .@"enum") @intFromEnum(mt.set) else mt.set.value))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(mt.set)) == .@"enum") @intFromEnum(mt.set) else mt.set.value))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (@typeInfo(@TypeOf(mt.set)) == .@"enum") @intFromEnum(mt.set) else mt.set.value))) else cp_cast_int(usize, (if (@typeInfo(@TypeOf(mt.set)) == .@"enum") @intFromEnum(mt.set) else mt.set.value)));
+            const set_idx = (if (comptime @typeInfo(@TypeOf(mt.set.value)) == .@"enum") cp_cast_int(usize, @intFromEnum(mt.set.value)) else if (comptime @typeInfo(@TypeOf(mt.set.value)) == .pointer and @typeInfo(@TypeOf(mt.set.value)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(mt.set.value)) else cp_cast_int(usize, mt.set.value));
             var has_reader = runs_library_text;
             _ = &has_reader;
             if ((!has_reader)) {
                 if (mt.readers) |readers| {
                     _ = &readers;
-                    const r_idx = (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(readers)) == .@"enum") @intFromEnum(readers) else readers.value))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (@typeInfo(@TypeOf(readers)) == .@"enum") @intFromEnum(readers) else readers.value))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(readers)) == .@"enum") @intFromEnum(readers) else readers.value))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(readers)) == .@"enum") @intFromEnum(readers) else readers.value))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (@typeInfo(@TypeOf(readers)) == .@"enum") @intFromEnum(readers) else readers.value))) else cp_cast_int(usize, (if (@typeInfo(@TypeOf(readers)) == .@"enum") @intFromEnum(readers) else readers.value)));
+                    const r_idx = (if (comptime @typeInfo(@TypeOf(readers.value)) == .@"enum") cp_cast_int(usize, @intFromEnum(readers.value)) else if (comptime @typeInfo(@TypeOf(readers.value)) == .pointer and @typeInfo(@TypeOf(readers.value)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(readers.value)) else cp_cast_int(usize, readers.value));
                     if (((r_idx < removed_sets.len) and (!removed_sets[@as(usize, @intCast(r_idx))]))) {
                         has_reader = true;
                     }
@@ -649,7 +680,7 @@ pub fn buildApplyPlan(allocator: Allocator, tbl: *const TrimTable, requested: Fe
             if (rangesOverlapEntry(entry, table_ranges, removed_sets)) {
                 continue;
             }
-            const own_idx = (if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(entry.@"own")) == .@"enum") @intFromEnum(entry.@"own") else entry.@"own".value))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (@typeInfo(@TypeOf(entry.@"own")) == .@"enum") @intFromEnum(entry.@"own") else entry.@"own".value))) else if (comptime @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(entry.@"own")) == .@"enum") @intFromEnum(entry.@"own") else entry.@"own".value))) == .pointer and @typeInfo(@TypeOf((if (@typeInfo(@TypeOf(entry.@"own")) == .@"enum") @intFromEnum(entry.@"own") else entry.@"own".value))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (@typeInfo(@TypeOf(entry.@"own")) == .@"enum") @intFromEnum(entry.@"own") else entry.@"own".value))) else cp_cast_int(usize, (if (@typeInfo(@TypeOf(entry.@"own")) == .@"enum") @intFromEnum(entry.@"own") else entry.@"own".value)));
+            const own_idx = (if (comptime @typeInfo(@TypeOf(entry.@"own".value)) == .@"enum") cp_cast_int(usize, @intFromEnum(entry.@"own".value)) else if (comptime @typeInfo(@TypeOf(entry.@"own".value)) == .pointer and @typeInfo(@TypeOf(entry.@"own".value)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(entry.@"own".value)) else cp_cast_int(usize, entry.@"own".value));
             if ((own_idx >= sets.len)) {
                 continue;
             }
@@ -682,7 +713,42 @@ pub fn buildApplyPlan(allocator: Allocator, tbl: *const TrimTable, requested: Fe
                 }
             }
         }
-        return ApplyPlan{ .removed = unused, .unretained = unretained, .removals = removals, .ranges = planned_ranges_out.items, .refused_entry_points = refused_out.items, .keeps_table = false };
+        for (cp_iter_slice(tbl.icu_packages.slice())) |pkg| {
+            _ = &pkg;
+            var items = std.array_list.Managed(RemovedIcuItems).init(allocator);
+            _ = &items;
+            errdefer {
+            _ = items.deinit();
+            }
+            for (cp_iter_slice(pkg.runs.asSlice())) |run| {
+                _ = &run;
+                const set_idx = (if (comptime @typeInfo(@TypeOf(run.set.value)) == .@"enum") cp_cast_int(usize, @intFromEnum(run.set.value)) else if (comptime @typeInfo(@TypeOf(run.set.value)) == .pointer and @typeInfo(@TypeOf(run.set.value)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(run.set.value)) else cp_cast_int(usize, run.set.value));
+                if (((set_idx >= removed_sets.len) or (!removed_sets[@as(usize, @intCast(set_idx))]))) {
+                    continue;
+                }
+                const reason = IcuRemovalReason{ .UnusedFeature = firstFeature(sets[@as(usize, @intCast(set_idx))]) };
+                const end: u32 = (run.first_item +| run.item_count);
+                var merged = false;
+                _ = &merged;
+                if ((items.items.len > 0)) {
+                    var last = (&items.items[@as(usize, @intCast((items.items.len - 1)))]);
+                    _ = &last;
+                    if (((last.items.end == run.first_item) and icuReasonEql(last.reason, reason))) {
+                        last.items.end = end;
+                        merged = true;
+                    }
+                }
+                if ((!merged)) {
+                    _ = try items.append(RemovedIcuItems{ .items = U32Range{ .start = run.first_item, .end = end }, .reason = reason });
+                }
+            }
+            if ((items.items.len > 0)) {
+                _ = try icu_packages_out.append(PlannedIcuPackage{ .range = pkg.range, .removed_items = items.items });
+            } else {
+                _ = items.deinit();
+            }
+        }
+        return ApplyPlan{ .removed = unused, .unretained = unretained, .removals = removals, .ranges = planned_ranges_out.items, .refused_entry_points = refused_out.items, .icu_packages = icu_packages_out.items, .keeps_table = false };
 }
 
 pub fn jsReadTrimTable(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun.JSError!jsc.JSValue {
@@ -697,8 +763,8 @@ pub fn jsReadTrimTable(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) b
         const bytes = try readExecutable(global, arena, path);
         var reader_ctx = SliceReaderCtx{ .bytes = bytes };
         _ = &reader_ctx;
-        var img = SectionImage{ .len = bytes.len, .ctx = (blk_u_10: {
-        break :blk_u_10 @ptrCast((&reader_ctx));
+        var img = SectionImage{ .len = bytes.len, .ctx = (blk_u_12: {
+        break :blk_u_12 @ptrCast((&reader_ctx));
 
 }), .read_fn = (&readSliceBytes) };
         _ = &img;
@@ -747,8 +813,8 @@ pub fn jsTrimExecutable(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) 
         }
         var reader_ctx = SliceReaderCtx{ .bytes = img_buf.slice() };
         _ = &reader_ctx;
-        var sec_img = SectionImage{ .len = img_buf.len(), .ctx = (blk_u_11: {
-        break :blk_u_11 @ptrCast((&reader_ctx));
+        var sec_img = SectionImage{ .len = img_buf.len(), .ctx = (blk_u_13: {
+        break :blk_u_13 @ptrCast((&reader_ctx));
 
 }), .read_fn = (&readSliceBytes) };
         _ = &sec_img;
@@ -768,7 +834,9 @@ return throwTrimError(global, table_res.Err);
         _ = &planned_ranges;
         var refused_entries = std.array_list.Managed(RefusedEntryPoint).init(arena);
         _ = &refused_entries;
-        const apply_plan = (blk_catch_6: { break :blk_catch_6 ((buildApplyPlan(arena, (&table_res.Ok), requested, used, (used_count > 0), (&planned_ranges), (&refused_entries))) catch |__ce_6| { _ = &__ce_6; return global.throwOutOfMemory(); }); });
+        var planned_icu_packages = std.array_list.Managed(PlannedIcuPackage).init(arena);
+        _ = &planned_icu_packages;
+        const apply_plan = (blk_catch_6: { break :blk_catch_6 ((buildApplyPlan(arena, (&table_res.Ok), requested, used, (used_count > 0), (&planned_ranges), (&refused_entries), (&planned_icu_packages))) catch |__ce_6| { _ = &__ce_6; return global.throwOutOfMemory(); }); });
         const summary = (blk_catch_7: { break :blk_catch_7 ((apply_mod.apply(img_buf.asHandle(), apply_plan)) catch |e| { _ = &e; return throwTrimError(global, applyErrToTrimError(e)); }); });
         var out_bytes: []const u8 = img_buf.slice();
         _ = &out_bytes;

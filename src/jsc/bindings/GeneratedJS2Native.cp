@@ -52,6 +52,7 @@ import _mod_http_H2Client from "../../http/H2Client.zig";
 import _mod_http_H3Client from "../../http/H3Client.zig";
 import _mod_runtime_webcore_FileSink from "../../runtime/webcore/FileSink.zig";
 import _mod_ipc from "../ipc.zig";
+import _mod_runtime_webcore_websocket_for_ws from "../../runtime/webcore/websocket/for_ws.zig";
 @callconv(jsc.conv) export fn JS2Zig___src_runtime_node_node_assert_binding_zig__generate_workaround(global: *jsc.JSGlobalObject): jsc.JSValue {
   return jsc.toJSHostCall(global, @src(), _mod_runtime_node_node_assert_binding.generate, .{global});
 }
@@ -440,6 +441,62 @@ import _mod_ipc from "../ipc.zig";
 @callconv(jsc.conv) export fn JS2Zig___src_runtime_node_node_cluster_binding_zig__setRef(global: *jsc.JSGlobalObject, call_frame: *jsc.CallFrame): jsc.JSValue {
     const function = _mod_runtime_node_node_cluster_binding;
     return @call(bun.callmod_inline, jsc.toJSHostFn(function.setRef), .{global, call_frame});
+}
+@callconv(jsc.conv) export fn JS2Zig___src_runtime_node_node_http_binding_zig__upgradeSocketToWebSocket(global: *jsc.JSGlobalObject, call_frame: *jsc.CallFrame): jsc.JSValue {
+    const function = _mod_runtime_node_node_http_binding;
+    return @call(bun.callmod_inline, jsc.toJSHostFn(function.upgradeSocketToWebSocket), .{global, call_frame});
+}
+@callconv(jsc.conv) export fn JS2Zig___src_runtime_node_node_http_binding_zig__closedWithAllDataSent(global: *jsc.JSGlobalObject, call_frame: *jsc.CallFrame): jsc.JSValue {
+    const function = _mod_runtime_node_node_http_binding;
+    return @call(bun.callmod_inline, jsc.toJSHostFn(function.closedWithAllDataSent), .{global, call_frame});
+}
+@callconv(jsc.conv) export fn JS2Zig___src_runtime_node_node_http_binding_zig__sendWebSocketFrame(global: *jsc.JSGlobalObject, call_frame: *jsc.CallFrame): jsc.JSValue {
+    const function = _mod_runtime_node_node_http_binding;
+    return @call(bun.callmod_inline, jsc.toJSHostFn(function.sendWebSocketFrame), .{global, call_frame});
+}
+@callconv(jsc.conv) export fn JS2Zig___src_runtime_webcore_websocket_for_ws_zig__createWebSocket(global: *jsc.JSGlobalObject, call_frame: *jsc.CallFrame): jsc.JSValue {
+    const function = _mod_runtime_webcore_websocket_for_ws;
+    return @call(bun.callmod_inline, jsc.toJSHostFn(function.createWebSocket), .{global, call_frame});
+}
+@callconv(jsc.conv) export fn JS2Zig___src_runtime_webcore_websocket_for_ws_zig__createWebSocketOverStream(global: *jsc.JSGlobalObject, call_frame: *jsc.CallFrame): jsc.JSValue {
+    const function = _mod_runtime_webcore_websocket_for_ws;
+    return @call(bun.callmod_inline, jsc.toJSHostFn(function.createWebSocketOverStream), .{global, call_frame});
+}
+@callconv(jsc.conv) export fn JS2Zig___src_runtime_webcore_websocket_for_ws_zig__feed(global: *jsc.JSGlobalObject, call_frame: *jsc.CallFrame): jsc.JSValue {
+    const function = _mod_runtime_webcore_websocket_for_ws;
+    return @call(bun.callmod_inline, jsc.toJSHostFn(function.feed), .{global, call_frame});
+}
+@callconv(jsc.conv) export fn JS2Zig___src_runtime_webcore_websocket_for_ws_zig__streamClosed(global: *jsc.JSGlobalObject, call_frame: *jsc.CallFrame): jsc.JSValue {
+    const function = _mod_runtime_webcore_websocket_for_ws;
+    return @call(bun.callmod_inline, jsc.toJSHostFn(function.streamClosed), .{global, call_frame});
+}
+@callconv(jsc.conv) export fn JS2Zig___src_runtime_webcore_websocket_for_ws_zig__sendFrame(global: *jsc.JSGlobalObject, call_frame: *jsc.CallFrame): jsc.JSValue {
+    const function = _mod_runtime_webcore_websocket_for_ws;
+    return @call(bun.callmod_inline, jsc.toJSHostFn(function.sendFrame), .{global, call_frame});
+}
+@callconv(jsc.conv) export fn JS2Zig___src_runtime_webcore_websocket_for_ws_zig__detach(global: *jsc.JSGlobalObject, call_frame: *jsc.CallFrame): jsc.JSValue {
+    const function = _mod_runtime_webcore_websocket_for_ws;
+    return @call(bun.callmod_inline, jsc.toJSHostFn(function.detach), .{global, call_frame});
+}
+@callconv(jsc.conv) export fn JS2Zig___src_runtime_webcore_websocket_for_ws_zig__close(global: *jsc.JSGlobalObject, call_frame: *jsc.CallFrame): jsc.JSValue {
+    const function = _mod_runtime_webcore_websocket_for_ws;
+    return @call(bun.callmod_inline, jsc.toJSHostFn(function.close), .{global, call_frame});
+}
+@callconv(jsc.conv) export fn JS2Zig___src_runtime_webcore_websocket_for_ws_zig__terminate(global: *jsc.JSGlobalObject, call_frame: *jsc.CallFrame): jsc.JSValue {
+    const function = _mod_runtime_webcore_websocket_for_ws;
+    return @call(bun.callmod_inline, jsc.toJSHostFn(function.terminate), .{global, call_frame});
+}
+@callconv(jsc.conv) export fn JS2Zig___src_runtime_webcore_websocket_for_ws_zig__bufferedAmount(global: *jsc.JSGlobalObject, call_frame: *jsc.CallFrame): jsc.JSValue {
+    const function = _mod_runtime_webcore_websocket_for_ws;
+    return @call(bun.callmod_inline, jsc.toJSHostFn(function.bufferedAmount), .{global, call_frame});
+}
+@callconv(jsc.conv) export fn JS2Zig___src_runtime_webcore_websocket_for_ws_zig__wsSetRef(global: *jsc.JSGlobalObject, call_frame: *jsc.CallFrame): jsc.JSValue {
+    const function = _mod_runtime_webcore_websocket_for_ws;
+    return @call(bun.callmod_inline, jsc.toJSHostFn(function.wsSetRef), .{global, call_frame});
+}
+@callconv(jsc.conv) export fn JS2Zig___src_runtime_webcore_websocket_for_ws_zig__remoteAddress(global: *jsc.JSGlobalObject, call_frame: *jsc.CallFrame): jsc.JSValue {
+    const function = _mod_runtime_webcore_websocket_for_ws;
+    return @call(bun.callmod_inline, jsc.toJSHostFn(function.remoteAddress), .{global, call_frame});
 }
 comptime {
     @export(&bun.gen.fmt_jsc.createFmtStringCallback, .{ .name = "js2native_bindgen_fmt_jsc_fmtString" });

@@ -66,7 +66,7 @@ pub fn toEqualIgnoringWhitespace(client: *Expect, globalThis: *JSGlobalObject, c
     if (pass) return JSValue.js_undefined;
 
     // handle failure
-    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true } };
+    let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
     const expected_fmt = expected.toFmt(&formatter.val);
     const value_fmt = value.toFmt(&formatter.val);
 
@@ -81,6 +81,7 @@ pub fn toEqualIgnoringWhitespace(client: *Expect, globalThis: *JSGlobalObject, c
 
 
 import bun from "bun";
+import dom_format from "../../runtime/test_runner/dom_format.zig";
 const default_allocator = bun.default_allocator;
 
 const jsc = bun.jsc;

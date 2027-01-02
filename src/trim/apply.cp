@@ -3,6 +3,8 @@
 import builtins_mod from "../exe_format/builtins.cp";
 import cut_model from "../exe_format/cut_model.cp";
 import image_mod from "../exe_format/image.cp";
+import icu_data from "./icu_data.cp";
+import model from "./model.cp";
 import trap_mod from "./removable_features/trap.cp";
 import state_mod from "./removable_features/state.cp";
 import rf_mod from "./removable_features/mod.cp";
@@ -27,7 +29,8 @@ const FeatureSet = rf_mod.FeatureSet;
 
 const STATE_BYTES: u64 = @sizeOf(RemovableFeatureState);
 const BUILTIN_MODULES_HEADER_SIZE: usize = 36;
-const REMOVED_RANGES_HEADER_BYTES: usize = 8;
+const REMOVED_RANGES_HEADER_BYTES: usize = 16;
+const REMOVED_RANGES_VERSION: u32 = 6;
 
 // The index that `exe_format/builtins` reads.
 const MODULE_COUNT_OFFSET: usize = 16;
@@ -57,16 +60,22 @@ pub struct RefusedEntryPoint {
     named_feature: u16,
 }
 
+pub struct PlannedIcuPackage {
+    range: AddressRange,
+    removed_items: []const model.RemovedIcuItems,
+}
+
 pub struct ApplyPlan {
     removed: FeatureSet,
     unretained: FeatureSet,
     removals: [512]u8,
     ranges: []const PlannedRange,
     refused_entry_points: []const RefusedEntryPoint,
+    icu_packages: []const PlannedIcuPackage = [],
     keeps_table: bool,
 
     fn isEmpty(): bool {
-        return _.removed.isEmpty() && _.ranges.len == 0;
+        return _.removed.isEmpty() && _.ranges.len == 0 && _.icu_packages.len == 0;
     }
 
     fn removalOf(feature_index: u16): u8 {
@@ -461,9 +470,13 @@ fn encodeRemovedRangesLocal(records: []const RemovedRange, max_bytes: usize): En
     const count = @min(records.len, max_records);
     const dropped = records.len - count;
 
-    // 8-byte trimmed header ("BUNTRIM\0")
-    const hdr = "BUNTRIM\x00";
+    // 16-byte trimmed header ("BUNTRMD\0" + version u32 LE + count u32 LE)
+    const hdr = "BUNTRMD\x00";
     for (b of hdr) { bytes.push(b); }
+    const ver_le = std.mem.toBytes(std.mem.nativeToLittle(u32, REMOVED_RANGES_VERSION));
+    for (b of ver_le[0..4]) { bytes.push(b); }
+    const count_le = std.mem.toBytes(std.mem.nativeToLittle(u32, @as(u32, @intCast(count))));
+    for (b of count_le[0..4]) { bytes.push(b); }
     let i: usize = 0;
     while (i < count) : (i += 1) {
         const rec_bytes = std.mem.asBytes(&records[i]);
@@ -562,7 +575,31 @@ pub fn applyToTemplate(
         given_back = editor.giveBackCuts(no_fill.slice()) catch return error.ImageError;
     }
 
-    let removable = mergeRemovableBytes(plan.ranges, OwnedList<RemovableBytes>.init());
+    let icu_ranges = OwnedList<RemovableBytes>.init();
+    for (pkg of plan.icu_packages) {
+        const pkg_bytes = editor.bytesAtMut(pkg.range) ?? return error.RangeOutsideImage;
+        let dead_res = icu_data.removeItems(pkg_bytes, pkg.removed_items);
+        switch (dead_res) {
+            .Ok => {
+                for (d of dead_res.Ok.asSlice()) {
+                    icu_ranges.push(RemovableBytes{
+                        range: AddressRange{
+                            start: pkg.range.start + @as(u64, d.start),
+                            end: pkg.range.start + @as(u64, d.end),
+                        },
+                        contents: Contents.Data,
+                        can_be_cut: true,
+                        can_be_filled: true,
+                    });
+                }
+            },
+            .Err => {
+                return error.MalformedTable;
+            },
+        }
+    }
+
+    let removable = mergeRemovableBytes(plan.ranges, move icu_ranges);
     if (is_cut_template) {
         removable = keepFileBackedParts(&editor, removable.slice());
     }

@@ -82,9 +82,9 @@ pub struct RawDeflater {
     static fn init(window_bits: u8, memory_level: u8): RawDeflater? {
         let s = std.mem.zeroes(bun.zlib.z_stream);
         const rc = unsafe {
-            bun.zlib.deflateInit2_(&s, bun.zlib.Z_DEFAULT_COMPRESSION, bun.zlib.Z_DEFLATED, -@as(c_int, window_bits), @as(c_int, memory_level), bun.zlib.Z_DEFAULT_STRATEGY, bun.zlib.ZLIB_VERSION, @sizeOf(bun.zlib.z_stream))
+            bun.zlib.deflateInit2_(&s, -1, 8, -@as(c_int, window_bits), @as(c_int, memory_level), 0, bun.zlib.zlibVersion(), @sizeOf(bun.zlib.z_stream))
         };
-        if (rc != bun.zlib.Z_OK) return null;
+        if (rc != .Ok) return null;
         return RawDeflater{ stream: s, initialized: true };
     }
 
@@ -110,9 +110,9 @@ pub struct RawInflater {
     static fn init(window_bits: u8): RawInflater? {
         let s = std.mem.zeroes(bun.zlib.z_stream);
         const rc = unsafe {
-            bun.zlib.inflateInit2_(&s, -@as(c_int, window_bits), bun.zlib.ZLIB_VERSION, @sizeOf(bun.zlib.z_stream))
+            bun.zlib.inflateInit2_(&s, -@as(c_int, window_bits), bun.zlib.zlibVersion(), @sizeOf(bun.zlib.z_stream))
         };
-        if (rc != bun.zlib.Z_OK) return null;
+        if (rc != .Ok) return null;
         return RawInflater{ stream: s, initialized: true };
     }
 
@@ -143,8 +143,8 @@ pub fn deflateMessage(deflater: *RawDeflater, message: []const u8, out: *ByteBuf
         deflater.stream.avail_in = @intCast(message.len);
         deflater.stream.next_out = out.ptr[out.len_val..out.cap_val].ptr;
         deflater.stream.avail_out = @intCast(out.cap_val - out.len_val);
-        const rc = bun.zlib.deflate(&deflater.stream, bun.zlib.Z_SYNC_FLUSH);
-        if (rc != bun.zlib.Z_OK && rc != bun.zlib.Z_BUF_ERROR) {
+        const rc = bun.zlib.deflate(&deflater.stream, .SyncFlush);
+        if (rc != .Ok && rc != .BufError) {
             deflater.reset();
             return error.ZlibFailed;
         }
@@ -176,14 +176,14 @@ pub fn inflateMessage(inflater: *RawInflater, payload: []const u8, out: *ByteBuf
             const rc = unsafe {
                 inflater.stream.next_out = out.ptr[out.len_val..out.cap_val].ptr;
                 inflater.stream.avail_out = @intCast(@min(out.cap_val - out.len_val, too_long - out.len_val));
-                bun.zlib.inflate(&inflater.stream, bun.zlib.Z_SYNC_FLUSH)
+                bun.zlib.inflate(&inflater.stream, .SyncFlush)
             };
             out.len_val = out.len_val + (@min(out.cap_val - out.len_val, too_long - out.len_val) - @as(usize, inflater.stream.avail_out));
             if (out.len() >= too_long) return error.TooLarge;
-            if (rc == bun.zlib.Z_STREAM_END) { stream_end = true; break; }
-            if (rc == bun.zlib.Z_BUF_ERROR || (rc == bun.zlib.Z_OK && inflater.stream.avail_in == 0)) break;
-            if (rc == bun.zlib.Z_MEM_ERROR) return error.OutOfMemory;
-            if (rc != bun.zlib.Z_OK) return error.Corrupt;
+            if (rc == .StreamEnd) { stream_end = true; break; }
+            if (rc == .BufError || (rc == .Ok && inflater.stream.avail_in == 0)) break;
+            if (rc == .MemError) return error.OutOfMemory;
+            if (rc != .Ok) return error.Corrupt;
         }
         if (stream_end) break;
     }

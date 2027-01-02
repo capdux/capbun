@@ -3,6 +3,7 @@
 import std from "std";
 import bun from "bun";
 import lib from "../libarchive_sys/bindings.zig";
+import beneath from "../sys/beneath.cp";
 
 const Archive = lib.Archive;
 const Environment = bun.Environment;
@@ -81,6 +82,7 @@ export struct BufferReadStream {
     pub fn openRead(*_): lib.ArchiveResult {
         * = _.archive.readSupportFormatTar();
         * = _.archive.readSupportFormatGnutar();
+        * = _.archive.readSupportFormatZip();
         * = _.archive.readSupportFilterGzip();
 
         // Ignore zeroed blocks in the archive, which occurs when multiple tar archives
@@ -786,22 +788,19 @@ export struct Archiver {
                                     },
                                 }
                             } else {
-                                const std_file = dir.createFileZ(path, {
-                                    truncate: true,
-                                    mode: mode,
-                                }) catch e => brk: {
-                                    switch (e) {
-                                        error.AccessDenied | error.FileNotFound => {
-                                            dir.makePath(std.fs.path.dirname(path_slice) ?? return e) catch {};
-                                            break :brk dir.createFileZ(path, {
-                                                truncate: true,
-                                                mode: mode,
-                                            })?;
-                                        },
-                                        else => return e,
-                                    }
-                                };
-                                file_handle_native = bun.FD.fromStdFile(std_file);
+                                const open_flags = flags | bun.O.CLOEXEC;
+                                switch (beneath.openat(.fromNative(dir_fd), path, open_flags, mode, .refuse)) {
+                                    .result fd => { file_handle_native = fd; },
+                                    .err e => {
+                                        const errno = e.getErrno();
+                                        if (errno == .ACCES || errno == .PERM || errno == .NOENT) {
+                                            dir.makePath(std.fs.path.dirname(path_slice) ?? return bun.errnoToZigErr(e.errno)) catch {};
+                                            file_handle_native = beneath.openat(.fromNative(dir_fd), path, open_flags, mode, .refuse).unwrap()?;
+                                        } else {
+                                            return bun.errnoToZigErr(e.errno);
+                                        }
+                                    },
+                                }
                             }
 
                             const file_handle = brk: {

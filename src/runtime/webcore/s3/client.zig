@@ -306,6 +306,8 @@ pub fn writeTerminated(self: *S3UploadStreamWrapper) void {
             var ___self_guard_moved = false; _ = &___self_guard_moved;
             defer if (!___self_guard_moved) { ___self_guard_moved = true; cp_drop(_self_guard); };
             _ = self.detachSink();
+            _ = self.endPromise.deinit();
+            self.endPromise = .empty;
             if ((!self.task.ended)) {
                 _ = (blk_catch_2: { break :blk_catch_2 ((self.task.fail(.{ .code = "UnknownError", .message = "ReadableStream ended with an error" })) catch |__ce_2| { _ = &__ce_2;  }); });
             }
@@ -336,22 +338,38 @@ pub fn resolve(result: S3UploadResult, self_any: *anyopaque) JSTerminatedError!v
             defer if (!___self_guard_moved) { ___self_guard_moved = true; cp_drop(_self_guard); };
             switch (result) {
 .success => {
-if (wrapper.endPromise.hasValue()) {
-                _ = try wrapper.endPromise.resolve(wrapper.global, .jsNumber(wrapper.total_written));
+if (wrapper.task.isGraphStopped()) {
+                _ = wrapper.detachSink();
+                _ = wrapper.detachLateSink();
+                _ = wrapper.endPromise.deinit();
                 wrapper.endPromise = .empty;
+            } else {
+                if (wrapper.endPromise.hasValue()) {
+                    _ = try wrapper.endPromise.resolve(wrapper.global, .jsNumber(wrapper.total_written));
+                    wrapper.endPromise = .empty;
+                }
             }
 },
 .failure => |s3_err| {
-const js_err = s3_err.toJS(wrapper.global, wrapper.path);
-            if (wrapper.sink) |sink| {
-                _ = &sink;
-                wrapper.sink = null;
-                _ = sink.cancel(js_err);
-                _ = sink.deref();
-            }
-            if (wrapper.endPromise.hasValue()) {
-                _ = try wrapper.endPromise.reject(wrapper.global, js_err);
+if (wrapper.task.isGraphStopped()) {
+                _ = wrapper.detachSink();
+                _ = wrapper.detachLateSink();
+                _ = wrapper.endPromise.deinit();
                 wrapper.endPromise = .empty;
+            } else {
+                if (((wrapper.sink != null) or wrapper.endPromise.hasValue())) {
+                    const js_err = s3_err.toJS(wrapper.global, wrapper.path);
+                    if (wrapper.sink) |sink| {
+                        _ = &sink;
+                        wrapper.sink = null;
+                        _ = sink.cancel(js_err);
+                        _ = sink.deref();
+                    }
+                    if (wrapper.endPromise.hasValue()) {
+                        _ = try wrapper.endPromise.reject(wrapper.global, js_err);
+                        wrapper.endPromise = .empty;
+                    }
+                }
             }
 },
 }
@@ -832,9 +850,10 @@ else => {
         var task = bun.new(MultiPartUpload, .{ .ref_count = .initExactRefs(2), .credentials = self, .path = dupeBytesManaged(path), .proxy = (if ((proxy_url.len > 0)) dupeBytesManaged(proxy_url) else ""), .content_type = ct_dup, .content_disposition = cd_dup, .content_encoding = ce_dup, .callback = (blk_u_11: {
         break :blk_u_11 @ptrCast((&S3UploadStreamWrapper.resolve));
 
-}), .callback_context = undefined, .globalThis = globalThis, .state = .wait_stream_check, .options = options, .acl = acl, .storage_class = storage_class, .request_payer = request_payer, .vm = VirtualMachine.get() });
+}), .callback_context = undefined, .globalThis = globalThis, .state = .not_started, .graph_context_id = MultiPartUpload.currentGraphContextId(globalThis), .options = options, .acl = acl, .storage_class = storage_class, .request_payer = request_payer, .vm = VirtualMachine.get() });
         _ = &task;
         _ = task.poll_ref.ref(task.vm);
+        _ = task.startGraphWatch();
         var ctx = bun.new(S3UploadStreamWrapper, .{ .ref_count = .initExactRefs(2), .sink = null, .callback = callback, .callback_context = callback_context, .path = task.path, .task = task, .endPromise = JSPromise.Strong.init(globalThis), .global = globalThis });
         _ = &ctx;
         _ = ctx.ref();

@@ -82,9 +82,8 @@ pub struct TinyLog {
                 w.splatBytesAll(symbols.horizontalEdge(), log.cursor_len - 1) catch return;
             }
         } else {
-            if (log.cursor_len <= 1) {
-                w.writeAll("|") catch return;
-            } else {
+            w.writeAll("|") catch return;
+            if (log.cursor_len > 1) {
                 w.splatByteAll('-', log.cursor_len - 1) catch return;
             }
         }
@@ -203,13 +202,14 @@ struct EncodedPatternIterator {
             _.pattern.data[_.offset..][0..@sizeOf(u32)],
             .little,
         ));
+        const slice = _.pattern.data[_.offset + @sizeOf(u32) ..][0..header.len];
         return [
             switch (header.tag) {
-                inline else => |tag| @unionInit(
-                    Part,
-                    @tagName(tag),
-                    _.pattern.data[_.offset + @sizeOf(u32) ..][0..header.len],
-                ),
+                .text => Part{ text: slice },
+                .param => Part{ param: slice },
+                .catch_all_optional => Part{ catch_all_optional: slice },
+                .catch_all => Part{ catch_all: slice },
+                .group => Part{ group: slice },
             },
             @sizeOf(u32) + header.len,
         ];
@@ -782,8 +782,12 @@ struct InsertionContextWrapper<T> {
     }
     static fn onRouterSyntaxError(opaque_ctx: *void, rel_path: []const u8, log: TinyLog): bun.OOM!void {
         const cast_ctx: *T = unsafe { @ptrCast(@alignCast(opaque_ctx)) };
-        if (!@hasDecl(T, "onRouterSyntaxError")) @panic("TODO: onRouterSyntaxError for " ++ @typeName(T));
-        return cast_ctx.onRouterSyntaxError(rel_path, log)?;
+        if (!@hasDecl(T, "onRouterSyntaxError")) {
+            TinyLog.print(&log, rel_path);
+            return;
+        } else {
+            return cast_ctx.onRouterSyntaxError(rel_path, log)?;
+        }
     }
     static fn onRouterCollisionError(opaque_ctx: *void, rel_path: []const u8, other_id: OpaqueFileId, file_kind: Route.FileKind): bun.OOM!void {
         const cast_ctx: *T = unsafe { @ptrCast(@alignCast(opaque_ctx)) };
@@ -1473,10 +1477,19 @@ fn scanInner(
 
                     let out_colliding_file_id: OpaqueFileId = undefined;
 
+                    if (parsed.kind == .extra) {
+                        const stem = base[0 .. base.len - ext.len];
+                        const cursor_at = if (full_rel_path.len >= base.len) full_rel_path.len - base.len else 0;
+                        const fail_err = log.fail("Bun Bake currently does not support \"{s}\" files", .{stem}, cursor_at, base.len);
+                        * = fail_err;
+                        ctx.vtable.onRouterSyntaxError(ctx.opaque_ctx, full_rel_path, log)?;
+                        continue :outer;
+                    }
+
                     const file_kind: Route.FileKind = switch (parsed.kind) {
                         .page => .page,
                         .layout => .layout,
-                        .extra => @panic("TODO: associate extra files with route"),
+                        .extra => unreachable,
                     };
 
                     const result = switch (param_count > 0) {

@@ -2,6 +2,12 @@
 
 //! Prints DOM nodes and collections like pretty-format's `DOMElement` and `DOMCollection` plugins.
 
+import bun from "bun";
+import pretty_format_mod from "../../test_runner/pretty_format.zig";
+
+const jsc = bun.jsc;
+const PrettyFormatter = pretty_format_mod.PrettyFormatter;
+
 pub type JSGlobalObjectPtr = *!?;
 pub type FormatterHandle = *!?;
 pub type WriterHandle = *!?;
@@ -9,6 +15,27 @@ pub type BunStringHandle = *!?;
 pub type JSObjectCellPtr = *!?;
 pub type PropertyIteratorHandle = *!?;
 pub type JSValue = i64;
+
+pub const WriteAllFn = *const fn (ctx: *!?, ptr: ([*]const u8!)?, len: usize) callconv(.c) void;
+
+pub struct WriterSink {
+    ctx: *!?,
+    write_all: WriteAllFn,
+
+    static fn ioWriterWriteAll(ctx: *!?, ptr: ([*]const u8!)?, len: usize) callconv(.c) {
+        if (len == 0) return;
+        const p = ptr ?? return;
+        const w: *std.Io.Writer = unsafe { @ptrCast(@alignCast(ctx.?)) };
+        w.writeAll(unsafe { p[0..len] }) catch {};
+    }
+
+    pub static fn fromIoWriter(w: *std.Io.Writer): WriterSink {
+        return WriterSink{
+            ctx: unsafe { @ptrCast(w) },
+            write_all: WriterSink.ioWriterWriteAll,
+        };
+    }
+}
 
 pub const JSVALUE_UNDEFINED: JSValue = 10;
 pub const MAX_MESSAGE_LENGTH: usize = 10_000;
@@ -105,67 +132,550 @@ pub enum PrintedKind: u8 {
 
 pub const ItemCallback = *const fn (ctx: *!?, item: JSValue) callconv(.c) u8;
 
-pub @c {
-    fn Bun__DomFormat__allocBytes(cap: usize): ([*]u8!)?;
-    fn Bun__DomFormat__reallocBytes(ptr: ([*]u8!)?, old_cap: usize, new_cap: usize): ([*]u8!)?;
-    fn Bun__DomFormat__freeBytes(ptr: ([*]u8!)?, cap: usize);
+const DomPropsIter = jsc.JSPropertyIterator({
+    skip_empty_name: false,
+    include_value: true,
+});
 
-    fn Bun__DomFormat__allocEntries(cap: usize): ([*]EntryRaw!)?;
-    fn Bun__DomFormat__reallocEntries(ptr: ([*]EntryRaw!)?, old_cap: usize, new_cap: usize): ([*]EntryRaw!)?;
-    fn Bun__DomFormat__freeEntries(ptr: ([*]EntryRaw!)?, cap: usize);
+struct ForEachBridgeCtx {
+    cb: ItemCallback,
+    inner_ctx: *!?,
+    status: u8 = 0,
+}
 
-    fn Bun__DomFormat__stackCheckSafe(): bool;
-    fn Bun__DomFormat__throwStackOverflow(global: JSGlobalObjectPtr): u8;
-    fn Bun__DomFormat__clearExceptionExceptTermination(global: JSGlobalObjectPtr): bool;
+fn forEachBridgeCallback(_: *jsc.VM, _: *jsc.JSGlobalObject, raw_ctx: *!?, next_val: jsc.JSValue) callconv(.c) {
+    const bridge: *ForEachBridgeCtx = unsafe { @ptrCast(@alignCast(raw_ctx.?)) };
+    if (bridge.status != 0) return;
+    bridge.status = bridge.cb(bridge.inner_ctx, @intFromEnum(next_val));
+}
 
-    fn Bun__DomFormat__elementLengthUtf8IntoUtf16(ptr: ([*]const u8!)?, len: usize): usize;
-    fn Bun__DomFormat__writerWriteAll(writer: WriterHandle, ptr: ([*]const u8!)?, len: usize);
+fn jsValueFromRaw(raw: JSValue): jsc.JSValue {
+    return @enumFromInt(raw);
+}
 
-    fn Bun__DomFormat__consoleGlobal(fmt: FormatterHandle): JSGlobalObjectPtr;
-    fn Bun__DomFormat__consoleDepth(fmt: FormatterHandle): u32;
-    fn Bun__DomFormat__consoleAddForNewLine(fmt: FormatterHandle, len: usize);
-    fn Bun__DomFormat__consolePrint(fmt: FormatterHandle, out_ptr: *RawBytes!, value: JSValue): u8;
+fn jsErrToStatus(e: bun.JSError): u8 {
+    if (e == error.JSTerminated) return 2;
+    if (e == error.OutOfMemory) return 3;
+    return 1;
+}
 
-    fn Bun__DomFormat__prettyGlobal(fmt: FormatterHandle): JSGlobalObjectPtr;
-    fn Bun__DomFormat__prettyFormat(fmt: FormatterHandle): u8;
-    fn Bun__DomFormat__prettyIndent(fmt: FormatterHandle): u32;
-    fn Bun__DomFormat__prettyDepth(fmt: FormatterHandle): u32;
-    fn Bun__DomFormat__prettyIsInline(fmt: FormatterHandle): bool;
-    fn Bun__DomFormat__prettyMaxDepth(fmt: FormatterHandle): u32;
-    fn Bun__DomFormat__prettyMaxWidth(fmt: FormatterHandle): u32;
-    fn Bun__DomFormat__prettyCountCopied(fmt: FormatterHandle, len: usize): u8;
-    fn Bun__DomFormat__prettyCheckLength(fmt: FormatterHandle, printed: usize, copied: usize): u8;
-    fn Bun__DomFormat__prettyPrint(fmt: FormatterHandle, out_ptr: *RawBytes!, value: JSValue, indent: u32, depth: u32): u8;
-    fn Bun__DomFormat__isUnquotableKey(ptr: ([*]const u8!)?, len: usize): bool;
+fn boxBunString(s: bun.String): BunStringHandle {
+    const boxed = bun.default_allocator.create(bun.String) catch return null;
+    boxed.* = s;
+    return unsafe { @ptrCast(boxed) };
+}
 
-    fn Bun__DomFormat__valueJsType(value: JSValue): u8;
-    fn Bun__DomFormat__valueIsString(value: JSValue): bool;
-    fn Bun__DomFormat__valueIsObject(value: JSValue): bool;
-    fn Bun__DomFormat__valueIsUndefined(value: JSValue): bool;
-    fn Bun__DomFormat__valueIsCallable(value: JSValue): bool;
-    fn Bun__DomFormat__valueGetNumber(value: JSValue, out_num: *f64!): bool;
-    fn Bun__DomFormat__valueToBoolean(value: JSValue): bool;
-    fn Bun__DomFormat__valueGetObject(value: JSValue): JSObjectCellPtr;
-    fn Bun__DomFormat__valueGetProp(global: JSGlobalObjectPtr, value: JSValue, name_ptr: ([*]const u8!)?, name_len: usize, out: *JsGetResult!);
-    fn Bun__DomFormat__valueGetIndex(global: JSGlobalObjectPtr, value: JSValue, idx: u32, out: *JsGetResult!);
-    fn Bun__DomFormat__valueToBunString(global: JSGlobalObjectPtr, value: JSValue, out: *JsStringResult!);
-    fn Bun__DomFormat__valueCallHasIs(global: JSGlobalObjectPtr, fn_val: JSValue, this_val: JSValue, out_bool: *bool!): u8;
-    fn Bun__DomFormat__valueIsIterable(global: JSGlobalObjectPtr, value: JSValue, out_bool: *bool!): u8;
-    fn Bun__DomFormat__valueTryForEach(global: JSGlobalObjectPtr, value: JSValue, cb: ItemCallback, ctx: *!?): u8;
+fn copyIntoRawBytes(out_ptr: *RawBytes!, slice: []const u8): u8 {
+    if (slice.len == 0) {
+        unsafe { out_ptr.* = RawBytes{ ptr: null, len: 0, cap: 0 }; }
+        return 0;
+    }
+    const buf = bun.default_allocator.alloc(u8, slice.len) catch return 3;
+    @memcpy(buf, slice);
+    unsafe { out_ptr.* = RawBytes{ ptr: buf.ptr, len: buf.len, cap: buf.len }; }
+    return 0;
+}
 
-    fn Bun__DomFormat__stringEmpty(): BunStringHandle;
-    fn Bun__DomFormat__stringClone(s: BunStringHandle): BunStringHandle;
-    fn Bun__DomFormat__stringDrop(s: BunStringHandle);
-    fn Bun__DomFormat__stringEqAscii(s: BunStringHandle, ascii_ptr: ([*]const u8!)?, ascii_len: usize): bool;
-    fn Bun__DomFormat__stringEql(a: BunStringHandle, b: BunStringHandle): bool;
-    fn Bun__DomFormat__stringIndexOfAsciiChar(s: BunStringHandle, ch: u8): bool;
-    fn Bun__DomFormat__stringCompareCodeUnits(a: BunStringHandle, b: BunStringHandle): i32;
-    fn Bun__DomFormat__stringToUtf8(s: BunStringHandle, out: *RawBytes!): bool;
-    fn Bun__DomFormat__stringToLowerUtf8(s: BunStringHandle, out: *RawBytes!): bool;
+fn Bun__DomFormat__allocBytes(cap: usize): ([*]u8!)? {
+    if (cap == 0) return null;
+    const s = bun.default_allocator.alloc(u8, cap) catch return null;
+    return s.ptr;
+}
 
-    fn Bun__DomFormat__propIterInit(global: JSGlobalObjectPtr, cell: JSObjectCellPtr, out_iter: *PropertyIteratorHandle!): u8;
-    fn Bun__DomFormat__propIterNext(iter: PropertyIteratorHandle, out: *JsIterNextResult!);
-    fn Bun__DomFormat__propIterDrop(iter: PropertyIteratorHandle);
+fn Bun__DomFormat__reallocBytes(ptr: ([*]u8!)?, old_cap: usize, new_cap: usize): ([*]u8!)? {
+    if (p := ptr) {
+        const old_slice = unsafe { p[0..old_cap] };
+        const next = bun.default_allocator.realloc(old_slice, new_cap) catch return null;
+        return next.ptr;
+    }
+    return Bun__DomFormat__allocBytes(new_cap);
+}
+
+fn Bun__DomFormat__freeBytes(ptr: ([*]u8!)?, cap: usize) {
+    if (p := ptr) {
+        if (cap > 0) {
+            bun.default_allocator.free(unsafe { p[0..cap] });
+        }
+    }
+}
+
+fn Bun__DomFormat__allocEntries(cap: usize): ([*]EntryRaw!)? {
+    if (cap == 0) return null;
+    const s = bun.default_allocator.alloc(EntryRaw, cap) catch return null;
+    return s.ptr;
+}
+
+fn Bun__DomFormat__reallocEntries(ptr: ([*]EntryRaw!)?, old_cap: usize, new_cap: usize): ([*]EntryRaw!)? {
+    if (p := ptr) {
+        const old_slice = unsafe { p[0..old_cap] };
+        const next = bun.default_allocator.realloc(old_slice, new_cap) catch return null;
+        return next.ptr;
+    }
+    return Bun__DomFormat__allocEntries(new_cap);
+}
+
+fn Bun__DomFormat__freeEntries(ptr: ([*]EntryRaw!)?, cap: usize) {
+    if (p := ptr) {
+        if (cap > 0) {
+            bun.default_allocator.free(unsafe { p[0..cap] });
+        }
+    }
+}
+
+fn Bun__DomFormat__stackCheckSafe(): bool {
+    return bun.StackCheck.init().isSafeToRecurse();
+}
+
+fn Bun__DomFormat__throwStackOverflow(global: JSGlobalObjectPtr): u8 {
+    const g: *jsc.JSGlobalObject = unsafe { @ptrCast(@alignCast(global.?)) };
+    if (g.throwStackOverflow() == error.JSError) {}
+    return 1;
+}
+
+fn Bun__DomFormat__clearExceptionExceptTermination(global: JSGlobalObjectPtr): bool {
+    const g: *jsc.JSGlobalObject = unsafe { @ptrCast(@alignCast(global.?)) };
+    return g.clearExceptionExceptTermination();
+}
+
+fn Bun__DomFormat__elementLengthUtf8IntoUtf16(ptr: ([*]const u8!)?, len: usize): usize {
+    if (len == 0) return 0;
+    const p = ptr ?? return 0;
+    return bun.strings.elementLengthUTF8IntoUTF16(unsafe { p[0..len] });
+}
+
+fn Bun__DomFormat__writerWriteAll(writer: WriterHandle, ptr: ([*]const u8!)?, len: usize) {
+    if (len == 0) return;
+    const sink: *WriterSink = unsafe { @ptrCast(@alignCast(writer.?)) };
+    sink.write_all(sink.ctx, ptr, len);
+}
+
+fn Bun__DomFormat__consoleGlobal(fmt: FormatterHandle): JSGlobalObjectPtr {
+    const f: *jsc.ConsoleObject.Formatter = unsafe { @ptrCast(@alignCast(fmt.?)) };
+    return unsafe { @ptrCast(f.globalThis) };
+}
+
+fn Bun__DomFormat__consoleDepth(fmt: FormatterHandle): u32 {
+    const f: *jsc.ConsoleObject.Formatter = unsafe { @ptrCast(@alignCast(fmt.?)) };
+    return @as(u32, f.depth);
+}
+
+fn Bun__DomFormat__consoleAddForNewLine(fmt: FormatterHandle, len: usize) {
+    const f: *jsc.ConsoleObject.Formatter = unsafe { @ptrCast(@alignCast(fmt.?)) };
+    f.addForNewLine(len);
+}
+
+fn Bun__DomFormat__consolePrint(fmt: FormatterHandle, out_ptr: *RawBytes!, value: JSValue): u8 {
+    const f: *jsc.ConsoleObject.Formatter = unsafe { @ptrCast(@alignCast(fmt.?)) };
+    const global = f.globalThis;
+    const js_val = jsValueFromRaw(value);
+    const tag = jsc.ConsoleObject.Formatter.Tag.get(js_val, global) catch e => {
+        return jsErrToStatus(e);
+    };
+    let alloc_w = std.Io.Writer.Allocating.init(bun.default_allocator);
+    defer alloc_w.deinit();
+    const prev_single_line = f.single_line;
+    defer f.single_line = prev_single_line;
+    f.single_line = true;
+    f.format(tag, *std.Io.Writer, &alloc_w.writer, js_val, global, false) catch e => {
+        return jsErrToStatus(e);
+    };
+    return copyIntoRawBytes(out_ptr, alloc_w.written());
+}
+
+fn Bun__DomFormat__prettyGlobal(fmt: FormatterHandle): JSGlobalObjectPtr {
+    const f: *PrettyFormatter = unsafe { @ptrCast(@alignCast(fmt.?)) };
+    return unsafe { @ptrCast(f.globalThis) };
+}
+
+fn Bun__DomFormat__prettyFormat(fmt: FormatterHandle): u8 {
+    * = fmt;
+    return @intFromEnum(SnapshotFormat.Jest);
+}
+
+fn Bun__DomFormat__prettyIndent(fmt: FormatterHandle): u32 {
+    const f: *PrettyFormatter = unsafe { @ptrCast(@alignCast(fmt.?)) };
+    return f.indent;
+}
+
+fn Bun__DomFormat__prettyDepth(fmt: FormatterHandle): u32 {
+    const f: *PrettyFormatter = unsafe { @ptrCast(@alignCast(fmt.?)) };
+    return f.indent;
+}
+
+fn Bun__DomFormat__prettyIsInline(fmt: FormatterHandle): bool {
+    * = fmt;
+    return false;
+}
+
+fn Bun__DomFormat__prettyMaxDepth(fmt: FormatterHandle): u32 {
+    * = fmt;
+    return std.math.maxInt(u32);
+}
+
+fn Bun__DomFormat__prettyMaxWidth(fmt: FormatterHandle): u32 {
+    * = fmt;
+    return std.math.maxInt(u32);
+}
+
+fn Bun__DomFormat__prettyCountCopied(fmt: FormatterHandle, len: usize): u8 {
+    * = fmt;
+    * = len;
+    return 0;
+}
+
+fn Bun__DomFormat__prettyCheckLength(fmt: FormatterHandle, printed: usize, copied: usize): u8 {
+    * = fmt;
+    * = printed;
+    * = copied;
+    return 0;
+}
+
+fn Bun__DomFormat__prettyPrint(fmt: FormatterHandle, out_ptr: *RawBytes!, value: JSValue, indent: u32, depth: u32): u8 {
+    * = depth;
+    const f: *PrettyFormatter = unsafe { @ptrCast(@alignCast(fmt.?)) };
+    const global = f.globalThis;
+    const js_val = jsValueFromRaw(value);
+    const tag = PrettyFormatter.Tag.get(js_val, global) catch e => {
+        return jsErrToStatus(e);
+    };
+    let alloc_w = std.Io.Writer.Allocating.init(bun.default_allocator);
+    defer alloc_w.deinit();
+    const prev_indent = f.indent;
+    const prev_quote_strings = f.quote_strings;
+    defer {
+        f.indent = prev_indent;
+        f.quote_strings = prev_quote_strings;
+    }
+    f.indent = indent;
+    f.quote_strings = true;
+    f.format(tag, *std.Io.Writer, &alloc_w.writer, js_val, global, false) catch e => {
+        return jsErrToStatus(e);
+    };
+    return copyIntoRawBytes(out_ptr, alloc_w.written());
+}
+
+fn Bun__DomFormat__isUnquotableKey(ptr: ([*]const u8!)?, len: usize): bool {
+    if (len == 0) return false;
+    const p = ptr ?? return false;
+    const key = unsafe { p[0..len] };
+    if (bytesEq(key, "__proto__")) return false;
+    const first = key[0];
+    if (first >= '0' && first <= '9') return false;
+    let i: usize = 0;
+    while (i < key.len) : (i += 1) {
+        const c = key[i];
+        const ok = (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+        if (!ok) return false;
+    }
+    return true;
+}
+
+fn Bun__DomFormat__valueJsType(value: JSValue): u8 {
+    const jt = jsValueFromRaw(value).jsType();
+    if (jt == .FinalObject) return @intFromEnum(JSType.FinalObject);
+    if (jt == .ProxyObject) return @intFromEnum(JSType.ProxyObject);
+    if (jt == .Array) return @intFromEnum(JSType.Array);
+    if (jt == .InternalFunction) return @intFromEnum(JSType.InternalFunction);
+    return @intFromEnum(JSType.Other);
+}
+
+fn Bun__DomFormat__valueIsString(value: JSValue): bool {
+    return jsValueFromRaw(value).isString();
+}
+
+fn Bun__DomFormat__valueIsObject(value: JSValue): bool {
+    return jsValueFromRaw(value).isObject();
+}
+
+fn Bun__DomFormat__valueIsUndefined(value: JSValue): bool {
+    return jsValueFromRaw(value).isUndefined();
+}
+
+fn Bun__DomFormat__valueIsCallable(value: JSValue): bool {
+    return jsValueFromRaw(value).isCallable();
+}
+
+fn Bun__DomFormat__valueGetNumber(value: JSValue, out_num: *f64!): bool {
+    if (n := jsValueFromRaw(value).getNumber()) {
+        unsafe { out_num.* = n; }
+        return true;
+    }
+    return false;
+}
+
+fn Bun__DomFormat__valueToBoolean(value: JSValue): bool {
+    return jsValueFromRaw(value).toBoolean();
+}
+
+fn Bun__DomFormat__valueGetObject(value: JSValue): JSObjectCellPtr {
+    if (obj := jsValueFromRaw(value).getObject()) {
+        return unsafe { @ptrCast(obj) };
+    }
+    return null;
+}
+
+fn Bun__DomFormat__valueGetProp(global: JSGlobalObjectPtr, value: JSValue, name_ptr: ([*]const u8!)?, name_len: usize, out: *JsGetResult!) {
+    const g: *jsc.JSGlobalObject = unsafe { @ptrCast(@alignCast(global.?)) };
+    let name: []const u8 = "";
+    if (name_len > 0) {
+        if (p := name_ptr) {
+            name = unsafe { p[0..name_len] };
+        }
+    }
+    const opt = jsValueFromRaw(value).get(g, name) catch e => {
+        unsafe {
+            out.* = JsGetResult{
+                status: if (e == error.JSTerminated) 3 else 2,
+                value: JSVALUE_UNDEFINED,
+            };
+        }
+        return;
+    };
+    if (v := opt) {
+        unsafe { out.* = JsGetResult{ status: 1, value: @intFromEnum(v) }; }
+    } else {
+        unsafe { out.* = JsGetResult{ status: 0, value: JSVALUE_UNDEFINED }; }
+    }
+}
+
+fn Bun__DomFormat__valueGetIndex(global: JSGlobalObjectPtr, value: JSValue, idx: u32, out: *JsGetResult!) {
+    const g: *jsc.JSGlobalObject = unsafe { @ptrCast(@alignCast(global.?)) };
+    const v = jsValueFromRaw(value).getIndex(g, idx) catch e => {
+        unsafe {
+            out.* = JsGetResult{
+                status: if (e == error.JSTerminated) 3 else 2,
+                value: JSVALUE_UNDEFINED,
+            };
+        }
+        return;
+    };
+    unsafe { out.* = JsGetResult{ status: 1, value: @intFromEnum(v) }; }
+}
+
+fn Bun__DomFormat__valueToBunString(global: JSGlobalObjectPtr, value: JSValue, out: *JsStringResult!) {
+    const g: *jsc.JSGlobalObject = unsafe { @ptrCast(@alignCast(global.?)) };
+    const s = jsValueFromRaw(value).toBunString(g) catch e => {
+        unsafe {
+            out.* = JsStringResult{
+                status: if (e == error.JSTerminated) 2 else 1,
+                value: null,
+            };
+        }
+        return;
+    };
+    const h = boxBunString(s);
+    if (h == null) {
+        s.deref();
+        unsafe { out.* = JsStringResult{ status: 1, value: null }; }
+        return;
+    }
+    unsafe { out.* = JsStringResult{ status: 0, value: h }; }
+}
+
+fn Bun__DomFormat__valueCallHasIs(global: JSGlobalObjectPtr, fn_val: JSValue, this_val: JSValue, out_bool: *bool!): u8 {
+    const g: *jsc.JSGlobalObject = unsafe { @ptrCast(@alignCast(global.?)) };
+    const f = jsValueFromRaw(fn_val);
+    const self_val = jsValueFromRaw(this_val);
+    const arg = bun.String.static("is").toJS(g) catch e => {
+        return jsErrToStatus(e);
+    };
+    let args: [1]jsc.JSValue = [arg];
+    const res = f.call(g, self_val, args[0..1]) catch e => {
+        return jsErrToStatus(e);
+    };
+    unsafe { out_bool.* = res.toBoolean(); }
+    return 0;
+}
+
+fn Bun__DomFormat__valueIsIterable(global: JSGlobalObjectPtr, value: JSValue, out_bool: *bool!): u8 {
+    const g: *jsc.JSGlobalObject = unsafe { @ptrCast(@alignCast(global.?)) };
+    const res = jsValueFromRaw(value).isIterable(g) catch e => {
+        return jsErrToStatus(e);
+    };
+    unsafe { out_bool.* = res; }
+    return 0;
+}
+
+fn Bun__DomFormat__valueTryForEach(global: JSGlobalObjectPtr, value: JSValue, cb: ItemCallback, ctx: *!?): u8 {
+    const g: *jsc.JSGlobalObject = unsafe { @ptrCast(@alignCast(global.?)) };
+    let bridge = ForEachBridgeCtx{
+        cb: cb,
+        inner_ctx: ctx,
+        status: 0,
+    };
+    jsValueFromRaw(value).forEach(g, unsafe { @ptrCast(&bridge) }, forEachBridgeCallback) catch e => {
+        return jsErrToStatus(e);
+    };
+    return bridge.status;
+}
+
+fn Bun__DomFormat__stringEmpty(): BunStringHandle {
+    return boxBunString(bun.String.empty);
+}
+
+fn Bun__DomFormat__stringClone(s: BunStringHandle): BunStringHandle {
+    if (s == null) return boxBunString(bun.String.empty);
+    const bs: *const bun.String = unsafe { @ptrCast(@alignCast(s.?)) };
+    let copy = bs.*;
+    copy.ref();
+    return boxBunString(copy);
+}
+
+fn Bun__DomFormat__stringDrop(s: BunStringHandle) {
+    if (s == null) return;
+    const bs: *bun.String = unsafe { @ptrCast(@alignCast(s.?)) };
+    bs.deref();
+    bun.default_allocator.destroy(bs);
+}
+
+fn Bun__DomFormat__stringEqAscii(s: BunStringHandle, ascii_ptr: ([*]const u8!)?, ascii_len: usize): bool {
+    if (s == null) return ascii_len == 0;
+    const bs: *const bun.String = unsafe { @ptrCast(@alignCast(s.?)) };
+    if (ascii_len == 0) return bs.isEmpty();
+    const p = ascii_ptr ?? return false;
+    const ascii = unsafe { p[0..ascii_len] };
+    if (bs.length() != ascii_len) return false;
+    if (bs.isUTF16()) {
+        const u16s = bs.utf16();
+        let i: usize = 0;
+        while (i < ascii_len) : (i += 1) {
+            const b: u8 = ascii[i];
+            if (u16s[i] != @as(u16, b)) return false;
+        }
+        return true;
+    }
+    return bun.strings.eql(bs.latin1(), ascii);
+}
+
+fn Bun__DomFormat__stringEql(a: BunStringHandle, b: BunStringHandle): bool {
+    if (a == null && b == null) return true;
+    if (a == null || b == null) return false;
+    const sa: *const bun.String = unsafe { @ptrCast(@alignCast(a.?)) };
+    const sb: *const bun.String = unsafe { @ptrCast(@alignCast(b.?)) };
+    return sa.eql(sb.*);
+}
+
+fn Bun__DomFormat__stringIndexOfAsciiChar(s: BunStringHandle, ch: u8): bool {
+    if (s == null) return false;
+    const bs: *const bun.String = unsafe { @ptrCast(@alignCast(s.?)) };
+    return bs.indexOfAsciiChar(ch) != null;
+}
+
+fn Bun__DomFormat__stringCompareCodeUnits(a: BunStringHandle, b: BunStringHandle): i32 {
+    if (a == null && b == null) return 0;
+    if (a == null) return -1;
+    if (b == null) return 1;
+    const sa: *const bun.String = unsafe { @ptrCast(@alignCast(a.?)) };
+    const sb: *const bun.String = unsafe { @ptrCast(@alignCast(b.?)) };
+    const la = sa.length();
+    const lb = sb.length();
+    const min_len = if (la < lb) la else lb;
+    let i: usize = 0;
+    while (i < min_len) : (i += 1) {
+        const ca: u16 = if (sa.isUTF16()) sa.utf16()[i] else @as(u16, sa.latin1()[i]);
+        const cb: u16 = if (sb.isUTF16()) sb.utf16()[i] else @as(u16, sb.latin1()[i]);
+        if (ca < cb) return -1;
+        if (ca > cb) return 1;
+    }
+    if (la < lb) return -1;
+    if (la > lb) return 1;
+    return 0;
+}
+
+fn Bun__DomFormat__stringToUtf8(s: BunStringHandle, out: *RawBytes!): bool {
+    if (s == null) {
+        unsafe { out.* = RawBytes{ ptr: null, len: 0, cap: 0 }; }
+        return true;
+    }
+    const bs: *const bun.String = unsafe { @ptrCast(@alignCast(s.?)) };
+    let slice_g = bs.toUTF8(bun.default_allocator);
+    defer slice_g.deinit();
+    return copyIntoRawBytes(out, slice_g.slice()) == 0;
+}
+
+fn Bun__DomFormat__stringToLowerUtf8(s: BunStringHandle, out: *RawBytes!): bool {
+    if (s == null) {
+        unsafe { out.* = RawBytes{ ptr: null, len: 0, cap: 0 }; }
+        return true;
+    }
+    const bs: *const bun.String = unsafe { @ptrCast(@alignCast(s.?)) };
+    let slice_g = bs.toUTF8(bun.default_allocator);
+    defer slice_g.deinit();
+    const src = slice_g.slice();
+    if (src.len == 0) {
+        unsafe { out.* = RawBytes{ ptr: null, len: 0, cap: 0 }; }
+        return true;
+    }
+    let buf = bun.default_allocator.alloc(u8, src.len) catch return false;
+    let i: usize = 0;
+    while (i < src.len) : (i += 1) {
+        const c = src[i];
+        buf[i] = if (c >= 'A' && c <= 'Z') c + 32 else c;
+    }
+    unsafe { out.* = RawBytes{ ptr: buf.ptr, len: buf.len, cap: buf.len }; }
+    return true;
+}
+
+fn Bun__DomFormat__propIterInit(global: JSGlobalObjectPtr, cell: JSObjectCellPtr, out_iter: *PropertyIteratorHandle!): u8 {
+    const g: *jsc.JSGlobalObject = unsafe { @ptrCast(@alignCast(global.?)) };
+    const obj: *jsc.JSObject = unsafe { @ptrCast(@alignCast(cell.?)) };
+    const iter_val = DomPropsIter.init(g, obj) catch e => {
+        return jsErrToStatus(e);
+    };
+    const boxed = bun.default_allocator.create(DomPropsIter) catch {
+        let tmp = iter_val;
+        tmp.deinit();
+        return 3;
+    };
+    boxed.* = iter_val;
+    unsafe { out_iter.* = @ptrCast(boxed); }
+    return 0;
+}
+
+fn Bun__DomFormat__propIterNext(iter: PropertyIteratorHandle, out: *JsIterNextResult!) {
+    const it: *DomPropsIter = unsafe { @ptrCast(@alignCast(iter.?)) };
+    const key_opt = it.next() catch e => {
+        unsafe {
+            out.* = JsIterNextResult{
+                status: if (e == error.JSTerminated) 3 else 2,
+                key: null,
+                value: JSVALUE_UNDEFINED,
+            };
+        }
+        return;
+    };
+    if (key := key_opt) {
+        let owned_key = key;
+        owned_key.ref();
+        const key_handle = boxBunString(owned_key);
+        if (key_handle == null) {
+            owned_key.deref();
+            unsafe { out.* = JsIterNextResult{ status: 2, key: null, value: JSVALUE_UNDEFINED }; }
+            return;
+        }
+        unsafe {
+            out.* = JsIterNextResult{
+                status: 1,
+                key: key_handle,
+                value: @intFromEnum(it.value),
+            };
+        }
+    } else {
+        unsafe {
+            out.* = JsIterNextResult{
+                status: 0,
+                key: null,
+                value: JSVALUE_UNDEFINED,
+            };
+        }
+    }
+}
+
+fn Bun__DomFormat__propIterDrop(iter: PropertyIteratorHandle) {
+    if (iter == null) return;
+    const it: *DomPropsIter = unsafe { @ptrCast(@alignCast(iter.?)) };
+    it.deinit();
+    bun.default_allocator.destroy(it);
 }
 
 fn rawBytesToSlice(raw: RawBytes): []const u8 {
@@ -372,6 +882,13 @@ pub struct OwnedBunString {
 pub struct DomNode {
     kind: DomKind = DomKind.None,
     text: OwnedBunString = OwnedBunString{},
+
+    ~init() {
+        const h = _.text.takeHandle();
+        if (h != null) {
+            unsafe { Bun__DomFormat__stringDrop(h); }
+        }
+    }
 }
 
 /// RAII wrapper around `PropertyIteratorHandle`.
@@ -506,11 +1023,12 @@ fn toBunString(global: JSGlobalObjectPtr, val: JSValue): OwnedBunString ! JsErro
     return error.Terminated;
 }
 
-fn stringProperty(global: JSGlobalObjectPtr, obj: JSValue, name: []const u8): (OwnedBunString?) ! JsError {
+fn stringProperty(global: JSGlobalObjectPtr, obj: JSValue, name: []const u8): BunStringHandle ! JsError {
     const opt = getProp(global, obj, name)?;
     if (val := opt) {
         if (unsafe { Bun__DomFormat__valueIsString(val) }) {
-            return toBunString(global, val)?;
+            let s = toBunString(global, val)?;
+            return s.takeHandle();
         }
     }
     return null;
@@ -570,11 +1088,8 @@ fn classify(global: JSGlobalObjectPtr, value: JSValue): DomNode ! JsError {
     const ctor_type: JSType = @enumFromInt(unsafe { Bun__DomFormat__valueJsType(ctor) });
     if (ctor_type == JSType.InternalFunction) return DomNode{};
 
-    let name = OwnedBunString{ handle: unsafe { Bun__DomFormat__stringEmpty() } };
-    const name_opt = stringProperty(global, ctor, "name")?;
-    if (n := name_opt) {
-        name = move n;
-    }
+    const name_h = stringProperty(global, ctor, "name")?;
+    let name = OwnedBunString{ handle: if (name_h != null) name_h else unsafe { Bun__DomFormat__stringEmpty() } };
 
     let node_type: f64 = 0.0;
     const nt_opt = getProp(global, value, "nodeType")?;
@@ -586,8 +1101,9 @@ fn classify(global: JSGlobalObjectPtr, value: JSValue): DomNode ! JsError {
     }
 
     if (node_type == 1.0) {
-        const tag_opt = stringProperty(global, value, "tagName")?;
-        if (tag_name := tag_opt) {
+        const tag_h = stringProperty(global, value, "tagName")?;
+        if (tag_h != null) {
+            let tag_name = OwnedBunString{ handle: tag_h };
             const name_utf8 = name.toUtf8();
             const is_elem = isElementName(name_utf8.slice())
                 || unsafe { Bun__DomFormat__stringIndexOfAsciiChar(tag_name.handle, '-') }
@@ -599,16 +1115,16 @@ fn classify(global: JSGlobalObjectPtr, value: JSValue): DomNode ! JsError {
         return DomNode{};
     }
     if (node_type == 3.0 && name.eqAscii("Text")) {
-        const data_opt = stringProperty(global, value, "data")?;
-        if (data := data_opt) {
-            return DomNode{ kind: DomKind.Text, text: move data };
+        const data_h = stringProperty(global, value, "data")?;
+        if (data_h != null) {
+            return DomNode{ kind: DomKind.Text, text: OwnedBunString{ handle: data_h } };
         }
         return DomNode{};
     }
     if (node_type == 8.0 && name.eqAscii("Comment")) {
-        const data_opt = stringProperty(global, value, "data")?;
-        if (data := data_opt) {
-            return DomNode{ kind: DomKind.Comment, text: move data };
+        const data_h = stringProperty(global, value, "data")?;
+        if (data_h != null) {
+            return DomNode{ kind: DomKind.Comment, text: OwnedBunString{ handle: data_h } };
         }
         return DomNode{};
     }
@@ -1059,7 +1575,7 @@ pub struct Printer {
             if (next.status == 0) break;
             if (next.status == 2) return error.Thrown;
             if (next.status == 3) return error.Terminated;
-            const key_owned = OwnedBunString{ handle: unsafe { Bun__DomFormat__stringClone(next.key) } };
+            const key_owned = OwnedBunString{ handle: next.key };
             _.captureInto(*entries, move key_owned, next.value, indent, depth)?;
         }
         if (_.layout != Layout.Inline) {
@@ -1255,4 +1771,40 @@ pub fn printInSnapshot(formatter: FormatterHandle, writer: WriterHandle, value: 
         unsafe { Bun__DomFormat__writerWriteAll(writer, "\n".ptr, 1); }
     }
     return true;
+}
+
+pub fn jsErrFromDom(e: JsError): bun.JSError {
+    if (e == error.Terminated) return error.JSTerminated;
+    if (e == error.OutOfMemory) return error.OutOfMemory;
+    return error.JSError;
+}
+
+pub fn printInMessageForConsole(
+    formatter: *jsc.ConsoleObject.Formatter,
+    sink: *WriterSink,
+    value: jsc.JSValue,
+): bun.JSError!bool {
+    const res = printInMessage(
+        unsafe { @ptrCast(formatter) },
+        unsafe { @ptrCast(sink) },
+        @intFromEnum(value),
+    ) catch e => {
+        return jsErrFromDom(e);
+    };
+    return res;
+}
+
+pub fn printInSnapshotForPretty(
+    formatter: *PrettyFormatter,
+    sink: *WriterSink,
+    value: jsc.JSValue,
+): bun.JSError!bool {
+    const res = printInSnapshot(
+        unsafe { @ptrCast(formatter) },
+        unsafe { @ptrCast(sink) },
+        @intFromEnum(value),
+    ) catch e => {
+        return jsErrFromDom(e);
+    };
+    return res;
 }

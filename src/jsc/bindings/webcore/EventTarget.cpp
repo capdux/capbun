@@ -300,6 +300,11 @@ void EventTarget::innerInvokeEventListeners(Event& event, EventListenerVector li
     ASSERT(scriptExecutionContext());
 
     auto& context = *scriptExecutionContext();
+    if (auto* globalObject = context.jsGlobalObject()) {
+        auto& vm = JSC::getVM(globalObject);
+        if (vm.hasPendingTerminationException() || (vm.hasTerminationRequest() && !vm.traps().isDeferringTermination()))
+            return;
+    }
     // bool contextIsDocument = is<Document>(context);
     // if (contextIsDocument)
     //     InspectorInstrumentation::willDispatchEvent(downcast<Document>(context), event);
@@ -349,18 +354,8 @@ void EventTarget::innerInvokeEventListeners(Event& event, EventListenerVector li
 
         if (auto* globalObject = context.jsGlobalObject()) {
             auto& vm = JSC::getVM(globalObject);
-            if (vm.hasPendingTerminationException() || (vm.hasTerminationRequest() && !vm.traps().isDeferringTermination())) {
-                if (eventTargetInterface() == AbortSignalEventTargetInterfaceType && i + 1 < listenerCount) {
-                    EventListenerVector remaining;
-                    remaining.reserveInitialCapacity(listenerCount - (i + 1));
-                    for (size_t j = i + 1; j < listenerCount; ++j)
-                        remaining.append(WTF::move(listeners[j]));
-                    context.postTask([target = protectedThis, ev = Ref<Event>(event), rest = WTF::move(remaining), phase](ScriptExecutionContext&) mutable {
-                        target->innerInvokeEventListeners(ev.get(), WTF::move(rest), phase);
-                    });
-                }
+            if (vm.hasPendingTerminationException() || (vm.hasTerminationRequest() && !vm.traps().isDeferringTermination()))
                 break;
-            }
         }
     }
 

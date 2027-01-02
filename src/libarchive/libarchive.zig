@@ -82,6 +82,7 @@ pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start: usize, comptime __c
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else { return @typeName(__cp_T); } }
 pub const bun = @import("bun");
 pub const lib = @import("../libarchive_sys/bindings.zig");
+pub const beneath = @import("../sys/beneath.zig");
 pub const Seek = enum(c_int) {
     set = std.posix.SEEK_SET,
     current = std.posix.SEEK_CUR,
@@ -169,6 +170,7 @@ pub fn deinit(self: *BufferReadStream) void {
 pub fn openRead(self: *BufferReadStream) lib.ArchiveResult {
             _ = self.archive.readSupportFormatTar();
             _ = self.archive.readSupportFormatGnutar();
+            _ = self.archive.readSupportFormatZip();
             _ = self.archive.readSupportFilterGzip();
             _ = self.archive.readSetOptions("read_concatenated_archives,hdrcharset=UTF-8");
             const rc = self.archive.readOpenMemory(self.buf);
@@ -737,18 +739,21 @@ return bun.errnoToZigErr(e.errno);
 },
 }
                 } else {
-                    const std_file = (blk_catch_8: { break :blk_catch_8 ((dir.createFileZ(path, .{ .truncate = true, .mode = mode })) catch |e| { _ = &e; break :blk_catch_8 brk: {
-                    break :brk (switch (e) {
-error.AccessDenied, error.FileNotFound => {
-_ = (blk_catch_9: { break :blk_catch_9 ((dir.makePath(((std.fs.path.dirname(path_slice)) orelse { return e; }))) catch |__ce_9| { _ = &__ce_9;  }); });
-                    break :brk try dir.createFileZ(path, .{ .truncate = true, .mode = mode });
+                    const open_flags = (flags | bun.O.CLOEXEC);
+                    switch (beneath.openat(.fromNative(dir_fd), path, open_flags, mode, .refuse)) {
+.result => |fd| {
+file_handle_native = fd;
 },
-else => {
-return e;
+.err => |e| {
+const errno = e.getErrno();
+                    if ((((errno == .ACCES) or (errno == .PERM)) or (errno == .NOENT))) {
+                        _ = (blk_catch_8: { break :blk_catch_8 ((dir.makePath(((std.fs.path.dirname(path_slice)) orelse { return bun.errnoToZigErr(e.errno); }))) catch |__ce_8| { _ = &__ce_8;  }); });
+                        file_handle_native = try beneath.openat(.fromNative(dir_fd), path, open_flags, mode, .refuse).unwrap();
+                    } else {
+                        return bun.errnoToZigErr(e.errno);
+                    }
 },
-});
-}; }); });
-                    file_handle_native = bun.FD.fromStdFile(std_file);
+}
                 }
                 const file_handle = brk: {
                 var _native_guard = CloseGuard(bun.FD){ .ptr = (&file_handle_native) };
@@ -858,7 +863,7 @@ else => {
     
 pub fn extractToDisk(file_buffer: []const u8, root: []const u8, ctx: ?*ArchiverContext, comptime FilePathAppender: type, appender: FilePathAppender, comptime options: ArchiverExtractOptions) !u32 {
             const cwd = std.fs.cwd();
-            _ = (blk_catch_11: { break :blk_catch_11 ((cwd.makePath(root)) catch |__ce_11| { _ = &__ce_11;  }); });
+            _ = (blk_catch_10: { break :blk_catch_10 ((cwd.makePath(root)) catch |__ce_10| { _ = &__ce_10;  }); });
             var dir: std.fs.Dir = undefined;
             _ = &dir;
             if (std.fs.path.isAbsolute(root)) {

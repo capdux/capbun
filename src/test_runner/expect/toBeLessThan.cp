@@ -41,7 +41,7 @@ pub fn toBeLessThan(client: *Expect, globalThis: *JSGlobalObject, callFrame: *Ca
     if (pass) return JSValue.js_undefined;
 
     // handle failure
-    let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true };
+    let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole };
     const _formatter_guard = DeinitGuard<jsc.ConsoleObject.Formatter>{ ptr: unsafe { &formatter } };
     const value_fmt = value.toFmt(unsafe { &formatter });
     const expected_fmt = other_value.toFmt(unsafe { &formatter });
@@ -59,6 +59,7 @@ pub fn toBeLessThan(client: *Expect, globalThis: *JSGlobalObject, callFrame: *Ca
 }
 
 import bun from "bun";
+import dom_format from "../../runtime/test_runner/dom_format.zig";
 
 const jsc = bun.jsc;
 const CallFrame = bun.jsc.CallFrame;

@@ -270,6 +270,14 @@ break;
                         _ = try p.lexer.next();
                         if ((!rest_arg)) {
                             if (((p.options.features.emit_decorator_metadata and opts.allow_ts_decorators) and ((opts.has_argument_decorators or opts.has_decorators) or arg_has_decorators))) {
+                                const args_scope = p.current_scope;
+                                if (args_scope.parent) |parent_scope| {
+                                    _ = &parent_scope;
+                                    p.current_scope = parent_scope;
+                                }
+                                defer {
+                                p.current_scope = args_scope;
+                                }
                                 ts_metadata = try p.skipTypeScriptTypeWithMetadata(.lowest);
                             } else {
                                 _ = try p.skipTypeScriptType(.lowest);
@@ -320,6 +328,14 @@ break;
                 if ((p.lexer.token == .t_colon)) {
                     _ = try p.lexer.next();
                     if (((p.options.features.emit_decorator_metadata and opts.allow_ts_decorators) and (opts.has_argument_decorators or opts.has_decorators))) {
+                        const args_scope = p.current_scope;
+                        if (args_scope.parent) |parent_scope| {
+                            _ = &parent_scope;
+                            p.current_scope = parent_scope;
+                        }
+                        defer {
+                        p.current_scope = args_scope;
+                        }
                         func.return_ts_metadata = try p.skipTypescriptReturnTypeWithMetadata();
                     } else {
                         _ = try p.skipTypescriptReturnType();

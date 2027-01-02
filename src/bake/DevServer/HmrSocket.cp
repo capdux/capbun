@@ -86,7 +86,8 @@ struct DerefGuard<T> {
                 }
                 inline for (field of comptime std.enums.values(HmrTopic)) {
                     if (@field(new_bits, @tagName(field)) && !@field(s.subscriptions, @tagName(field))) {
-                        * = ws.subscribe(&[@intFromEnum(field)]);
+                        const uws_topic = field.uwsTopic();
+                        * = ws.subscribe(&uws_topic);
 
                         // on-subscribe hooks
                         if (bun.FeatureFlags.bake_debugging_features) switch (field) {
@@ -108,7 +109,8 @@ struct DerefGuard<T> {
                             else => {},
                         };
                     } else if (!@field(new_bits, @tagName(field)) && @field(s.subscriptions, @tagName(field))) {
-                        * = ws.unsubscribe(&[@intFromEnum(field)]);
+                        const uws_topic = field.uwsTopic();
+                        * = ws.unsubscribe(&uws_topic);
                     }
                 }
                 onUnsubscribe(s, bun.bits.@"and"(

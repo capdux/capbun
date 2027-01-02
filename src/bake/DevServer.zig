@@ -268,6 +268,11 @@ pub const HmrTopic = enum(u8) {
     pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
     
+pub fn uwsTopic(self: HmrTopic) [2]u8 {
+            const result: [2]u8 = [2]u8{ (if (comptime @typeInfo(@TypeOf(255)) == .@"enum") cp_cast_int(u8, @intFromEnum(255)) else if (comptime @typeInfo(@TypeOf(255)) == .pointer and @typeInfo(@TypeOf(255)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(255)) else cp_cast_int(u8, 255)), @intFromEnum(self) };
+            return result;
+    }
+    
     pub const max_count = 6;
     
     pub const Bits = HmrTopicBits;
@@ -1977,8 +1982,8 @@ pub fn setRoutes(dev: *DevServer, server: anytype) !bool {
         _ = app.get((client_prefix ++ "/:route"), dev, wrapGenericRequestHandler(onJsRequest, is_ssl));
         _ = app.get((asset_prefix ++ "/:asset"), dev, wrapGenericRequestHandler(onAssetRequest, is_ssl));
         _ = app.get((internal_prefix ++ "/src/*"), dev, wrapGenericRequestHandler(onSrcRequest, is_ssl));
-        _ = app.post((internal_prefix ++ "/report_error"), dev, wrapGenericRequestHandler(ErrorReportRequest.run, is_ssl));
-        _ = app.post((internal_prefix ++ "/unref"), dev, wrapGenericRequestHandler(UnrefSourceMapRequest.run, is_ssl));
+        _ = app.post((internal_prefix ++ "/report_error"), dev, wrapOriginCheckedRequestHandler(ErrorReportRequest.run, is_ssl));
+        _ = app.post((internal_prefix ++ "/unref"), dev, wrapOriginCheckedRequestHandler(UnrefSourceMapRequest.run, is_ssl));
         _ = app.any(internal_prefix, dev, wrapGenericRequestHandler(onNotFound, is_ssl));
         _ = app.ws((internal_prefix ++ "/hmr"), dev, 0, uws.WebSocketBehavior.wrap(DevServer, HmrSocket, is_ssl, .{}));
         if (bun.FeatureFlags.bake_debugging_features) {
@@ -2108,6 +2113,28 @@ pub fn handle(dev: *DevServer, req: *Request, resp: *uws.NewApp(is_ssl).Response
             const any_resp = AnyResponse.init(resp);
             if ((!isAllowedDevHost(dev, req))) {
                 _ = hostForbidden(any_resp);
+                return;
+            }
+            _ = handler(dev, req, (if (uses_any_response) any_resp else resp));
+    }
+}).handle;
+}
+
+pub inline fn wrapOriginCheckedRequestHandler(comptime handler: anytype, comptime is_ssl: bool) *const fn (*DevServer, *Request, *uws.NewApp(is_ssl).Response) void {
+        const fn_info = @typeInfo(@TypeOf(handler)).@"fn";
+        _ = assert((fn_info.params.len == 3));
+        const uses_any_response = (((fn_info.params[2].@"type") orelse (void)) == AnyResponse);
+        return (struct {
+    
+pub fn handle(dev: *DevServer, req: *Request, resp: *uws.NewApp(is_ssl).Response) void {
+            _ = assert((dev.magic == .valid));
+            const any_resp = AnyResponse.init(resp);
+            if ((!isAllowedDevHost(dev, req))) {
+                _ = hostForbidden(any_resp);
+                return;
+            }
+            if ((!isAllowedDevOrigin(req))) {
+                _ = originForbidden(any_resp);
                 return;
             }
             _ = handler(dev, req, (if (uses_any_response) any_resp else resp));
@@ -4740,14 +4767,16 @@ pub fn onWatchError(_: *DevServer, e: bun.sys.Error) void {
 pub fn publish(dev: *DevServer, topic: HmrTopic, message: []const u8, opcode: uws.Opcode) void {
         if (dev.server) |s| {
             _ = &s;
-            _ = s.publish((&.{ @intFromEnum(topic) }), message, opcode, false);
+            const uws_topic = topic.uwsTopic();
+            _ = s.publish((&uws_topic), message, opcode, false);
         }
 }
 
 pub fn numSubscribers(dev: *DevServer, topic: HmrTopic) u32 {
         if (dev.server) |s| {
             _ = &s;
-            return s.numSubscribers((&.{ @intFromEnum(topic) }));
+            const uws_topic = topic.uwsTopic();
+            return s.numSubscribers((&uws_topic));
         } else {
             return 0;
         }

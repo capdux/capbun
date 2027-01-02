@@ -1044,6 +1044,24 @@ pub struct BundleV2 {
 
     let out_source_index: Index? = null;
 
+        // Force disabled modules to be empty. The rest is left to the printer: code calls the stub
+        // that `require()` returns, and falls back when `import()` fails.
+        if (resolve_result.path_pair.primary.is_disabled && resolve_result.path_pair.primary.isFile() &&
+            import_record.kind != .composes && import_record.kind != .require && import_record.kind != .dynamic)
+        {
+            const raw_text = resolve_result.path_pair.primary.text;
+            const disabled_name = if (std.fs.path.isAbsolute(raw_text))
+                bun.handleOom(unsafe { _.allocator().dupe(u8, bun.path.relativePlatform(transpiler.fs.top_level_dir, raw_text, .posix, false)) })
+            else
+                raw_text;
+            resolve_result = _resolver.Result{
+                path_pair: { primary: Fs.Path.initWithNamespace(disabled_name, "(disabled)") },
+                primary_side_effects_data: .no_side_effects__pure_data,
+            };
+            let record: *ImportRecord = &_.graph.ast.items(.import_records)[import_record.importer_source_index].slice()[import_record.import_record_index];
+            record.loader = .empty;
+        }
+
         if (resolve_result.path() == null) {
             let record: *ImportRecord = &_.graph.ast.items(.import_records)[import_record.importer_source_index].slice()[import_record.import_record_index];
 
@@ -1055,17 +1073,6 @@ pub struct BundleV2 {
             return;
         }
         let path: *Fs.Path = resolve_result.path().?;
-        if (resolve_result.path_pair.primary.is_disabled && resolve_result.path_pair.primary.isFile() && resolve_result.path_pair.secondary != null) {
-            const rel = bun.path.relativePlatform(transpiler.fs.top_level_dir, resolve_result.path_pair.primary.text, .posix, false);
-            const rel_dupe = bun.handleOom(unsafe { _.allocator().dupe(u8, rel) });
-            const disabled_path = Fs.Path.initWithNamespace(rel_dupe, "(disabled)");
-            let record: *ImportRecord = &_.graph.ast.items(.import_records)[import_record.importer_source_index].slice()[import_record.import_record_index];
-            record.path = disabled_path;
-            record.path.is_disabled = true;
-            record.loader = .js;
-            record.flags.is_external_without_side_effects = true;
-            return;
-        }
 
         if (resolve_result.flags.is_external) {
             return;
@@ -1125,11 +1132,26 @@ pub struct BundleV2 {
             }
         } else {
         const key_loader = keyLoaderForPath(path, record_for_loader.loader, &transpiler.options.loaders);
-        const entry = bun.handleOom(_.pathToSourceIndexMap(target).getOrPutKeyed(_.allocator(), path, key_loader));
+        const raw_suffix = if (path.isFile() && _.transpiler.options.dev_server == null && loader != .html)
+            extractIgnoredSuffix(import_record.specifier, path.text)
+        else
+            "";
+        const ignored_suffix = if (raw_suffix.len > 0)
+            bun.handleOom(unsafe { _.allocator().dupe(u8, raw_suffix) })
+        else
+            "";
+        const map_key_path = pathForMapKey(path, ignored_suffix);
+        const entry = bun.handleOom(_.pathToSourceIndexMap(target).getOrPutKeyed(_.allocator(), &map_key_path, key_loader));
         if (!entry.found_existing) {
             path.* = bun.handleOom(_.pathWithPrettyInitialized(path.*, target));
             if (kl := key_loader) {
-                path.pretty = bun.handleOom(std.fmt.allocPrint(_.allocator(), "{s} with {{ type: '{s}' }}", [ path.pretty, @tagName(kl) ]));
+                if (ignored_suffix.len > 0) {
+                    path.pretty = bun.handleOom(std.fmt.allocPrint(_.allocator(), "{s} with {{ type: '{s}' }}{s}", [ path.pretty, @tagName(kl), ignored_suffix ]));
+                } else {
+                    path.pretty = bun.handleOom(std.fmt.allocPrint(_.allocator(), "{s} with {{ type: '{s}' }}", [ path.pretty, @tagName(kl) ]));
+                }
+            } else if (ignored_suffix.len > 0) {
+                path.pretty = bun.handleOom(std.fmt.allocPrint(_.allocator(), "{s}{s}", [ path.pretty, ignored_suffix ]));
             }
             entry.key_ptr.* = path.text;
             const idx = _.enqueueParseTask(
@@ -1871,10 +1893,13 @@ pub struct BundleV2 {
         _.graph.input_files.append(_.allocator(), {
             source: source.*,
             loader: loader,
-            side_effects: loader.sideEffects(),
+            side_effects: if (bun.strings.eqlComptime(source.path.namespace, "(disabled)")) _resolver.SideEffects.no_side_effects__pure_data else loader.sideEffects(),
         }) catch oom_err => bun.handleOom(oom_err);
         let task = bun.handleOom(unsafe { _.allocator().create(ParseTask) });
         task.* = ParseTask.init(resolve_result, source_index, _);
+        if (bun.strings.eqlComptime(task.path.namespace, "(disabled)")) {
+            task.contents_or_fd = { contents: "" };
+        }
         task.loader = loader;
         task.jsx = _.transpilerForTarget(known_target).options.jsx;
         task.task.node.next = null;
@@ -3206,6 +3231,13 @@ pub struct BundleV2 {
                             if (!record.source_index.isValid()) continue;
                             if (loaders[record.source_index.get()] != .css) continue;
                             if (asts.items(.parts)[record.source_index.get()].len == 0) {
+                                // The record can still hold the specifier as written, and without
+                                // an index the dev server finds the stylesheet by this path.
+                                const css_path = sources[record.source_index.get()].path;
+                                if (css_path.isFile() && !bun.strings.eqlLong(css_path.text, record.path.text, true)) {
+                                    record.path = css_path;
+                                    record.flags.has_path_of_failed_stylesheet = true;
+                                }
                                 record.source_index = Index.invalid;
                                 // The importer isn't bundled again when the stylesheet is fixed, so its
                                 // output must treat this import the same as a stylesheet that didn't fail.
@@ -4010,6 +4042,23 @@ pub struct BundleV2 {
             // if there were errors, lets go ahead and collect them all
             if (last_error != null) continue;
 
+            // Force disabled modules to be empty. The rest is left to the printer: code calls the stub
+            // that `require()` returns, and falls back when `import()` fails.
+            if (resolve_result.path_pair.primary.is_disabled && resolve_result.path_pair.primary.isFile() &&
+                import_record.kind != .composes && import_record.kind != .require && import_record.kind != .dynamic)
+            {
+                const raw_text = resolve_result.path_pair.primary.text;
+                const disabled_name = if (std.fs.path.isAbsolute(raw_text))
+                    bun.handleOom(unsafe { _.allocator().dupe(u8, bun.path.relativePlatform(transpiler.fs.top_level_dir, raw_text, .posix, false)) })
+                else
+                    raw_text;
+                resolve_result = _resolver.Result{
+                    path_pair: { primary: Fs.Path.initWithNamespace(disabled_name, "(disabled)") },
+                    primary_side_effects_data: .no_side_effects__pure_data,
+                };
+                import_record.loader = .empty;
+            }
+
             if (resolve_result.path() == null) {
                 import_record.path.is_disabled = true;
                 import_record.source_index = Index.invalid;
@@ -4017,16 +4066,6 @@ pub struct BundleV2 {
                 continue;
             }
             const path: *Fs.Path = resolve_result.path().?;
-            if (resolve_result.path_pair.primary.is_disabled && resolve_result.path_pair.primary.isFile() && resolve_result.path_pair.secondary != null) {
-                const rel = bun.path.relativePlatform(transpiler.fs.top_level_dir, resolve_result.path_pair.primary.text, .posix, false);
-                const rel_dupe = bun.handleOom(unsafe { _.allocator().dupe(u8, rel) });
-                import_record.path = Fs.Path.initWithNamespace(rel_dupe, "(disabled)");
-                import_record.path.is_disabled = true;
-                import_record.loader = .js;
-                import_record.flags.is_external_without_side_effects = true;
-                import_record.source_index = Index.invalid;
-                continue;
-            }
 
             if (resolve_result.flags.is_external) {
                 if (resolve_result.flags.is_external_and_rewrite_import_path && !strings.eqlLong(resolve_result.path_pair.primary.text, import_record.path.text, true)) {
@@ -4113,8 +4152,17 @@ pub struct BundleV2 {
             import_record.loader = import_record_loader;
             const is_html_entrypoint = import_record_loader == .html && target.isServerSide() && _.transpiler.options.dev_server == null;
             const key_loader = if (is_html_entrypoint) null else keyLoaderForPath(path, import_record.loader, &transpiler.options.loaders);
+            const raw_suffix = if (path.isFile() && _.transpiler.options.dev_server == null && import_record_loader != .html)
+                extractIgnoredSuffix(import_record.path.text, path.text)
+            else
+                "";
+            const ignored_suffix = if (raw_suffix.len > 0)
+                bun.handleOom(unsafe { _.allocator().dupe(u8, raw_suffix) })
+            else
+                "";
+            const map_key_path = pathForMapKey(path, ignored_suffix);
 
-            if (id := _.pathToSourceIndexMap(target).getKeyed(path, key_loader)) {
+            if (id := _.pathToSourceIndexMap(target).getKeyed(&map_key_path, key_loader)) {
                 if (_.transpiler.options.dev_server != null && loader != .html) {
                     import_record.path = _.graph.input_files.items(.source)[id].path;
                 } else {
@@ -4126,7 +4174,9 @@ pub struct BundleV2 {
             }
 
             const resolve_key = if (kl := key_loader)
-                bun.handleOom(std.fmt.allocPrint(_.allocator(), "{s} with {{ type: '{s}' }}", [ path.text, @tagName(kl) ]))
+                bun.handleOom(std.fmt.allocPrint(_.allocator(), "{s} with {{ type: '{s}' }}{s}", [ path.text, @tagName(kl), ignored_suffix ]))
+            else if (ignored_suffix.len > 0)
+                bun.handleOom(std.fmt.allocPrint(_.allocator(), "{s}{s}", [ path.text, ignored_suffix ]))
             else
                 path.text;
             const resolve_entry = resolve_queue.getOrPut(resolve_key) catch oom_err => bun.handleOom(oom_err);
@@ -4137,7 +4187,13 @@ pub struct BundleV2 {
 
             path.* = bun.handleOom(_.pathWithPrettyInitialized(path.*, target));
             if (kl := key_loader) {
-                path.pretty = bun.handleOom(std.fmt.allocPrint(_.allocator(), "{s} with {{ type: '{s}' }}", [ path.pretty, @tagName(kl) ]));
+                if (ignored_suffix.len > 0) {
+                    path.pretty = bun.handleOom(std.fmt.allocPrint(_.allocator(), "{s} with {{ type: '{s}' }}{s}", [ path.pretty, @tagName(kl), ignored_suffix ]));
+                } else {
+                    path.pretty = bun.handleOom(std.fmt.allocPrint(_.allocator(), "{s} with {{ type: '{s}' }}", [ path.pretty, @tagName(kl) ]));
+                }
+            } else if (ignored_suffix.len > 0) {
+                path.pretty = bun.handleOom(std.fmt.allocPrint(_.allocator(), "{s}{s}", [ path.pretty, ignored_suffix ]));
             }
 
             import_record.path = path.*;
@@ -4145,6 +4201,9 @@ pub struct BundleV2 {
             debug("created ParseTask: {s}", [ path.text]);
             const resolve_task = bun.handleOom(unsafe { bun.default_allocator.create(ParseTask) });
             resolve_task.* = ParseTask.init(&resolve_result, Index.invalid, _);
+            if (bun.strings.eqlComptime(resolve_task.path.namespace, "(disabled)")) {
+                resolve_task.contents_or_fd = { contents: "" };
+            }
 
             resolve_task.known_target = if (is_html_entrypoint)
                 .browser
@@ -4191,7 +4250,8 @@ pub struct BundleV2 {
             const loader = value.loader ?? value.path.loader(&_.transpiler.options.loaders) ?? options.Loader.file;
             const is_html_entrypoint = loader == .html && target.isServerSide() && _.transpiler.options.dev_server == null;
             const map: *PathToSourceIndexMap = if (is_html_entrypoint) unsafe { _.pathToSourceIndexMap(.browser) } else unsafe { _.pathToSourceIndexMap(target) };
-            const existing = map.getOrPutKeyed(_.allocator(), &value.path, value.key_loader) catch unreachable;
+            const val_key_path = pathForMapKey(&value.path, pathIgnoredSuffix(&value.path));
+            const existing = map.getOrPutKeyed(_.allocator(), &val_key_path, value.key_loader) catch unreachable;
 
             if (!existing.found_existing) {
                 let new_task: *ParseTask = value;
@@ -4277,7 +4337,8 @@ pub struct BundleV2 {
         for (i of 0..records_slice.len) {
             let record = &records_slice[i];
             const rec_key_loader = keyLoaderForPath(&record.path, record.loader, &_.transpiler.options.loaders);
-            if (source_index := path_to_source_index_map.getKeyed(&record.path, rec_key_loader)) {
+            const rec_key_path = pathForMapKey(&record.path, pathIgnoredSuffix(&record.path));
+            if (source_index := path_to_source_index_map.getKeyed(&rec_key_path, rec_key_loader)) {
                 if (save_import_record_source_index || input_file_loaders[source_index].isCSS())
                     record.source_index = Index.init(source_index);
 
@@ -4351,6 +4412,37 @@ pub struct BundleV2 {
         const explicit = loader ?? return null;
         const default_loader = path.loader(loaders) ?? options.Loader.file;
         return if (explicit == default_loader) null else explicit;
+    }
+
+    static fn extractIgnoredSuffix(specifier: []const u8, resolved_text: []const u8): []const u8 {
+        if (idx := bun.strings.indexOfAny(specifier, "?#")) {
+            if (idx == 0) return "";
+            const suffix = specifier[idx..];
+            if (bun.strings.endsWith(resolved_text, suffix)) return "";
+            return suffix;
+        }
+        return "";
+    }
+
+    static fn pathIgnoredSuffix(path: *const Fs.Path): []const u8 {
+        if (!path.isFile()) return "";
+        const base = std.fs.path.basename(path.text);
+        if (base.len == 0) return "";
+        if (idx := std.mem.lastIndexOf(u8, path.pretty, base)) {
+            const ending = path.pretty[idx + base.len ..];
+            if (q := bun.strings.indexOfAny(ending, "?#")) {
+                return ending[q..];
+            }
+        }
+        return "";
+    }
+
+    static fn pathForMapKey(path: *const Fs.Path, suffix: []const u8): Fs.Path {
+        let p = path.*;
+        if (suffix.len > 0 && p.isFile()) {
+            p.namespace = suffix;
+        }
+        return p;
     }
 
     const ResolveQueue = bun.StringHashMap(@TypeOf(@as(ParseTaskPtrHolder, undefined).p));

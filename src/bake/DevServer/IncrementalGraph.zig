@@ -895,21 +895,24 @@ pub fn processEdgeAttachment(self: *@This(), ctx: *HotUpdateContext, temp_alloc:
             }
             const key = import_record.path.keyForIncrementalGraph();
             _ = log("processEdgeAttachment({s}, {})", .{ key, import_record.source_index });
-            const attached_pair = brk: {
+            const imported_file_index: FileIndex = brk: {
             if (import_record.source_index.isValid()) {
-                const kind: FileKind = (if ((mode == .css)) (switch (ctx.loaders[@as(usize, @intCast(import_record.source_index.get()))]) {
-.css => .css,
-else => .asset,
-}) else null);
                 if ((ctx.getCachedIndex(side, import_record.source_index)).*.unwrap()) |i| {
                     _ = &i;
-                    break :brk .{ i, kind };
+                    break :brk i;
                 } else {
                     if ((mode == .css)) {
+                        const kind: FileKind = (switch (ctx.loaders[@as(usize, @intCast(import_record.source_index.get()))]) {
+.css => .css,
+else => .asset,
+});
                         const empty_res = try self.insertEmpty(key, kind);
                         const index = empty_res.index;
                         _ = try ctx.gts.resize(side, temp_alloc, (index.get() + 1));
-                        break :brk .{ index, kind };
+                        if ((kind == .css)) {
+                            _ = try self.receiveCssChild(index);
+                        }
+                        break :brk index;
                     }
                 }
             }
@@ -917,24 +920,29 @@ else => .asset,
 .css => {
 return .stop;
 },
-.js_or_html => .{ FileIndex.init(@intCast(((self.bundled_files.getIndex(key)) orelse { return .@"continue"; }))), .{} },
+.js_or_html => FileIndex.init(@intCast(((self.bundled_files.getIndex(key)) orelse { return .@"continue"; }))),
 });
 };
-            const imported_file_index: FileIndex = attached_pair[0];
-            const kind = attached_pair[1];
             if (Environment.isDebug) {
                 _ = bun.assert((imported_file_index.get() < self.bundled_files.count()));
             }
-            if (((mode == .css) and (kind == .css))) {
-                if (ctx.gts.bits(side).isSet(imported_file_index.get())) {
-                    return .stop;
+            if (import_record.flags.has_path_of_failed_stylesheet) {
+                if (comptime (side == .client)) {
+                    const file = self.bundled_files.values()[@as(usize, @intCast(imported_file_index.get()))].unpack();
+                    if ((!(file.failed and (file.content == .css_root)))) {
+                        return .@"continue";
+                    }
+                } else {
+                    const file = self.bundled_files.values()[@as(usize, @intCast(imported_file_index.get()))];
+                    if ((!(file.failed and (file.kind == .css)))) {
+                        return .@"continue";
+                    }
                 }
-                _ = ctx.gts.bits(side).set(imported_file_index.get());
             }
             const gop = try quick_lookup.getOrPut(temp_alloc, imported_file_index);
             if (gop.found_existing) {
                 if (gop.value_ptr.seen) {
-                    return .@"continue";
+                    return .stop;
                 }
                 const lookup = gop.value_ptr;
                 lookup.seen = true;
@@ -957,55 +965,52 @@ return .stop;
             return .@"continue";
     }
     
+pub fn receiveCssChild(self: *@This(), index: FileIndex) bun.OOM!void {
+            if (comptime (side != .client)) {
+                return;
+            }
+            var file = self.bundled_files.values()[@as(usize, @intCast(index.get()))].unpack();
+            _ = &file;
+            switch (file.content) {
+.unknown => {
+file.content = .css_child;
+},
+.css_child => {
+
+},
+else => {
+return;
+},
+}
+            if ((!file.failed)) {
+                self.bundled_files.values()[@as(usize, @intCast(index.get()))] = file.pack();
+                return;
+            }
+            const dev = self.owner();
+            const fail_owner = SerializedFailure.Owner{ .client = index };
+            const owner_bits = @as(u32, @bitCast(fail_owner.encode()));
+            for (dev.incremental_result.failures_added.items) |added| {
+                _ = &added;
+                if ((@as(u32, @bitCast(added.getOwner().encode())) == owner_bits)) {
+                    self.bundled_files.values()[@as(usize, @intCast(index.get()))] = file.pack();
+                    return;
+                }
+            }
+            file.failed = false;
+            self.bundled_files.values()[@as(usize, @intCast(index.get()))] = file.pack();
+            const adapter: SerializedFailure.ArrayHashAdapter = .{};
+            if (dev.bundling_failures.fetchSwapRemoveAdapted(fail_owner, adapter)) |kv| {
+                _ = &kv;
+                _ = try dev.incremental_result.failures_removed.append(dev.allocator(), kv.key);
+            }
+    }
+    
 pub fn processChunkImportRecords(self: *@This(), ctx: *HotUpdateContext, temp_alloc: Allocator, quick_lookup: *TempLookupHashTable, new_imports: *EdgeIndex.Optional, file_index: FileIndex, index: bun.ast.Index) !void {
             _ = bun.assert(index.isValid());
             _ = bun.assert((ctx.loaders[@as(usize, @intCast(index.get()))] != .css));
-            const log = bun.Output.scoped(.processChunkDependencies, .visible);
             for (cp_iter_slice(ctx.import_records[@as(usize, @intCast(index.get()))].slice())) |import_record| {
                 _ = &import_record;
-                if (import_record.flags.is_unused) {
-                    continue;
-                }
-                if ((!import_record.source_index.isRuntime())) {
-                    _ = try_index_record: {
-                    const key = import_record.path.keyForIncrementalGraph();
-                    const imported_file_index: FileIndex = brk: {
-                    if (import_record.source_index.isValid()) {
-                        if ((ctx.getCachedIndex(side, import_record.source_index)).*.unwrap()) |i| {
-                            _ = &i;
-                            break :brk i;
-                        }
-                    }
-                    break :brk .init(@intCast(((self.bundled_files.getIndex(key)) orelse break :try_index_record)));
-};
-                    if (Environment.isDebug) {
-                        _ = bun.assert((imported_file_index.get() < self.bundled_files.count()));
-                    }
-                    const gop = try quick_lookup.getOrPut(temp_alloc, imported_file_index);
-                    if (gop.found_existing) {
-                        if (gop.value_ptr.seen) {
-                            continue;
-                        }
-                        const lookup = gop.value_ptr;
-                        lookup.seen = true;
-                        const dep = (&self.edges.items[@as(usize, @intCast(lookup.edge_index.get()))]);
-                        dep.next_import = new_imports.*;
-                        new_imports.* = lookup.edge_index.toOptional();
-                    } else {
-                        const first_dep_ptr = (&self.first_dep.items[@as(usize, @intCast(imported_file_index.get()))]);
-                        const edge = try self.newEdge(.{ .next_import = new_imports.*, .next_dependency = first_dep_ptr.*, .prev_dependency = .none, .imported = imported_file_index, .dependency = file_index });
-                        if (first_dep_ptr.*.unwrap()) |dep| {
-                            _ = &dep;
-                            self.edges.items[@as(usize, @intCast(dep.get()))].prev_dependency = edge.toOptional();
-                        }
-                        new_imports.* = edge.toOptional();
-                        first_dep_ptr.* = edge.toOptional();
-                        self.owner().incremental_result.had_adjusted_edges = true;
-                        gop.value_ptr.* = .{ .edge_index = edge, .seen = true };
-                        _ = log("attach edge={d} | id={d} {f} -> id={d} {f}", .{ edge.get(), file_index.get(), bun.fmt.quote(self.bundled_files.keys()[@as(usize, @intCast(file_index.get()))]), imported_file_index.get(), bun.fmt.quote(self.bundled_files.keys()[@as(usize, @intCast(imported_file_index.get()))]) });
-                    }
-};
-                }
+                _ = try self.processEdgeAttachment(ctx, temp_alloc, quick_lookup, new_imports, file_index, import_record, .js_or_html);
             }
     }
     

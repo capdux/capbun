@@ -173,14 +173,20 @@ pub fn configureBundler(self: *JSBundleCompletionTask, transpiler: *Transpiler, 
             transpiler.options.env.behavior = config.env_behavior;
             transpiler.options.env.prefix = config.env_prefix.slice();
             transpiler.options.env.disable_default_env_files = config.disable_default_env_files;
+            _ = transpiler.setNodeEnv(config.node_env);
             transpiler.options.drop_labels = config.drop_labels.map.keys();
             transpiler.options.bundler_feature_flags = (&config.features);
             if ((config.force_node_env != .unspecified)) {
                 transpiler.options.force_node_env = config.force_node_env;
+                transpiler.options.env.node_env = config.force_node_env;
                 transpiler.options.production = (config.force_node_env == .production);
             }
             transpiler.options.entry_points = config.entry_points.keys();
-            transpiler.options.jsx = options.JSX.Pragma{ .factory = (if ((config.jsx.factory.len > 0)) try options.JSX.Pragma.memberListToComponentsIfDifferent(alloc, &.{}, config.jsx.factory) else options.JSX.Pragma.Defaults.Factory), .fragment = (if ((config.jsx.fragment.len > 0)) try options.JSX.Pragma.memberListToComponentsIfDifferent(alloc, &.{}, config.jsx.fragment) else options.JSX.Pragma.Defaults.Fragment), .runtime = config.jsx.runtime, .development = config.jsx.development, .package_name = (if ((config.jsx.import_source.len > 0)) config.jsx.import_source else "react"), .classic_import_source = (if ((config.jsx.import_source.len > 0)) config.jsx.import_source else "react"), .side_effects = config.jsx.side_effects, .parse = true, .import_source = .{ .development = (if ((config.jsx.import_source.len > 0)) try std.fmt.allocPrint(alloc, "{s}/jsx-dev-runtime", .{ config.jsx.import_source }) else "react/jsx-dev-runtime"), .production = (if ((config.jsx.import_source.len > 0)) try std.fmt.allocPrint(alloc, "{s}/jsx-runtime", .{ config.jsx.import_source }) else "react/jsx-runtime") } };
+            transpiler.options.jsx = try options.JSX.Pragma.fromApi(config.jsx, alloc);
+            if ((config.jsx.development_origin != .stated)) {
+                transpiler.options.jsx.stated = .{};
+                transpiler.options.jsx.development = config.jsx.development;
+            }
             transpiler.options.no_macros = config.no_macros;
             transpiler.options.loaders = try options.loadersFromTransformOptions(alloc, config.loaders, config.target);
             transpiler.options.entry_naming = config.names.entry_point.data;
@@ -254,6 +260,14 @@ pub fn configureBundler(self: *JSBundleCompletionTask, transpiler: *Transpiler, 
             }
             _ = transpiler.configureLinker();
             _ = try transpiler.configureDefines();
+            if ((!config.jsx.development)) {
+                transpiler.options.force_node_env = .unspecified;
+                transpiler.options.jsx.development = false;
+            }
+            if ((config.react_fast_refresh and transpiler.options.production)) {
+                _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "reactFastRefresh requires development: true"));
+                return error.BuildFailed;
+            }
             if ((!transpiler.options.production)) {
                 _ = try transpiler.options.conditions.appendSlice((&.{ "development" }));
             }
@@ -341,11 +355,8 @@ pub fn runAotOnBundleThread(self: *JSBundleCompletionTask, transpiler: *Transpil
                     const words: []const []const u8 = (if (strings.eqlComptime(tok, "proof-checks")) (&aot_compile_options.HARDENING_PROOF_WORDS) else (&aot_compile_options.HARDENING_BOUNDS_WORDS));
                     for (cp_iter_slice(words)) |w| {
                         _ = &w;
-                        if (aot_engine.applyOptionWord(alloc, (&opts), w)) |__cp_cap_0| {
-                            var rej = __cp_cap_0;
+                        if (aot_engine.applyOptionWord(alloc, (&opts), w)) |rej| {
                             _ = &rej;
-                            var __rej_moved = false; _ = &__rej_moved;
-                            defer if (!__rej_moved) { __rej_moved = true; cp_drop(rej); };
                             var r = rej;
                             _ = &r;
                             _ = bun.handleOom(self.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "compile.aotHarden={s}: {s}", .{ tok, r.sentence.items }));
@@ -359,13 +370,10 @@ pub fn runAotOnBundleThread(self: *JSBundleCompletionTask, transpiler: *Transpil
             if ((!compile_opts.aot_check.isEmpty())) {
                 var word_buf: [128]u8 = undefined;
                 _ = &word_buf;
-                const w = (blk_catch_1: { break :blk_catch_1 ((std.fmt.bufPrint((&word_buf), "check={s}", .{ compile_opts.aot_check.slice() })) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 ""; }); });
+                const w = (blk_catch_0: { break :blk_catch_0 ((std.fmt.bufPrint((&word_buf), "check={s}", .{ compile_opts.aot_check.slice() })) catch |__ce_0| { _ = &__ce_0; break :blk_catch_0 ""; }); });
                 if ((w.len > 0)) {
-                    if (aot_engine.applyOptionWord(alloc, (&opts), w)) |__cp_cap_2| {
-                        var rej = __cp_cap_2;
+                    if (aot_engine.applyOptionWord(alloc, (&opts), w)) |rej| {
                         _ = &rej;
-                        var __rej_moved = false; _ = &__rej_moved;
-                        defer if (!__rej_moved) { __rej_moved = true; cp_drop(rej); };
                         var r = rej;
                         _ = &r;
                         _ = bun.handleOom(self.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "compile.aotCheck: {s}", .{ r.sentence.items }));
@@ -380,13 +388,10 @@ pub fn runAotOnBundleThread(self: *JSBundleCompletionTask, transpiler: *Transpil
                 if (((!strings.eqlComptime(tv, "NoExecutable")) and (!strings.eqlComptime(tv, "TypeErrorsWarn")))) {
                     var word_buf: [128]u8 = undefined;
                     _ = &word_buf;
-                    const w = (blk_catch_3: { break :blk_catch_3 ((std.fmt.bufPrint((&word_buf), "testing={s}", .{ tv })) catch |__ce_3| { _ = &__ce_3; break :blk_catch_3 ""; }); });
+                    const w = (blk_catch_1: { break :blk_catch_1 ((std.fmt.bufPrint((&word_buf), "testing={s}", .{ tv })) catch |__ce_1| { _ = &__ce_1; break :blk_catch_1 ""; }); });
                     if ((w.len > 0)) {
-                        if (aot_engine.applyOptionWord(alloc, (&opts), w)) |__cp_cap_4| {
-                            var rej = __cp_cap_4;
+                        if (aot_engine.applyOptionWord(alloc, (&opts), w)) |rej| {
                             _ = &rej;
-                            var __rej_moved = false; _ = &__rej_moved;
-                            defer if (!__rej_moved) { __rej_moved = true; cp_drop(rej); };
                             var r = rej;
                             _ = &r;
                             _ = bun.handleOom(self.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "compile.aotTesting: {s}", .{ r.sentence.items }));
@@ -398,7 +403,7 @@ pub fn runAotOnBundleThread(self: *JSBundleCompletionTask, transpiler: *Transpil
                 }
             }
             const debug_aot = (bun.getenvZ("BUN_DEBUG_AOT") != null);
-            var program = (blk_catch_5: { break :blk_catch_5 ((build_cmd.emitProgramVia4Stage(alloc, entry_points, debug_aot, carrier.id, build_cmd.AotForwardOptions{ .compile_function_source = compile_opts.compile_function_source, .compile_runtime = compile_opts.compile_runtime, .compile_inspector = compile_opts.compile_inspector, .obfuscate = compile_opts.obfuscate, .aot_allow_code_from_disk = compile_opts.aot_allow_code_from_disk, .aot_record_order = compile_opts.aot_record_order, .minify_identifiers = self.config.minify.identifiers, .minify_whitespace = self.config.minify.whitespace, .minify_syntax = self.config.minify.syntax, .keep_names = self.config.minify.keep_names, .ignore_dce_annotations = self.config.ignore_dce_annotations })) catch |__ce_5| { _ = &__ce_5; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "AOT wire program build failed"));
+            var program = (blk_catch_2: { break :blk_catch_2 ((build_cmd.emitProgramVia4Stage(alloc, entry_points, debug_aot, carrier.id, build_cmd.AotForwardOptions{ .compile_function_source = compile_opts.compile_function_source, .compile_runtime = compile_opts.compile_runtime, .compile_inspector = compile_opts.compile_inspector, .obfuscate = compile_opts.obfuscate, .aot_allow_code_from_disk = compile_opts.aot_allow_code_from_disk, .aot_record_order = compile_opts.aot_record_order, .minify_identifiers = self.config.minify.identifiers, .minify_whitespace = self.config.minify.whitespace, .minify_syntax = self.config.minify.syntax, .keep_names = self.config.minify.keep_names, .ignore_dce_annotations = self.config.ignore_dce_annotations })) catch |__ce_2| { _ = &__ce_2; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "AOT wire program build failed"));
             return .{ .@"err" = error.CompilationFailed }; }); });
             _ = &program;
             defer {
@@ -406,12 +411,12 @@ pub fn runAotOnBundleThread(self: *JSBundleCompletionTask, transpiler: *Transpil
             }
             const wire_bytes = program.asSlice();
             if ((!compile_opts.aot_out.isEmpty())) {
-                const out_file = (blk_catch_6: { break :blk_catch_6 ((std.fs.cwd().createFile(compile_opts.aot_out.slice(), .{ .truncate = true })) catch |__ce_6| { _ = &__ce_6; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to create compile.aotOut file"));
+                const out_file = (blk_catch_3: { break :blk_catch_3 ((std.fs.cwd().createFile(compile_opts.aot_out.slice(), .{ .truncate = true })) catch |__ce_3| { _ = &__ce_3; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to create compile.aotOut file"));
                 return .{ .@"err" = error.CompilationFailed }; }); });
                 defer {
                 _ = out_file.close();
                 }
-                _ = (blk_catch_7: { break :blk_catch_7 ((out_file.writeAll(wire_bytes)) catch |__ce_7| { _ = &__ce_7; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to write compile.aotOut file"));
+                _ = (blk_catch_4: { break :blk_catch_4 ((out_file.writeAll(wire_bytes)) catch |__ce_4| { _ = &__ce_4; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to write compile.aotOut file"));
                 return .{ .@"err" = error.CompilationFailed }; }); });
             }
             var order_bytes_owned: ?[]u8 = null;
@@ -423,16 +428,14 @@ pub fn runAotOnBundleThread(self: *JSBundleCompletionTask, transpiler: *Transpil
             }
             }
             if ((!compile_opts.aot_order.isEmpty())) {
-                order_bytes_owned = (blk_catch_8: { break :blk_catch_8 ((std.fs.cwd().readFileAlloc(alloc, compile_opts.aot_order.slice(), ((64 * 1024) * 1024))) catch |__ce_8| { _ = &__ce_8; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to read compile.aotOrder file"));
+                order_bytes_owned = (blk_catch_5: { break :blk_catch_5 ((std.fs.cwd().readFileAlloc(alloc, compile_opts.aot_order.slice(), ((64 * 1024) * 1024))) catch |__ce_5| { _ = &__ce_5; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to read compile.aotOrder file"));
                 return .{ .@"err" = error.CompilationFailed }; }); });
             }
-            var res = (blk_catch_9: { break :blk_catch_9 ((aot_engine.compileProgram(alloc, wire_bytes, (&opts), ((order_bytes_owned) orelse (@as([]const u8, ""))))) catch |__ce_9| { _ = &__ce_9; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "AOT engine compilation failed"));
+            var res = (blk_catch_6: { break :blk_catch_6 ((aot_engine.compileProgram(alloc, wire_bytes, (&opts), ((order_bytes_owned) orelse (@as([]const u8, ""))))) catch |__ce_6| { _ = &__ce_6; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "AOT engine compilation failed"));
             return .{ .@"err" = error.CompilationFailed }; }); });
             _ = &res;
-            var __res_moved = false; _ = &__res_moved;
-            defer if (!__res_moved) { __res_moved = true; cp_drop(res); };
             defer {
-            _ = (blk: { if (!__res_moved) { __res_moved = true; res.__cp_deinit(); } break :blk {}; });
+            _ = res.__cp_deinit();
             }
             const img_opt = res.image();
             if ((img_opt == null)) {
@@ -447,12 +450,12 @@ pub fn runAotOnBundleThread(self: *JSBundleCompletionTask, transpiler: *Transpil
             const skip_executable = strings.eqlComptime(compile_opts.aot_testing.slice(), "NoExecutable");
             if ((!skip_executable)) {
                 if ((!compile_opts.compile_runtime)) {
-                    const prog_file = (blk_catch_10: { break :blk_catch_10 ((std.fs.cwd().createFile(full_outfile_path, .{ .truncate = true })) catch |__ce_10| { _ = &__ce_10; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to create AOT program output file"));
+                    const prog_file = (blk_catch_7: { break :blk_catch_7 ((std.fs.cwd().createFile(full_outfile_path, .{ .truncate = true })) catch |__ce_7| { _ = &__ce_7; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to create AOT program output file"));
                     return .{ .@"err" = error.CompilationFailed }; }); });
                     defer {
                     _ = prog_file.close();
                     }
-                    _ = (blk_catch_11: { break :blk_catch_11 ((prog_file.writeAll(img)) catch |__ce_11| { _ = &__ce_11; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to write AOT program output file"));
+                    _ = (blk_catch_8: { break :blk_catch_8 ((prog_file.writeAll(img)) catch |__ce_8| { _ = &__ce_8; _ = bun.handleOom(self.log.addError(null, Logger.Loc.Empty, "Failed to write AOT program output file"));
                     return .{ .@"err" = error.CompilationFailed }; }); });
                 } else {
                     const win_opts = bun.options.WindowsOptions{ .hide_console = compile_opts.windows_hide_console, .icon = (if ((compile_opts.windows_icon_path.slice().len > 0)) compile_opts.windows_icon_path.slice() else null), .title = (if ((compile_opts.windows_title.slice().len > 0)) compile_opts.windows_title.slice() else null), .publisher = (if ((compile_opts.windows_publisher.slice().len > 0)) compile_opts.windows_publisher.slice() else null), .version = (if ((compile_opts.windows_version.slice().len > 0)) compile_opts.windows_version.slice() else null), .description = (if ((compile_opts.windows_description.slice().len > 0)) compile_opts.windows_description.slice() else null), .copyright = (if ((compile_opts.windows_copyright.slice().len > 0)) compile_opts.windows_copyright.slice() else null) };
@@ -509,12 +512,33 @@ pub fn doCompilation(self: *JSBundleCompletionTask, output_files: *std.array_lis
 }));
             _ = &full_outfile_path;
             if (((compile_options.compile_target.os == .windows) and (!strings.hasSuffixComptime(full_outfile_path, ".exe")))) {
-                full_outfile_path = (blk_catch_12: { break :blk_catch_12 ((std.fmt.allocPrint(bun.default_allocator, "{s}.exe", .{ full_outfile_path })) catch |e| { _ = &e; break :blk_catch_12 bun.handleOom(e); }); });
+                full_outfile_path = (blk_catch_9: { break :blk_catch_9 ((std.fmt.allocPrint(bun.default_allocator, "{s}.exe", .{ full_outfile_path })) catch |e| { _ = &e; break :blk_catch_9 bun.handleOom(e); }); });
             } else {
                 full_outfile_path = bun.handleOom(bun.default_allocator.dupe(u8, full_outfile_path));
             }
             const dirname = ((std.fs.path.dirname(full_outfile_path)) orelse (@as([]const u8, ".")));
             const basename = std.fs.path.basename(full_outfile_path);
+            const entry_key = (if (strings.hasSuffixComptime(basename, ".exe")) basename[0..(basename.len - 4)] else basename);
+            var restore_entry_dest = true;
+            _ = &restore_entry_dest;
+            const orig_entry_dest = output_files.items[@as(usize, @intCast(entry_point_index))].dest_path;
+            output_files.items[@as(usize, @intCast(entry_point_index))].dest_path = entry_key;
+            defer {
+            if (restore_entry_dest) {
+                output_files.items[@as(usize, @intCast(entry_point_index))].dest_path = orig_entry_dest;
+            }
+            }
+            if ((compile_options.assets.items.len > 0)) {
+                if (build_cmd.collectCompileAssets(bun.default_allocator, compile_options.assets.items, entry_key, output_files)) |err_msg| {
+                    _ = &err_msg;
+                    defer {
+                    {
+                        _ = bun.default_allocator.free(err_msg);
+                    }
+                    }
+                    return bun.StandaloneModuleGraph.CompileResult.failFmt("{s}", .{ err_msg });
+                }
+            }
             var root_dir = bun.FD.cwd().stdDir();
             _ = &root_dir;
             var _root_dir_guard = StdDirCloseGuard(@TypeOf(root_dir)){ .dir = (blk_u_3: {
@@ -526,15 +550,16 @@ pub fn doCompilation(self: *JSBundleCompletionTask, output_files: *std.array_lis
             defer if (!___root_dir_guard_moved) { ___root_dir_guard_moved = true; cp_drop(_root_dir_guard); };
             const outfile_for_executable = (if (Environment.isWindows) full_outfile_path else basename);
             if ((Environment.isPosix and (!((dirname.len == 0) or strings.eqlComptime(dirname, "."))))) {
-                root_dir = (blk_catch_13: { break :blk_catch_13 ((root_dir.makeOpenPath(dirname, .{})) catch |e| { _ = &e; return bun.StandaloneModuleGraph.CompileResult.failFmt("Failed to open output directory {s}: {s}", .{ dirname, @errorName(e) }); }); });
+                root_dir = (blk_catch_10: { break :blk_catch_10 ((root_dir.makeOpenPath(dirname, .{})) catch |e| { _ = &e; return bun.StandaloneModuleGraph.CompileResult.failFmt("Failed to open output directory {s}: {s}", .{ dirname, @errorName(e) }); }); });
             } else {
                 if ((Environment.isWindows and (!((dirname.len == 0) or strings.eqlComptime(dirname, "."))))) {
-                    _ = (blk_catch_14: { break :blk_catch_14 ((bun.makePath(root_dir, dirname)) catch |e| { _ = &e; return bun.StandaloneModuleGraph.CompileResult.failFmt("Failed to create output directory {s}: {s}", .{ dirname, @errorName(e) }); }); });
+                    _ = (blk_catch_11: { break :blk_catch_11 ((bun.makePath(root_dir, dirname)) catch |e| { _ = &e; return bun.StandaloneModuleGraph.CompileResult.failFmt("Failed to create output directory {s}: {s}", .{ dirname, @errorName(e) }); }); });
                 }
             }
             const module_prefix = bun.StandaloneModuleGraph.targetBasePublicPath(compile_options.compile_target.os, "root/");
-            const result = (blk_catch_15: { break :blk_catch_15 ((bun.StandaloneModuleGraph.toExecutable((&compile_options.compile_target), bun.default_allocator, output_files.items, root_dir, module_prefix, outfile_for_executable, self.env, self.config.format, .{ .hide_console = compile_options.windows_hide_console, .icon = (if ((compile_options.windows_icon_path.slice().len > 0)) compile_options.windows_icon_path.slice() else null), .title = (if ((compile_options.windows_title.slice().len > 0)) compile_options.windows_title.slice() else null), .publisher = (if ((compile_options.windows_publisher.slice().len > 0)) compile_options.windows_publisher.slice() else null), .version = (if ((compile_options.windows_version.slice().len > 0)) compile_options.windows_version.slice() else null), .description = (if ((compile_options.windows_description.slice().len > 0)) compile_options.windows_description.slice() else null), .copyright = (if ((compile_options.windows_copyright.slice().len > 0)) compile_options.windows_copyright.slice() else null) }, compile_options.exec_argv.slice(), (if ((compile_options.executable_path.slice().len > 0)) compile_options.executable_path.slice() else null), .{ .disable_default_env_files = (!compile_options.autoload_dotenv), .disable_autoload_bunfig = (!compile_options.autoload_bunfig), .disable_autoload_tsconfig = (!compile_options.autoload_tsconfig), .disable_autoload_package_json = (!compile_options.autoload_package_json) }, .{ .jit_policy = compile_options.jit_policy })) catch |e| { _ = &e; return bun.StandaloneModuleGraph.CompileResult.failFmt("{s}", .{ @errorName(e) }); }); });
+            const result = (blk_catch_12: { break :blk_catch_12 ((bun.StandaloneModuleGraph.toExecutable((&compile_options.compile_target), bun.default_allocator, output_files.items, root_dir, module_prefix, outfile_for_executable, self.env, self.config.format, .{ .hide_console = compile_options.windows_hide_console, .icon = (if ((compile_options.windows_icon_path.slice().len > 0)) compile_options.windows_icon_path.slice() else null), .title = (if ((compile_options.windows_title.slice().len > 0)) compile_options.windows_title.slice() else null), .publisher = (if ((compile_options.windows_publisher.slice().len > 0)) compile_options.windows_publisher.slice() else null), .version = (if ((compile_options.windows_version.slice().len > 0)) compile_options.windows_version.slice() else null), .description = (if ((compile_options.windows_description.slice().len > 0)) compile_options.windows_description.slice() else null), .copyright = (if ((compile_options.windows_copyright.slice().len > 0)) compile_options.windows_copyright.slice() else null) }, compile_options.exec_argv.slice(), (if ((compile_options.executable_path.slice().len > 0)) compile_options.executable_path.slice() else null), .{ .disable_default_env_files = (!compile_options.autoload_dotenv), .disable_autoload_bunfig = (!compile_options.autoload_bunfig), .disable_autoload_tsconfig = (!compile_options.autoload_tsconfig), .disable_autoload_package_json = (!compile_options.autoload_package_json) }, .{ .jit_policy = compile_options.jit_policy })) catch |e| { _ = &e; return bun.StandaloneModuleGraph.CompileResult.failFmt("{s}", .{ @errorName(e) }); }); });
             if ((result == .success)) {
+                restore_entry_dest = false;
                 output_files.items[@as(usize, @intCast(entry_point_index))].dest_path = full_outfile_path;
                 output_files.items[@as(usize, @intCast(entry_point_index))].is_executable = true;
             }
@@ -595,18 +620,18 @@ pub fn runOnEndCallbacks(globalThis: *jsc.JSGlobalObject, plugin: *bun.jsc.API.J
 pub fn toJSError(self: *JSBundleCompletionTask, promise: *jsc.JSPromise, globalThis: *jsc.JSGlobalObject) bun.JSTerminated!void {
             const throw_on_error = self.config.throw_on_error;
             const build_result = jsc.JSValue.createEmptyObject(globalThis, 3);
-            _ = build_result.put(globalThis, jsc.ZigString.static("outputs"), (blk_catch_16: { break :blk_catch_16 ((jsc.JSValue.createEmptyArray(globalThis, 0)) catch |__ce_16| { _ = &__ce_16; return promise.reject(globalThis, error.JSError); }); }));
+            _ = build_result.put(globalThis, jsc.ZigString.static("outputs"), (blk_catch_13: { break :blk_catch_13 ((jsc.JSValue.createEmptyArray(globalThis, 0)) catch |__ce_13| { _ = &__ce_13; return promise.reject(globalThis, error.JSError); }); }));
             _ = build_result.put(globalThis, jsc.ZigString.static("success"), .false);
-            _ = build_result.put(globalThis, jsc.ZigString.static("logs"), (blk_catch_17: { break :blk_catch_17 ((self.log.toJSArray(globalThis, bun.default_allocator)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); }));
+            _ = build_result.put(globalThis, jsc.ZigString.static("logs"), (blk_catch_14: { break :blk_catch_14 ((self.log.toJSArray(globalThis, bun.default_allocator)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); }));
             var didHandleCallbacks = false;
             _ = &didHandleCallbacks;
             if (self.plugins) |plugin| {
                 _ = &plugin;
                 if (throw_on_error) {
                     const aggregate_error = self.log.toJSAggregateError(globalThis, bun.String.static("Bundle failed"));
-                    didHandleCallbacks = (blk_catch_18: { break :blk_catch_18 ((JSBundleCompletionTask.runOnEndCallbacks(globalThis, plugin, promise, build_result, aggregate_error)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
+                    didHandleCallbacks = (blk_catch_15: { break :blk_catch_15 ((JSBundleCompletionTask.runOnEndCallbacks(globalThis, plugin, promise, build_result, aggregate_error)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
                 } else {
-                    didHandleCallbacks = (blk_catch_19: { break :blk_catch_19 ((JSBundleCompletionTask.runOnEndCallbacks(globalThis, plugin, promise, build_result, .js_undefined)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
+                    didHandleCallbacks = (blk_catch_16: { break :blk_catch_16 ((JSBundleCompletionTask.runOnEndCallbacks(globalThis, plugin, promise, build_result, .js_undefined)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
                 }
             }
             if ((!didHandleCallbacks)) {
@@ -667,7 +692,7 @@ _ = try self.toJSError(promise, globalThis);
 },
 .value => |*build| {
 const output_files = build.output_files.items;
-            const output_files_js = (blk_catch_20: { break :blk_catch_20 ((jsc.JSValue.createEmptyArray(globalThis, output_files.len)) catch |__ce_20| { _ = &__ce_20; return promise.reject(globalThis, error.JSError); }); });
+            const output_files_js = (blk_catch_17: { break :blk_catch_17 ((jsc.JSValue.createEmptyArray(globalThis, output_files.len)) catch |__ce_17| { _ = &__ce_17; return promise.reject(globalThis, error.JSError); }); });
             if ((output_files_js == .zero)) {
                 _ = @panic("Unexpected pending JavaScript exception in JSBundleCompletionTask.onComplete. This is a bug in Bun.");
             }
@@ -691,21 +716,21 @@ const output_files = build.output_files.items;
                     if ((output_file.source_map_index != std.math.maxInt(u32))) {
                         to_assign_on_sourcemap = result;
                     }
-                    _ = (blk_catch_24: { break :blk_catch_24 ((output_files_js.putIndex(globalThis, (if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(u32, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(i)) else cp_cast_int(u32, i)), result)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
+                    _ = (blk_catch_21: { break :blk_catch_21 ((output_files_js.putIndex(globalThis, (if (comptime @typeInfo(@TypeOf(i)) == .@"enum") cp_cast_int(u32, @intFromEnum(i)) else if (comptime @typeInfo(@TypeOf(i)) == .pointer and @typeInfo(@TypeOf(i)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(i)) else cp_cast_int(u32, i)), result)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
                 }
             }
             const build_output = jsc.JSValue.createEmptyObject(globalThis, 4);
             _ = build_output.put(globalThis, jsc.ZigString.static("outputs"), output_files_js);
             _ = build_output.put(globalThis, jsc.ZigString.static("success"), .true);
-            _ = build_output.put(globalThis, jsc.ZigString.static("logs"), (blk_catch_25: { break :blk_catch_25 ((self.log.toJSArray(globalThis, bun.default_allocator)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); }));
+            _ = build_output.put(globalThis, jsc.ZigString.static("logs"), (blk_catch_22: { break :blk_catch_22 ((self.log.toJSArray(globalThis, bun.default_allocator)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); }));
             if (build.metafile) |metafile| {
                 _ = &metafile;
-                const metafile_js_str = (blk_catch_26: { break :blk_catch_26 ((bun.String.createUTF8ForJS(globalThis, metafile)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
+                const metafile_js_str = (blk_catch_23: { break :blk_catch_23 ((bun.String.createUTF8ForJS(globalThis, metafile)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
                 var metafile_md_str: jsc.JSValue = .js_undefined;
                 _ = &metafile_md_str;
                 if (build.metafile_markdown) |md| {
                     _ = &md;
-                    metafile_md_str = (blk_catch_27: { break :blk_catch_27 ((bun.String.createUTF8ForJS(globalThis, md)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
+                    metafile_md_str = (blk_catch_24: { break :blk_catch_24 ((bun.String.createUTF8ForJS(globalThis, md)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
                 }
                 {
                     _ = Bun__setupLazyMetafile(globalThis, build_output, metafile_js_str, metafile_md_str);
@@ -715,7 +740,7 @@ const output_files = build.output_files.items;
             _ = &didHandleCallbacks;
             if (self.plugins) |plugin| {
                 _ = &plugin;
-                didHandleCallbacks = (blk_catch_28: { break :blk_catch_28 ((JSBundleCompletionTask.runOnEndCallbacks(globalThis, plugin, promise, build_output, .js_undefined)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
+                didHandleCallbacks = (blk_catch_25: { break :blk_catch_25 ((JSBundleCompletionTask.runOnEndCallbacks(globalThis, plugin, promise, build_output, .js_undefined)) catch |e| { _ = &e; return promise.reject(globalThis, e); }); });
             }
             if ((!didHandleCallbacks)) {
                 return promise.resolve(globalThis, build_output);
@@ -759,7 +784,7 @@ pub fn createAndScheduleCompletionTask(config: bun.jsc.API.JSBundler.Config, plu
             _ = plugin.setConfig(completion);
         }
         _ = jsc.WorkPool.get();
-        _ = (blk_catch_29: { break :blk_catch_29 ((JSBundleThread.singleton.enqueue(completion)) catch |e| { _ = &e; const err_name = (__sw_blk_9: { const __disc_9 = e; _ = &__disc_9; if ((!cp_has_ok_val(__disc_9) and !cp_is_null_val(__disc_9))) { const __err_v_9 = cp_unwrap_err_val(__disc_9); _ = &__err_v_9; if (cp_match_tag(__err_v_9, .ProcessFdQuotaExceeded)) {  break :__sw_blk_9 cp_val("EMFILE"); } } if ((!cp_has_ok_val(__disc_9) and !cp_is_null_val(__disc_9))) { const __err_v_9 = cp_unwrap_err_val(__disc_9); _ = &__err_v_9; if (cp_match_tag(__err_v_9, .SystemFdQuotaExceeded)) {  break :__sw_blk_9 cp_val("ENFILE"); } } {  break :__sw_blk_9 cp_val(@errorName(e)); }  unreachable; });
+        _ = (blk_catch_26: { break :blk_catch_26 ((JSBundleThread.singleton.enqueue(completion)) catch |e| { _ = &e; const err_name = (__sw_blk_9: { const __disc_9 = e; _ = &__disc_9; if ((!cp_has_ok_val(__disc_9) and !cp_is_null_val(__disc_9))) { const __err_v_9 = cp_unwrap_err_val(__disc_9); _ = &__err_v_9; if (cp_match_tag(__err_v_9, .ProcessFdQuotaExceeded)) {  break :__sw_blk_9 cp_val("EMFILE"); } } if ((!cp_has_ok_val(__disc_9) and !cp_is_null_val(__disc_9))) { const __err_v_9 = cp_unwrap_err_val(__disc_9); _ = &__err_v_9; if (cp_match_tag(__err_v_9, .SystemFdQuotaExceeded)) {  break :__sw_blk_9 cp_val("ENFILE"); } } {  break :__sw_blk_9 cp_val(@errorName(e)); }  unreachable; });
         _ = bun.handleOom(completion.log.addErrorFmt(null, Logger.Loc.Empty, bun.default_allocator, "Failed to start the bundler thread: {s}", .{ err_name }));
         completion.result = .{ .@"err" = e };
         _ = completion.poll_ref.ref(globalThis.bunVM());

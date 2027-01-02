@@ -1,6 +1,7 @@
 //! for the collection phase of test execution where we discover all the test() calls
 
 import bun from "bun";
+import dom_format from "../runtime/test_runner/dom_format.zig";
 const jsc = bun.jsc;
 
 const bun_test = jsc.Jest.bun_test;
@@ -109,7 +110,7 @@ pub struct QueuedDescribe {
         group.begin(@src());
         const _group_guard = GroupEndGuard{};
 
-        let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true };
+        let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole };
         const _formatter_guard = DeinitGuard<jsc.ConsoleObject.Formatter>{ ptr: unsafe { &formatter } };
 
         const prev_scope: *DescribeScope = switch (data) {
@@ -133,7 +134,7 @@ pub struct QueuedDescribe {
 
         if (data != .start) client.runOneCompleted(globalThis, null, data)?;
 
-        let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true };
+        let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole };
         const _formatter_guard = DeinitGuard<jsc.ConsoleObject.Formatter>{ ptr: unsafe { &formatter } };
 
         // append queued callbacks, in reverse order because items will be pop()ed from the end

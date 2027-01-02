@@ -1016,7 +1016,7 @@ pub fn IncrementalGraph(comptime side: bake.Side): type {
             const queue_alloc = sfb.get();
 
             // This queue avoids stack overflow.
-            // Infinite loop is prevented by the tracing bits in `processEdgeAttachment`.
+            // `processEdgeAttachment` stops at a file this walk has already seen.
             let queue = DeinitWithAllocGuard<ArrayListUnmanaged(bun.ast.Index)>{ value: .empty, alloc: queue_alloc };
 
             for (import_record of ctx.import_records[bundler_index.get()].slice()) {
@@ -1067,61 +1067,64 @@ pub fn IncrementalGraph(comptime side: bake.Side): type {
             log("processEdgeAttachment({s}, {})", .{ key, import_record.source_index });
 
             // Attempt to locate the FileIndex from bundle_v2's Source.Index
-            const attached_pair = brk: {
+            const imported_file_index: FileIndex = brk: {
                 if (import_record.source_index.isValid()) {
-                    const kind: FileKind = if (mode == .css)
-                        switch (ctx.loaders[import_record.source_index.get()]) {
+                    if (i := ctx.getCachedIndex(side, import_record.source_index).*.unwrap()) {
+                        break :brk i;
+                    } else if (mode == .css) {
+                        const kind: FileKind = switch (ctx.loaders[import_record.source_index.get()]) {
                             .css => .css,
                             else => .asset,
                         };
-                    if (i := ctx.getCachedIndex(side, import_record.source_index).*.unwrap()) {
-                        break :brk .{ i, kind };
-                    } else if (mode == .css) {
                         const empty_res = _.insertEmpty(key, kind)?;
                         const index = empty_res.index;
                         // TODO: make this more clear that:
                         // temp_alloc == bv2.graph.allocator
                         ctx.gts.resize(side, temp_alloc, index.get() + 1)?;
-                        break :brk .{ index, kind };
+                        if (kind == .css) {
+                            _.receiveCssChild(index)?;
+                        }
+                        break :brk index;
                     }
                 }
 
                 break :brk switch (mode) {
                     // All invalid source indices are external URLs that cannot be watched.
                     .css => return .stop,
-                    // Check IncrementalGraph to find an file from a prior build.
-                    .js_or_html => .{
-                        FileIndex.init(@intCast(
-                            _.bundled_files.getIndex(key) ??
-                                // Not tracked in IncrementalGraph. This can be hit for
-                                // certain external files.
-                                return .@"continue",
-                        )),
-                        {},
-                    },
+                    // Check IncrementalGraph to find a file from a prior build.
+                    .js_or_html => FileIndex.init(@intCast(
+                        _.bundled_files.getIndex(key) ??
+                            // Not tracked in IncrementalGraph. This can be hit for
+                            // certain external files.
+                            return .@"continue",
+                    )),
                 };
             };
-            const imported_file_index: FileIndex = attached_pair[0];
-            const kind = attached_pair[1];
 
             if (Environment.isDebug) {
                 bun.assert(imported_file_index.get() < _.bundled_files.count());
             }
 
-            // For CSS files visiting other CSS files, prevent infinite
-            // recursion.  CSS files visiting assets cannot cause recursion
-            // since assets cannot import other files.
-            if (mode == .css && kind == .css) {
-                if (ctx.gts.bits(side).isSet(imported_file_index.get()))
-                    return .stop;
-                ctx.gts.bits(side).set(imported_file_index.get());
+            // Only a root is bundled again with the files that `@import` it, and can be linked then.
+            if (import_record.flags.has_path_of_failed_stylesheet) {
+                if (comptime side == .client) {
+                    const file = _.bundled_files.values()[imported_file_index.get()].unpack();
+                    if (!(file.failed && file.content == .css_root)) {
+                        return .@"continue";
+                    }
+                } else {
+                    const file = _.bundled_files.values()[imported_file_index.get()];
+                    if (!(file.failed && file.kind == .css)) {
+                        return .@"continue";
+                    }
+                }
             }
 
             const gop = quick_lookup.getOrPut(temp_alloc, imported_file_index)?;
             if (gop.found_existing) {
-                // If the edge has already been seen, it will be skipped
-                // to ensure duplicate edges never exist.
-                if (gop.value_ptr.seen) return .@"continue";
+                // Ends the walk of circular `@import`s. Each css root walks on its own, because two roots
+                // of one bundle can import the same file and both need the edge.
+                if (gop.value_ptr.seen) return .stop;
                 const lookup = gop.value_ptr;
                 lookup.seen = true;
                 const dep = &_.edges.items[lookup.edge_index.get()];
@@ -1164,6 +1167,41 @@ pub fn IncrementalGraph(comptime side: bake.Side): type {
             return .@"continue";
         }
 
+        /// An `@import`ed stylesheet gets no `receiveChunk`, so the pass over its root's imports
+        /// keeps it a css child and clears a failure that this bundle did not repeat.
+        fn receiveCssChild(*_, index: FileIndex): void ! bun.OOM {
+            if (comptime side != .client) return;
+            let file = _.bundled_files.values()[index.get()].unpack();
+            switch (file.content) {
+                .unknown => {
+                    file.content = .css_child;
+                },
+                .css_child => {},
+                else => {
+                    return;
+                },
+            }
+            if (!file.failed) {
+                _.bundled_files.values()[index.get()] = file.pack();
+                return;
+            }
+            const dev = _.owner();
+            const fail_owner = SerializedFailure.Owner{ .client = index };
+            const owner_bits = @as(u32, @bitCast(fail_owner.encode()));
+            for (added of dev.incremental_result.failures_added.items) {
+                if (@as(u32, @bitCast(added.getOwner().encode())) == owner_bits) {
+                    _.bundled_files.values()[index.get()] = file.pack();
+                    return;
+                }
+            }
+            file.failed = false;
+            _.bundled_files.values()[index.get()] = file.pack();
+            const adapter: SerializedFailure.ArrayHashAdapter = .{};
+            if (kv := dev.bundling_failures.fetchSwapRemoveAdapted(fail_owner, adapter)) {
+                dev.incremental_result.failures_removed.append(dev.allocator(), kv.key)?;
+            }
+        }
+
         fn processChunkImportRecords(
             *_,
             ctx: *HotUpdateContext,
@@ -1177,76 +1215,8 @@ pub fn IncrementalGraph(comptime side: bake.Side): type {
             // don't call this function for CSS sources
             bun.assert(ctx.loaders[index.get()] != .css);
 
-            const log = bun.Output.scoped(.processChunkDependencies, .visible);
             for (import_record of ctx.import_records[index.get()].slice()) {
-                // When an import record is duplicated, it gets marked unused.
-                // This happens in `ConvertESMExportsForHmr.deduplicatedImport`
-                // There is still a case where deduplication must happen.
-                if (import_record.flags.is_unused) continue;
-
-                if (!import_record.source_index.isRuntime()) try_index_record: {
-                    // TODO: move this block into a function
-                    const key = import_record.path.keyForIncrementalGraph();
-                    const imported_file_index: FileIndex = brk: {
-                        if (import_record.source_index.isValid()) {
-                            if (i := ctx.getCachedIndex(side, import_record.source_index).*.unwrap()) {
-                                break :brk i;
-                            }
-                        }
-                        break :brk .init(@intCast(
-                            _.bundled_files.getIndex(key) ??
-                                break :try_index_record,
-                        ));
-                    };
-
-                    if (Environment.isDebug) {
-                        bun.assert(imported_file_index.get() < _.bundled_files.count());
-                    }
-
-                    const gop = quick_lookup.getOrPut(temp_alloc, imported_file_index)?;
-                    if (gop.found_existing) {
-                        // If the edge has already been seen, it will be skipped
-                        // to ensure duplicate edges never exist.
-                        if (gop.value_ptr.seen) continue;
-                        const lookup = gop.value_ptr;
-                        lookup.seen = true;
-                        const dep = &_.edges.items[lookup.edge_index.get()];
-                        dep.next_import = new_imports.*;
-                        new_imports.* = lookup.edge_index.toOptional();
-                    } else {
-                        // A new edge is needed to represent the dependency && import.
-                        const first_dep_ptr = &_.first_dep.items[imported_file_index.get()];
-                        const edge = _.newEdge(.{
-                            .next_import = new_imports.*,
-                            .next_dependency = first_dep_ptr.*,
-                            .prev_dependency = .none,
-                            .imported = imported_file_index,
-                            .dependency = file_index,
-                        })?;
-                        if (dep := first_dep_ptr.*.unwrap()) {
-                            _.edges.items[dep.get()].prev_dependency = edge.toOptional();
-                        }
-                        new_imports.* = edge.toOptional();
-                        first_dep_ptr.* = edge.toOptional();
-
-                        _.owner().incremental_result.had_adjusted_edges = true;
-
-                        // To prevent duplicates, add into the quick lookup map
-                        // the file index so that it does exist.
-                        gop.value_ptr.* = .{
-                            .edge_index = edge,
-                            .seen = true,
-                        };
-
-                        log("attach edge={d} | id={d} {f} -> id={d} {f}", .{
-                            edge.get(),
-                            file_index.get(),
-                            bun.fmt.quote(_.bundled_files.keys()[file_index.get()]),
-                            imported_file_index.get(),
-                            bun.fmt.quote(_.bundled_files.keys()[imported_file_index.get()]),
-                        });
-                    }
-                }
+                * = _.processEdgeAttachment(ctx, temp_alloc, quick_lookup, new_imports, file_index, import_record, .js_or_html)?;
             }
         }
 

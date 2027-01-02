@@ -359,6 +359,7 @@ b.options.macro_remap = macros;
     }
     
 pub fn onUnhandledRejectionBeforeClose(vm: *jsc.VirtualMachine, _: *jsc.JSGlobalObject, value: jsc.JSValue) void {
+            vm.exit_handler.exit_code = 1;
             _ = vm.runErrorHandler(value, vm.onUnhandledRejectionExceptionList);
             run.any_unhandled = true;
     }
@@ -478,22 +479,14 @@ else => {
                 }
                 break :blk_catch_9 vm.globalExit(); }); });
                 if ((promise.status() == .rejected)) {
-                    const handled = vm.uncaughtException(vm.global, promise.result(vm.global.vm()), true);
-                    _ = promise.setHandled();
+                    const handled = reportRejectedEntryPoint(vm, promise);
                     vm.pending_internal_promise_reported_at = vm.hot_reload_counter;
                     if (((vm.hot_reload != .none) or handled)) {
                         _ = vm.addMainToWatcherIfNeeded();
                         _ = vm.eventLoop().tick();
                         _ = vm.eventLoop().tickPossiblyForever();
                     } else {
-                        vm.exit_handler.exit_code = 1;
-                        _ = vm.onExitWithOptions(false);
-                        if (run.any_unhandled) {
-                            printed_sourcemap_warning_and_version = true;
-                            _ = bun.jsc.SavedSourceMap.MissingSourceMapNoteInfo.print();
-                            _ = Output.prettyErrorln("<r>\n<d>{s}<r>", .{ Global.unhandled_error_bun_version_string });
-                        }
-                        _ = vm.globalExit();
+                        _ = exitWithUnhandledNote(vm);
                     }
                 }
                 _ = promise.result(vm.global.vm());
@@ -531,40 +524,20 @@ else => {
                         _ = vm.tick();
                         _ = vm.eventLoop().autoTickActive();
                     }
-                    if (self.ctx.runtime_options.eval.eval_and_print) {
-                        const to_print = brk: {
-                        const result: jsc.JSValue = (((if (@typeInfo(@TypeOf(vm.entry_point_result)) == .@"enum") @intFromEnum(vm.entry_point_result) else vm.entry_point_result.value).get()) orelse (.js_undefined));
-                        if (result.asAnyPromise()) |promise| {
-                            _ = &promise;
-                            switch (promise.status()) {
-.pending => {
-_ = (blk_catch_10: { break :blk_catch_10 ((result.then2(vm.global, .js_undefined, Bun__onResolveEntryPointResult, Bun__onRejectEntryPointResult)) catch |__ce_10| { _ = &__ce_10;  }); });
-                            _ = vm.tick();
-                            _ = vm.eventLoop().autoTickActive();
-                            while (vm.isEventLoopAlive()) {
-                                _ = vm.tick();
-                                _ = vm.eventLoop().autoTickActive();
-                            }
-                            break :brk result;
-},
-else => {
-break :brk promise.result(vm.jsc_vm);
-},
-}
-                        }
-                        break :brk result;
-};
-                        _ = to_print.print(vm.global, .Log, .Log);
-                    }
-                    _ = vm.onBeforeExit();
+                    const prints = self.ctx.runtime_options.eval.eval_and_print;
+                    var entry_is_pending = false;
+                    _ = &entry_is_pending;
                     if (vm.pendingInternalPromise()) |p| {
                         _ = &p;
-                        const main_path_opt: ?[]const u8 = (if ((vm.main.len > 0)) vm.main else null);
-                        const eval_src_opt: ?[]const u8 = (if ((self.ctx.runtime_options.eval.script.len > 0)) self.ctx.runtime_options.eval.script else null);
-                        _ = unsettled_tla.reportUnsettledEntryPoint((blk_u_1: {
-                        break :blk_u_1 @ptrCast(vm.global);
-
-}), (p.status() == .pending), (&vm.exit_handler.exit_code), vm.unhandled_error_counter, bun.cli.Arguments.Bun__Node__ProcessNoWarnings, main_path_opt, eval_src_opt, (&unsettledTlaCollectCb), (&unsettledTlaIsCompiled), (&unsettledTlaReadFile), (&unsettledTlaWriteError));
+                        entry_is_pending = (p.status() == .pending);
+                    }
+                    if (entry_is_pending) {
+                        _ = unsettledEntryPoint(vm, self.ctx, prints);
+                    } else {
+                        if (prints) {
+                            _ = printEntryPointResult(vm);
+                        }
+                        _ = vm.onBeforeExit();
                     }
                 }
                 if ((vm.log.msgs.items.len > 0)) {
@@ -574,11 +547,16 @@ break :brk promise.result(vm.jsc_vm);
             }
             vm.onUnhandledRejection = (&onUnhandledRejectionBeforeClose);
             _ = vm.global.handleRejectedPromises();
-            _ = vm.onExitWithOptions(((!run.any_unhandled) and (vm.unhandled_error_counter == 0)));
-            if ((self.any_unhandled and (!printed_sourcemap_warning_and_version))) {
-                self.vm.exit_handler.exit_code = 1;
-                _ = bun.jsc.SavedSourceMap.MissingSourceMapNoteInfo.print();
-                _ = Output.prettyErrorln("<r>\n<d>{s}<r>", .{ Global.unhandled_error_bun_version_string });
+            const had_unhandled = run.any_unhandled;
+            if (had_unhandled) {
+                vm.exit_handler.exit_code = 1;
+            }
+            _ = vm.onExitWithOptions(((!had_unhandled) and (vm.unhandled_error_counter == 0)));
+            if ((run.any_unhandled and (!printed_sourcemap_warning_and_version))) {
+                if ((!had_unhandled)) {
+                    vm.exit_handler.exit_code = 1;
+                }
+                _ = printUnhandledVersionNote();
             }
             _ = bun.api.napi.fixDeadCodeElimination();
             _ = bun.webcore.BakeResponse.fixDeadCodeElimination();
@@ -665,6 +643,128 @@ pub export fn Bun__onRejectEntryPointResult(global: *jsc.JSGlobalObject, callfra
         _ = result.print(global, .Log, .Log);
         _ = Global.exit(global.bunVM().exit_handler.exit_code);
         return .js_undefined;
+}
+
+pub noinline fn reportRejectedEntryPoint(vm: *jsc.VirtualMachine, promise: *jsc.JSInternalPromise) bool {
+        @branchHint(.cold);
+        const result = promise.result(vm.jsc_vm);
+        const is_rejection = (!vm.entryPointIsCommonjs());
+        const handled = vm.uncaughtException(vm.global, result, is_rejection);
+        _ = promise.setHandled();
+        return handled;
+}
+
+pub noinline fn printUnhandledVersionNote() void {
+        @branchHint(.cold);
+        _ = bun.jsc.SavedSourceMap.MissingSourceMapNoteInfo.print();
+        _ = Output.prettyErrorln("<r>\n<d>{s}<r>", .{ Global.unhandled_error_bun_version_string });
+}
+
+pub noinline fn exitWithUnhandledNote(vm: *jsc.VirtualMachine) noreturn {
+        @branchHint(.cold);
+        vm.exit_handler.exit_code = 1;
+        _ = vm.onExitWithOptions(false);
+        if (run.any_unhandled) {
+            _ = printUnhandledVersionNote();
+        }
+        _ = vm.globalExit();
+}
+
+pub fn printEntryPointResult(vm: *jsc.VirtualMachine) void {
+        const to_print = brk: {
+        const result: jsc.JSValue = (((if (@typeInfo(@TypeOf(vm.entry_point_result)) == .@"enum") @intFromEnum(vm.entry_point_result) else vm.entry_point_result.value).get()) orelse (.js_undefined));
+        if (result.asAnyPromise()) |promise| {
+            _ = &promise;
+            switch (promise.status()) {
+.pending => {
+_ = (blk_catch_10: { break :blk_catch_10 ((result.then2(vm.global, .js_undefined, Bun__onResolveEntryPointResult, Bun__onRejectEntryPointResult)) catch |__ce_10| { _ = &__ce_10;  }); });
+            _ = vm.tick();
+            _ = vm.eventLoop().wakeup();
+            _ = vm.eventLoop().autoTickActive();
+            while (vm.isEventLoopAlive()) {
+                _ = vm.tick();
+                _ = vm.eventLoop().autoTickActive();
+            }
+            break :brk result;
+},
+else => {
+break :brk promise.result(vm.jsc_vm);
+},
+}
+        }
+        break :brk result;
+};
+        _ = to_print.print(vm.global, .Log, .Log);
+}
+
+pub noinline fn unsettledEntryPoint(vm: *jsc.VirtualMachine, ctx: Command.Context, prints: bool) void {
+        @branchHint(.cold);
+        const promise_opt = vm.pendingInternalPromise();
+        if ((promise_opt == null)) {
+            return;
+        }
+        const promise = promise_opt.?;
+        var is_reported = false;
+        _ = &is_reported;
+        var loop_was_alive = true;
+        _ = &loop_was_alive;
+        while ((loop_was_alive and vm.emitBeforeExit())) {
+            if (((!is_reported) and (promise.status() == .rejected))) {
+                is_reported = true;
+                if ((!reportRejectedEntryPoint(vm, promise))) {
+                    _ = exitWithUnhandledNote(vm);
+                }
+                _ = vm.tick();
+            }
+            loop_was_alive = vm.isEventLoopAlive();
+            var checkpoint_ticks: u32 = 0;
+            _ = &checkpoint_ticks;
+            while ((vm.isEventLoopAlive() or (checkpoint_ticks < 16))) {
+                if ((!vm.isEventLoopAlive())) {
+                    checkpoint_ticks = (checkpoint_ticks + 1);
+                } else {
+                    checkpoint_ticks = 0;
+                }
+                _ = vm.tick();
+                if (((!is_reported) and (promise.status() == .rejected))) {
+                    is_reported = true;
+                    if ((!reportRejectedEntryPoint(vm, promise))) {
+                        _ = exitWithUnhandledNote(vm);
+                    }
+                    _ = vm.tick();
+                }
+                if (vm.isEventLoopAlive()) {
+                    _ = vm.eventLoop().autoTick();
+                    if (((!is_reported) and (promise.status() == .rejected))) {
+                        is_reported = true;
+                        if ((!reportRejectedEntryPoint(vm, promise))) {
+                            _ = exitWithUnhandledNote(vm);
+                        }
+                        _ = vm.tick();
+                    }
+                    loop_was_alive = true;
+                    checkpoint_ticks = 0;
+                }
+            }
+        }
+        switch (promise.status()) {
+.pending => {
+const main_path_opt: ?[]const u8 = (if ((vm.main.len > 0)) vm.main else null);
+        const eval_src_opt: ?[]const u8 = (if ((ctx.runtime_options.eval.script.len > 0)) ctx.runtime_options.eval.script else null);
+        _ = unsettled_tla.reportUnsettledEntryPoint((blk_u_1: {
+        break :blk_u_1 @ptrCast(vm.global);
+
+}), true, (&vm.exit_handler.exit_code), vm.unhandled_error_counter, bun.cli.Arguments.Bun__Node__ProcessNoWarnings, main_path_opt, eval_src_opt, (&unsettledTlaCollectCb), (&unsettledTlaIsCompiled), (&unsettledTlaReadFile), (&unsettledTlaWriteError));
+},
+.fulfilled => {
+if (prints) {
+            _ = printEntryPointResult(vm);
+        }
+},
+.rejected => {
+
+},
+}
 }
 
 pub noinline fn dumpBuildError(vm: *jsc.VirtualMachine) void {

@@ -93,6 +93,7 @@ pub struct EventLoopEnterGuard {
 
     debug: Debug = {},
     entered_event_loop_count: isize = 0,
+    awaited_exits: i32 = 0,
     turn_id: u64 = 0,
     concurrent_ref: std.atomic.Value(i32) = std.atomic.Value(i32).init(0),
     imminent_gc_timer: std.atomic.Value(WTFTimerPtr) = { raw: null },
@@ -370,8 +371,34 @@ pub struct EventLoopEnterGuard {
         return _.uws_loop ?? _.virtual_machine.event_loop_handle.?;
     }
 
+    fn hasAwaitedExits(): bool {
+        return _.awaited_exits > 0;
+    }
+
+    fn addAwaitedExits(*_, delta: i32) {
+        _.awaited_exits += delta;
+    }
+
     fn autoTick(*_) {
         _.autoTickImpl(true);
+    }
+
+    fn autoTickAsleep(*_) {
+        if (_.virtual_machine.isEventLoopAliveDespiteErrors()) {
+            _.autoTickImpl(false);
+            return;
+        }
+        const loop = if (comptime Environment.isWindows) _.uws_loop.? else _.virtual_machine.event_loop_handle.?;
+        if (comptime Environment.isPosix) {
+            const pending_unref = _.virtual_machine.pending_unref_counter;
+            if (pending_unref > 0) {
+                _.virtual_machine.pending_unref_counter = 0;
+                loop.unrefCount(pending_unref);
+            }
+        }
+        loop.ref();
+        defer loop.unref();
+        _.autoTickImpl(false);
     }
 
     fn autoTickImpl(*_, run_immediates: bool) {
@@ -611,7 +638,7 @@ pub struct EventLoopEnterGuard {
                     if (_.virtual_machine.isEventLoopAliveDespiteErrors()) {
                         _.autoTickImpl(false);
                     } else if (_.virtual_machine.hasWorkLeft()) {
-                        _.autoTickImpl(false);
+                        _.autoTickAsleep();
                     } else {
                         break;
                     }
@@ -805,7 +832,7 @@ pub fn getActiveTasks(globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame): jsc
     const vm = globalObject.bunVM();
     const event_loop = vm.event_loop;
 
-    const result = jsc.JSValue.createEmptyObject(globalObject, 6);
+    const result = jsc.JSValue.createEmptyObject(globalObject, 7);
     result.put(globalObject, jsc.ZigString.static("activeTasks"), jsc.JSValue.jsNumber(vm.active_tasks));
     const loop_active: bool = if (h := vm.event_loop_handle) h.isActive() else false;
     result.put(globalObject, jsc.ZigString.static("loopActive"), jsc.JSValue.jsBoolean(loop_active));
@@ -820,6 +847,9 @@ pub fn getActiveTasks(globalObject: *jsc.JSGlobalObject, _: *jsc.CallFrame): jsc
 
     const iteration: u64 = if (Environment.isWindows) 0 else uws.Loop.get().iterationNumber();
     result.put(globalObject, jsc.ZigString.static("iteration"), jsc.JSValue.jsNumberFromUint64(iteration));
+
+    const sweep_timer_count: i32 = if (Environment.isWindows) 0 else uws.Loop.get().internal_loop_data.sweepTimerCount();
+    result.put(globalObject, jsc.ZigString.static("sweepTimerCount"), jsc.JSValue.jsNumber(sweep_timer_count));
 
     return result;
 }

@@ -6,6 +6,7 @@ import std from "std";
 import bun from "bun";
 import table_mod from "../../trim/table.cp";
 import apply_mod from "../../trim/apply.cp";
+import model_mod from "../../trim/model.cp";
 import error_mod from "../../trim/error.cp";
 import edges_mod from "../../trim/edges.cp";
 import removable from "../../trim/removable_features/mod.cp";
@@ -37,7 +38,11 @@ const ApplyPlan = apply_mod.ApplyPlan;
 const ApplySummary = apply_mod.ApplySummary;
 const ApplyErr = apply_mod.ApplyErr;
 const PlannedRange = apply_mod.PlannedRange;
+const PlannedIcuPackage = apply_mod.PlannedIcuPackage;
 const RefusedEntryPoint = apply_mod.RefusedEntryPoint;
+const RemovedIcuItems = model_mod.RemovedIcuItems;
+const IcuRemovalReason = model_mod.IcuRemovalReason;
+const U32Range = model_mod.U32Range;
 
 const TrimError = error_mod.TrimError;
 const ByteBuf = error_mod.ByteBuf;
@@ -374,12 +379,29 @@ fn describeSummary(allocator: Allocator, summary: ApplySummary): !std.array_list
     return out;
 }
 
-fn firstFeatureIndex(set: FeatureSet): u16 {
+fn firstFeature(set: FeatureSet): Feature {
     let iter = set.iter();
     if (feat := iter.next()) {
-        return feat.index();
+        return feat;
     }
-    return Feature.BuiltinFunctions.index();
+    return Feature.BuiltinFunctions;
+}
+
+fn firstFeatureIndex(set: FeatureSet): u16 {
+    return firstFeature(set).index();
+}
+
+fn icuReasonEql(a: IcuRemovalReason, b: IcuRemovalReason): bool {
+    return switch (a) {
+        .UnwantedLanguage => switch (b) {
+            .UnwantedLanguage => true,
+            .UnusedFeature => false,
+        },
+        .UnusedFeature af => switch (b) {
+            .UnwantedLanguage => false,
+            .UnusedFeature bf => af == bf,
+        },
+    };
 }
 
 fn findUnretainedInSet(sets: []const FeatureSet, set_opt: SetIndex?, unretained: FeatureSet): Feature? {
@@ -410,6 +432,7 @@ fn buildApplyPlan(
     removes_unused: bool,
     planned_ranges_out: *std.array_list.Managed(PlannedRange),
     refused_out: *std.array_list.Managed(RefusedEntryPoint),
+    icu_packages_out: *std.array_list.Managed(PlannedIcuPackage),
 ): !ApplyPlan {
     let direct_retained = FeatureSet.empty();
     let retained = FeatureSet.empty();
@@ -553,12 +576,46 @@ fn buildApplyPlan(
         }
     }
 
+    for (pkg of tbl.icu_packages.slice()) {
+        let items = std.array_list.Managed(RemovedIcuItems).init(allocator);
+        errdefer items.deinit();
+        for (run of pkg.runs.asSlice()) {
+            const set_idx = @as(usize, run.set.value);
+            if (set_idx >= removed_sets.len || !removed_sets[set_idx]) continue;
+            const reason = IcuRemovalReason{ UnusedFeature: firstFeature(sets[set_idx]) };
+            const end: u32 = run.first_item +| run.item_count;
+            let merged = false;
+            if (items.items.len > 0) {
+                let last = &items.items[items.items.len - 1];
+                if (last.items.end == run.first_item && icuReasonEql(last.reason, reason)) {
+                    last.items.end = end;
+                    merged = true;
+                }
+            }
+            if (!merged) {
+                items.append(RemovedIcuItems{
+                    items: U32Range{ start: run.first_item, end: end },
+                    reason: reason,
+                })?;
+            }
+        }
+        if (items.items.len > 0) {
+            icu_packages_out.append(PlannedIcuPackage{
+                range: pkg.range,
+                removed_items: items.items,
+            })?;
+        } else {
+            items.deinit();
+        }
+    }
+
     return ApplyPlan{
         removed: unused,
         unretained: unretained,
         removals: removals,
         ranges: planned_ranges_out.items,
         refused_entry_points: refused_out.items,
+        icu_packages: icu_packages_out.items,
         keeps_table: false,
     };
 }
@@ -631,6 +688,7 @@ pub fn jsTrimExecutable(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame):
 
     let planned_ranges = std.array_list.Managed(PlannedRange).init(arena);
     let refused_entries = std.array_list.Managed(RefusedEntryPoint).init(arena);
+    let planned_icu_packages = std.array_list.Managed(PlannedIcuPackage).init(arena);
     const apply_plan = buildApplyPlan(
         arena,
         &table_res.Ok,
@@ -639,6 +697,7 @@ pub fn jsTrimExecutable(global: *jsc.JSGlobalObject, callframe: *jsc.CallFrame):
         used_count > 0,
         &planned_ranges,
         &refused_entries,
+        &planned_icu_packages,
     ) catch return global.throwOutOfMemory();
 
     const summary = apply_mod.apply(img_buf.asHandle(), apply_plan) catch e => {

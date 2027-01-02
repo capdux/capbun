@@ -6,6 +6,7 @@
 #include "ModuleGraph.h"
 #include "JavaScriptCore/Identifier.h"
 #include "ZigGlobalObject.h"
+#include "CodeGenerationFromStrings.h"
 #include <JavaScriptCore/JSCInlines.h>
 #include <JavaScriptCore/JSNativeStdFunction.h>
 #include <JavaScriptCore/JSCJSValueInlines.h>
@@ -93,6 +94,42 @@ static JSC::JSPromise* resolvedInternalPromise(JSC::JSGlobalObject* globalObject
     return promise;
 }
 
+JSC::JSObject* appendInternalModuleExports(Zig::GlobalObject* globalObject, JSC::JSObject* object, Vector<JSC::Identifier, 4>& exportNames, JSC::MarkedArgumentBuffer& exportValues)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto throwScope = DECLARE_THROW_SCOPE(vm);
+
+    JSC::EnsureStillAliveScope stillAlive(object);
+
+    PropertyNameArrayBuilder properties(vm, PropertyNameMode::Strings, PrivateSymbolMode::Exclude);
+    object->getOwnPropertyNames(object, globalObject, properties, DontEnumPropertiesMode::Exclude);
+    RETURN_IF_EXCEPTION(throwScope, nullptr);
+
+    auto len = properties.size() + 1;
+    exportNames.reserveCapacity(len);
+    exportValues.ensureCapacity(len);
+
+    bool hasDefault = false;
+
+    for (auto& entry : properties) {
+        if (entry == vm.propertyNames->defaultKeyword) [[unlikely]] {
+            hasDefault = true;
+        }
+        exportNames.append(entry);
+
+        JSValue value = object->get(globalObject, entry);
+        RETURN_IF_EXCEPTION(throwScope, nullptr);
+        exportValues.append(value);
+    }
+
+    if (!hasDefault) {
+        exportNames.append(vm.propertyNames->defaultKeyword);
+        exportValues.append(object);
+    }
+
+    return nullptr;
+}
+
 // Converts an object from InternalModuleRegistry into { ...obj, default: obj }
 static JSC::SyntheticSourceProvider::SyntheticSourceGenerator generateInternalModuleSourceCode(JSC::JSGlobalObject* globalObject, InternalModuleRegistry::Field moduleId)
 {
@@ -109,33 +146,8 @@ static JSC::SyntheticSourceProvider::SyntheticSourceGenerator generateInternalMo
         auto* object = requireResult.getObject();
         ASSERT_WITH_MESSAGE(object, "Expected object from requireId %s", makeUTF8CString(moduleKey.string().string()).legacyCStringPointer());
 
-        JSC::EnsureStillAliveScope stillAlive(object);
-
-        PropertyNameArrayBuilder properties(vm, PropertyNameMode::Strings, PrivateSymbolMode::Exclude);
-        object->getOwnPropertyNames(object, globalObject, properties, DontEnumPropertiesMode::Exclude);
+        appendInternalModuleExports(globalObject, object, exportNames, exportValues);
         RETURN_IF_EXCEPTION(throwScope, void());
-
-        auto len = properties.size() + 1;
-        exportNames.reserveCapacity(len);
-        exportValues.ensureCapacity(len);
-
-        bool hasDefault = false;
-
-        for (auto& entry : properties) {
-            if (entry == vm.propertyNames->defaultKeyword) [[unlikely]] {
-                hasDefault = true;
-            }
-            exportNames.append(entry);
-
-            JSValue value = object->get(globalObject, entry);
-            RETURN_IF_EXCEPTION(throwScope, void());
-            exportValues.append(value);
-        }
-
-        if (!hasDefault) {
-            exportNames.append(vm.propertyNames->defaultKeyword);
-            exportValues.append(object);
-        }
     };
 }
 
@@ -1061,6 +1073,8 @@ JSValue fetchCommonJSModuleNonBuiltin(
     const CodeString* pluginContents)
 {
     if (pluginContents) {
+        // The engine refuses what it parses as JavaScript. With a loader of data, the text becomes a module without that.
+        THROW_AND_RETURN_IF_CODE_GENERATION_FROM_STRINGS_IS_STRICT(globalObject, scope, {});
         if (hasAlreadyLoadedESMVersionSoWeShouldntTranspileItTwice(vm, globalObject, specifierWtfString))
             RELEASE_AND_RETURN(scope, jsNumber(-1));
         JSValue cached = requireFromIsolatedModuleCache(globalObject, target, specifierWtfString, typeAttribute, pluginContents);
@@ -1357,6 +1371,9 @@ static JSValue fetchESMSourceCode(
     }
 
     if (pluginContents) {
+        // As in fetchCommonJSModuleNonBuiltin.
+        if (Bun::isCodeGenerationFromStringsStrict()) [[unlikely]]
+            RELEASE_AND_RETURN(scope, reject(Bun::createCodeGenerationFromStringsError(globalObject)));
         Bun__transpileVirtualModule(globalObject, specifier, referrer, const_cast<ZigString*>(&pluginContents->string), pluginContents->loader, res);
     } else if constexpr (allowPromise) {
         auto* pendingCtx = Bun__transpileFile(bunVM, globalObject, specifier, referrer, typeAttribute, res, true, false, BunLoaderTypeNone);
@@ -1464,6 +1481,36 @@ JSValue fetchESMSourceCodeAsync(
     BunString* typeAttribute)
 {
     return fetchESMSourceCode<true>(globalObject, specifierJS, res, specifier, referrer, typeAttribute);
+}
+
+JSC::JSObject* appendNativeModuleExports(Zig::GlobalObject* globalObject, uint32_t registryID, Vector<JSC::Identifier, 4>& exportNames, JSC::MarkedArgumentBuffer& exportValues)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    const JSC::Identifier& moduleKey = vm.propertyNames->emptyIdentifier;
+    JSC::JSObject* deferredExportsSource = nullptr;
+
+    switch (SyntheticModuleType::InternalModuleRegistryFlag | registryID) {
+#define CASE(str, name)                                                                  \
+    case SyntheticModuleType::name:                                                      \
+        generateNativeModule_##name(globalObject, moduleKey, exportNames, exportValues); \
+        break;
+        BUN_FOREACH_ESM_NATIVE_MODULE(CASE)
+#undef CASE
+
+#define LAZY_CASE(str, name)                                                                                     \
+    case SyntheticModuleType::name:                                                                              \
+        deferredExportsSource = generateNativeModule_##name(globalObject, moduleKey, exportNames, exportValues); \
+        break;
+        BUN_FOREACH_LAZY_ESM_NATIVE_MODULE(LAZY_CASE)
+#undef LAZY_CASE
+
+    default:
+        RELEASE_ASSERT_NOT_REACHED();
+    }
+    RETURN_IF_EXCEPTION(scope, nullptr);
+
+    return deferredExportsSource;
 }
 }
 

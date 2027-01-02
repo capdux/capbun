@@ -319,6 +319,9 @@ struct PosixBufferedReader {
     fn unpause(*_) {
         if (!_.flags.is_paused) return;
         _.flags.is_paused = false;
+        if (!_.isDone() && _.handle == .poll && !_.handle.poll.isRegistered()) {
+            _.registerPoll();
+        }
     }
 
     fn takeBuffer(*_): std.array_list.Managed(u8) {

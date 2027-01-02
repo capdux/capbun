@@ -13,9 +13,10 @@ JSC::JSValue toJS(JSC::JSGlobalObject* lexicalGlobalObject, JSDOMGlobalObject* g
 
     auto fileNameStr = impl.fileName();
     BunString filename = Bun::toString(fileNameStr);
-    Blob__setAsFile(impl.impl(), &filename);
+    void* duped = Blob__dupe(impl.impl());
+    Blob__setAsFile(duped, &filename);
 
-    JSC::JSValue result = JSC::JSValue::decode(Blob__create(lexicalGlobalObject, Blob__dupe(impl.impl())));
+    JSC::JSValue result = JSC::JSValue::decode(Blob__create(lexicalGlobalObject, duped));
     if (result.isObject())
         impl.setJSObject(lexicalGlobalObject->vm(), JSC::asObject(result));
     return result;

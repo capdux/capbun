@@ -98,7 +98,7 @@ pub union(enum) Writable {
 
         if (Environment.isWindows) {
             switch (stdio.*) {
-                .pipe, .readable_stream => {
+                .pipe, .readable_stream, .file_slice => {
                     if (result == .buffer) {
                         const pipe = jsc.WebCore.FileSink.createWithPipe(event_loop, result.buffer);
 
@@ -108,6 +108,8 @@ pub union(enum) Writable {
                                 pipe.deref();
                                 if (stdio.* == .readable_stream) {
                                     stdio.readable_stream.cancel(event_loop.global);
+                                } else if (stdio.* == .file_slice) {
+                                    stdio.file_slice.cancel(event_loop.global);
                                 }
                                 return event_loop.global.throwValue(e.toJS(event_loop.global)?);
                             },
@@ -118,8 +120,9 @@ pub union(enum) Writable {
                         subprocess.flags.deref_on_stdin_destroyed = true;
                         subprocess.flags.has_stdin_destructor_called = false;
 
-                        if (stdio.* == .readable_stream) {
-                            const assign_result = pipe.assignToStream(&stdio.readable_stream, event_loop.global) catch e => {
+                        if (stdio.* == .readable_stream || stdio.* == .file_slice) {
+                            const stream_ptr = if (stdio.* == .readable_stream) &stdio.readable_stream else &stdio.file_slice;
+                            const assign_result = pipe.assignToStream(stream_ptr, event_loop.global) catch e => {
                                 subprocess.weak_file_sink_stdin_ptr = null;
                                 subprocess.flags.deref_on_stdin_destroyed = false;
                                 pipe.deref();
@@ -165,7 +168,7 @@ pub union(enum) Writable {
                 .memfd, .path, .ignore => {
                     return Writable{ ignore: {} };
                 },
-                .ipc, .capture => {
+                .ipc, .capture, .socket_fd => {
                     return Writable{ ignore: {} };
                 },
             }
@@ -179,7 +182,7 @@ pub union(enum) Writable {
 
         switch (stdio.*) {
             .dup2 => @panic("TODO dup2 stdio"),
-            .pipe, .readable_stream => {
+            .pipe, .readable_stream, .file_slice => {
                 const pipe = jsc.WebCore.FileSink.create(event_loop, result.?);
 
                 switch (pipe.writer.start(pipe.fd, true)) {
@@ -189,6 +192,8 @@ pub union(enum) Writable {
                         pipe.deref();
                         if (stdio.* == .readable_stream) {
                             stdio.readable_stream.cancel(event_loop.global);
+                        } else if (stdio.* == .file_slice) {
+                            stdio.file_slice.cancel(event_loop.global);
                         }
 
                         return event_loop.global.throwValue(e.toJS(event_loop.global)?);
@@ -202,8 +207,9 @@ pub union(enum) Writable {
                 subprocess.flags.has_stdin_destructor_called = false;
                 subprocess.flags.deref_on_stdin_destroyed = true;
 
-                if (stdio.* == .readable_stream) {
-                    const assign_result = pipe.assignToStream(&stdio.readable_stream, event_loop.global) catch e => {
+                if (stdio.* == .readable_stream || stdio.* == .file_slice) {
+                    const stream_ptr = if (stdio.* == .readable_stream) &stdio.readable_stream else &stdio.file_slice;
+                    const assign_result = pipe.assignToStream(stream_ptr, event_loop.global) catch e => {
                         subprocess.weak_file_sink_stdin_ptr = null;
                         subprocess.flags.deref_on_stdin_destroyed = false;
                         pipe.deref();
@@ -248,7 +254,7 @@ pub union(enum) Writable {
             .path, .ignore => {
                 return .ignore;
             },
-            .ipc, .capture => {
+            .ipc, .capture, .socket_fd => {
                 return .ignore;
             },
         }
