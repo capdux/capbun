@@ -4019,3 +4019,7 @@
 
 ## Wave 25 (2027-01-02)
 - 在 `ContextData` 新增 `original_cwd: ([:0]const u8)? = null`，在 `Arguments.cp` 执行 `--cwd` `chdir` 前保存，并在 `bun.js.cp` 与 `test_command.cp` 调用 `std.posix.execveZ` 前通过 `bun.sys.chdir("", orig)` 恢复，消除相对 `--cwd` 与 `BUN_OPTIONS=--cwd=...` 的双重拼接（`app/app`）。
+
+## Wave 26–27 (2027-01-02)
+- `ErrorStackTrace.{h,cpp}` 与 `CallSite.cpp` 移植 AOT `externalSourceMapFileURL` / `externalSourceMapDisplayPath` 与 `JSCStackFrame::JSCStackFrame` 中的 `frame.isCompiledFrame()` 分支，使 `error.stack`、`Bun.inspect(error)`、`Error.prepareStackTrace` 三种格式全部通过 `frames-of-built-in-modules.test.ts`（**3p/0f**）。
+- `compile.cp` 区分入口点与非入口点未知扩展名资产，并在 `discoverVisitDFS` 中对 `is_file_asset` 跳过 `resolved_deps` 写入，消除 `entry-points-that-are-not-text.test.ts` 的 wire id 越界。

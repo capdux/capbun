@@ -129,7 +129,7 @@ void CallSite::finishCreation(VM& vm, JSC::JSGlobalObject* globalObject, JSCStac
     if (stackFrame.isConstructor()) {
         m_flags |= static_cast<unsigned int>(Flags::IsConstructor);
     }
-    if (!stackFrame.codeBlock() && !(stackFrame.isAsync() && stackFrame.isFunctionOrEval())) {
+    if (stackFrame.isAOTCompiled() ? stackFrame.isAOTNative() : (!stackFrame.codeBlock() && !(stackFrame.isAsync() && stackFrame.isFunctionOrEval()))) {
         m_flags |= static_cast<unsigned int>(Flags::IsNative);
     }
     if (stackFrame.isAsync()) {
@@ -223,7 +223,12 @@ void CallSite::formatAsString(JSC::VM& vm, JSC::JSGlobalObject* globalObject, WT
         if (!mySourceURL || mySourceURL->length() == 0) {
             sb.append("unknown"_s);
         } else {
-            sb.append(mySourceURL->getString(globalObject));
+            String url = mySourceURL->getString(globalObject);
+#if ENABLE(AOT)
+            if (Zig::hasExternalSourceMap() && url == Zig::externalSourceMapFileURL())
+                url = Zig::externalSourceMapDisplayPath();
+#endif
+            sb.append(url);
         }
 
         if (line && column) {

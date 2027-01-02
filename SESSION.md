@@ -4803,3 +4803,10 @@
 - **时间**: `2027-01-02T21:47:30+11:00`
 - **验证**: `test/cli/test/test-aot.test.ts -t cwd` **2p/0f**（`--cwd=app` 与 `--cwd app` 均通过！）。
 - **统计**: `PASS 3,065 / 4,833` (**63.42%**)。
+
+### Wave 26–27 阶段性提交 (`3,065 → 3,066 PASS`, **+1 FULL PASS**)
+- **时间**: `2027-01-02T21:54:45+11:00`
+- **新增通过 (1)**:
+  - `test/aot/cli/frames-of-built-in-modules.test.ts` (**3p/0f/0s**, `25.1s` — `FROZEN_WEBKIT` → `PASS`！)
+- **资产处理进展**: `src/aot/compile.cp` 修复 `is_file_asset` 误写入 `resolved_deps` 导致的 wire id 越界。
+- **最新统计 (`test/stats.db`, `version='1.5.0'`)**: `PASS 3,066` / `FAIL 173` / `TIMEOUT 24` / `FROZEN_WEBKIT 1,143` / `FROZEN_UNIMPLEMENTED 410` / `FROZEN_DEP 14` / `FROZEN_ENV 3`（合计 `4,833`，通过率 **63.44%**）。

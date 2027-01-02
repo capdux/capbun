@@ -5361,3 +5361,8 @@
 
 ## Wave 25 (2027-01-02)
 - `src/options_types/Context.{cp,zig}`, `src/cli/Arguments.{cp,zig}`, `src/bun.js.{cp,zig}`, `src/cli/test_command.{cp,zig}`（`original_cwd` 保存与 AOT `execveZ` 前恢复）
+
+## Wave 26–27 (2027-01-02) — `3,065 → 3,066 PASS` (+1 FULL PASS)
+- `src/jsc/bindings/ErrorStackTrace.{h,cpp}`, `src/jsc/bindings/CallSite.cpp`（AOT `externalSourceMap` 栈帧重写 + `JSCStackFrame` `isCompiledFrame()` 分支，关闭 `frames-of-built-in-modules.test.ts` **3p/0f**）
+- `src/aot/compile.{cp,zig}`（`isAssetFile` 分类 + `is_file_asset` 跳过 `resolved_deps` 修复 wire id 越界）
+- `test/stats.db`（WAL truncated，新增 +1 `PASS`）

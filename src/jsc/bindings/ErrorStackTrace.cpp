@@ -23,6 +23,10 @@
 #include <wtf/IterationStatus.h>
 #include <JavaScriptCore/CodeBlock.h>
 #include <JavaScriptCore/FunctionCodeBlock.h>
+#if ENABLE(AOT)
+#include <JavaScriptCore/AOTCompiledFrame.h>
+#include <JavaScriptCore/AOTModuleHost.h>
+#endif
 
 #include "ErrorStackFrame.h"
 
@@ -289,6 +293,20 @@ JSCStackFrame::JSCStackFrame(JSC::VM& vm, const JSC::StackFrame& frame)
         if (codeType == JSC::FunctionCode || codeType == JSC::EvalCode) {
             m_isFunctionOrEval = true;
         }
+#if ENABLE(AOT)
+    } else if (frame.isCompiledFrame()) {
+        m_isAOTCompiled = true;
+        bool isCompiledHostFunction = frame.representsHostFunction();
+        bool isCompiledHiddenBuiltin = !isCompiledHostFunction && frame.isBuiltinFunction();
+        m_isAOTNative = isCompiledHiddenBuiltin || !frame.hasLineAndColumnInfo();
+        m_sourceURL = Zig::sourceURL(m_vm, frame);
+        if (auto position = frame.compiledPosition(); position && frame.hasLineAndColumnInfo()) {
+            m_sourcePositions = { OrdinalNumber::fromOneBasedInt(position->startOfExpression().line), OrdinalNumber::fromOneBasedInt(position->startOfExpression().column) };
+            m_sourcePositionsState = SourcePositionsState::Calculated;
+            m_isFunctionOrEval = frame.codeType() == JSC::FunctionCode || frame.codeType() == JSC::EvalCode;
+        }
+        return;
+#endif
     }
 
     if (!m_codeBlock && frame.hasLineAndColumnInfo()) {
@@ -360,6 +378,12 @@ ALWAYS_INLINE String JSCStackFrame::retrieveSourceURL()
     if (m_isWasmFrame) {
         return String(sourceURLWasmString);
     }
+
+#if ENABLE(AOT)
+    if (m_isAOTCompiled) {
+        return m_sourceURL;
+    }
+#endif
 
     if (!m_codeBlock) {
         if (m_isAsync && m_callee) {
@@ -505,6 +529,49 @@ String sourceURL(JSC::CodeBlock* codeBlock)
     return Zig::sourceURL(*codeBlock);
 }
 
+#if ENABLE(AOT)
+String externalSourceMapFileURL()
+{
+#if OS(WINDOWS)
+    static const auto url = MAKE_STATIC_STRING_IMPL("B:\\~BUN\\root\\compiled.js");
+#else
+    static const auto url = MAKE_STATIC_STRING_IMPL("/$bunfs/root/compiled.js");
+#endif
+    return String(url);
+}
+
+String externalSourceMapDisplayPath()
+{
+    static const auto path = MAKE_STATIC_STRING_IMPL(AOT_BUILD_FOLDER_PREFIX "compiled.js");
+    return String(path);
+}
+
+static bool hasFileInExternalSourceMap(const JSC::AOT::FunctionDescription& function)
+{
+    return hasExternalSourceMap() && function.isOfProgram();
+}
+
+String sourceURL(const JSC::AOT::TraceFrame& frame, const JSC::AOT::SourcePosition& position)
+{
+    JSC::AOT::FunctionDescription function(frame.function);
+    if (function.isHelperOfCompiler()) [[unlikely]]
+        return JSC::AOT::compilerHelpersModule;
+    if (position.source)
+        return JSC::AOT::sourceURLOf(position);
+    return hasFileInExternalSourceMap(function) ? externalSourceMapFileURL() : String();
+}
+
+String displayPath(const JSC::AOT::TraceFrame& frame, const JSC::AOT::SourcePosition& position)
+{
+    JSC::AOT::FunctionDescription function(frame.function);
+    if (function.isHelperOfCompiler()) [[unlikely]]
+        return JSC::AOT::compilerHelpersModule;
+    if (position.source)
+        return JSC::AOT::displayPathOf(position);
+    return hasFileInExternalSourceMap(function) ? externalSourceMapDisplayPath() : String();
+}
+#endif
+
 String sourceURL(JSC::VM& vm, const JSC::StackFrame& frame)
 {
     if (frame.isWasmFrame()) {
@@ -525,10 +592,29 @@ String sourceURL(JSC::VM& vm, const JSC::StackFrame& frame)
         return "[native code]"_s;
     }
 
+#if ENABLE(AOT)
+    if (frame.isCompiledFrame()) [[unlikely]] {
+        auto position = frame.compiledPosition();
+        return position ? sourceURL(frame.compiledFrame(), *position) : String();
+    }
+#endif
+
     if (auto* codeBlock = frame.codeBlock()) {
         return sourceURL(codeBlock);
     }
     return "[native code]"_s;
+}
+
+String displayPath(JSC::VM& vm, const JSC::StackFrame& frame)
+{
+#if ENABLE(AOT)
+    if (frame.isCompiledFrame() && frame.hasLineAndColumnInfo()) [[unlikely]] {
+        auto position = frame.compiledPosition();
+        return position ? displayPath(frame.compiledFrame(), *position) : String();
+    }
+#endif
+
+    return sourceURL(vm, frame);
 }
 
 String sourceURL(JSC::StackVisitor& visitor)
@@ -538,6 +624,10 @@ String sourceURL(JSC::StackVisitor& visitor)
     case JSC::StackVisitor::Frame::Module:
     case JSC::StackVisitor::Frame::Function:
     case JSC::StackVisitor::Frame::Global: {
+#if ENABLE(AOT)
+        if (visitor->isCompiledFrame())
+            return hasFileInExternalSourceMap(JSC::AOT::FunctionDescription(visitor->compiledFrame().function)) ? externalSourceMapFileURL() : visitor->compiledFrame().sourceURL();
+#endif
         return sourceURL(visitor->codeBlock());
     }
     case JSC::StackVisitor::Frame::Native:

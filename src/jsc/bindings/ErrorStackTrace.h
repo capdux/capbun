@@ -8,6 +8,11 @@
 #include <JavaScriptCore/StackVisitor.h>
 #include <JavaScriptCore/CodeBlock.h>
 #include <JavaScriptCore/WasmIndexOrName.h>
+#if ENABLE(AOT)
+#include <JavaScriptCore/AOTFunctionDescription.h>
+#include <JavaScriptCore/AOTImage.h>
+#include <JavaScriptCore/AOTStackTrace.h>
+#endif
 
 #include "ZigGlobalObject.h"
 
@@ -66,6 +71,8 @@ private:
 
     bool m_isFunctionOrEval = false;
     bool m_isAsync = false;
+    bool m_isAOTCompiled = false;
+    bool m_isAOTNative = false;
 
     enum class SourcePositionsState {
         NotCalculated,
@@ -91,6 +98,8 @@ public:
 
     bool isFunctionOrEval() const { return m_isFunctionOrEval; }
     bool isAsync() const { return m_isAsync; }
+    bool isAOTCompiled() const { return m_isAOTCompiled; }
+    bool isAOTNative() const { return m_isAOTNative; }
 
     bool hasBytecodeIndex() const { return (m_bytecodeIndex.offset() != UINT_MAX) && !m_isWasmFrame; }
     JSC::BytecodeIndex bytecodeIndex() const
@@ -211,12 +220,41 @@ private:
 bool isImplementationVisibilityPrivate(JSC::StackVisitor& visitor);
 bool isImplementationVisibilityPrivate(const JSC::StackFrame& frame);
 
+#if ENABLE(AOT)
+// The names and positions of such an executable are in a source map that is not shipped with it.
+inline bool hasExternalSourceMap()
+{
+    const JSC::AOT::Image* image = JSC::AOT::Image::current();
+    return image && image->isObfuscated();
+}
+
+// The file that every compiled frame of the program names in such an executable. The line and column of a frame are a position in the map.
+String externalSourceMapFileURL();
+// The same file, as a stack trace prints it.
+String externalSourceMapDisplayPath();
+
+String sourceURL(const JSC::AOT::TraceFrame&, const JSC::AOT::SourcePosition&);
+String displayPath(const JSC::AOT::TraceFrame&, const JSC::AOT::SourcePosition&);
+#endif
+
+// The position of a compiled frame was recorded at build time, in the original source or in an external source map: no source map applies to it at run time.
+inline bool hasOriginalSourcePosition(const JSC::StackFrame& frame)
+{
+    if (frame.isCompiledFrame()) [[unlikely]] {
+        auto position = frame.compiledPosition();
+        return position && (position->source || hasExternalSourceMap());
+    }
+    return false;
+}
+
 String sourceURL(const JSC::SourceOrigin& origin);
 String sourceURL(JSC::SourceProvider* sourceProvider);
 String sourceURL(const JSC::SourceCode& sourceCode);
 String sourceURL(JSC::CodeBlock* codeBlock);
 String sourceURL(JSC::CodeBlock& codeBlock);
 String sourceURL(JSC::VM& vm, const JSC::StackFrame& frame);
+// The path that stack traces print. In an --aot executable it is relative to the build folder, so no file or module can be found by it.
+String displayPath(JSC::VM& vm, const JSC::StackFrame& frame);
 String sourceURL(JSC::StackVisitor& visitor);
 String sourceURL(JSC::VM& vm, JSC::JSFunction* function);
 

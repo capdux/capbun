@@ -949,16 +949,21 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 const ep_path = all_paths.items[@as(usize, @intCast(fi))];
                 const ep_src = all_sources.items[@as(usize, @intCast(fi))];
                 const fid = @as(stage_types.FileId, @intCast(fi));
+                const is_entry = isInEntryPaths(entry_paths.items, ep_path);
+                const is_json_or_db = isJsonOrDbExtension(ep_path);
+                const is_asset = isAssetFile(ep_path, ep_src, is_entry);
+                const is_file_asset = (is_asset and (!is_json_or_db));
                 const mod_paths = stage_types.ModulePaths{ .display_path = ep_path, .public_path = ep_path, .diagnostic_path = ep_path };
-                if ((ep_src.len > 0)) {
+                if (((ep_src.len > 0) and (!is_file_asset))) {
                     _ = (blk_catch_8: { break :blk_catch_8 ((stage_file_ids.append(fid)) catch |__ce_8| { _ = &__ce_8;  }); });
                     real_entry_count = (real_entry_count + 1);
                 }
                 _ = (blk_catch_9: { break :blk_catch_9 ((load_mod_paths.append(mod_paths)) catch |__ce_9| { _ = &__ce_9;  }); });
                 _ = (blk_catch_10: { break :blk_catch_10 ((load_compiled.append(load_stage.CompiledFile{ .file = fid, .file_name = ep_path, .hir = empty_load_hir, .analysis = empty_load_analysis, .bound = empty_load_bound, .parsed = null, .code_answers = &.{} })) catch |__ce_10| { _ = &__ce_10;  }); });
-                _ = (blk_catch_11: { break :blk_catch_11 ((bind_meta_sources.append(bind_stage.FileMetaSource{ .paths = mod_paths, .loader = .Other, .is_data = false, .has_source_path = true, .byte_count = ep_src.len })) catch |__ce_11| { _ = &__ce_11;  }); });
+                const meta_loader: bind_stage.Loader = (if (is_file_asset) .File else (if (is_json_or_db) bind_stage.loader_by_path(ep_path) else .Other));
+                _ = (blk_catch_11: { break :blk_catch_11 ((bind_meta_sources.append(bind_stage.FileMetaSource{ .paths = mod_paths, .loader = meta_loader, .is_data = is_asset, .has_source_path = true, .byte_count = ep_src.len })) catch |__ce_11| { _ = &__ce_11;  }); });
                 _ = (blk_catch_12: { break :blk_catch_12 ((bind_compiled.append(bind_stage.CompiledFile{ .file = fid, .file_name = ep_path, .hir = bind_stage.Hir{ .exprs = &.{}, .stmts = &.{}, .calls = &.{}, .call_args = &.{}, .pats = &.{}, .params = &.{}, .fns = &.{}, .text = ep_src }, .analysis = empty_bind_analysis, .bound = empty_bind_bound, .parsed = null, .code_answers = &.{}, .has_answers = false })) catch |__ce_12| { _ = &__ce_12;  }); });
-                _ = (blk_catch_13: { break :blk_catch_13 ((lower_metas.append(lower_stage.FileMeta{ .file = fid, .file_name = ep_path, .public_path = ep_path, .text = ep_src, .origin = .ProgramSource, .kind = .EsModule, .lowering_kind = (if ((ep_src.len > 0)) .Module else null), .is_data = false, .has_source_path = true, .is_plugin_module = false, .is_plugin_source = false, .is_found_by_computed_names_alone = false, .is_module_form = true, .is_placeholder = false, .is_unloadable = false, .matches_own_project_checks = true, .script_for_project = false, .ran_out_of_stack = false, .deepest_nesting = 0, .has_missing_class_symbol = false, .has_fold_errors = false, .first_fold_error = null, .mentions_resolve_filename = false, .makes_registries = false, .mentions_evaluator = false, .loads_unknown_modules = false, .hir_diagnostics = &.{}, .ident_bindings = &.{}, .import_sites = &.{}, .dead_exprs = &.{} })) catch |__ce_13| { _ = &__ce_13;  }); });
+                _ = (blk_catch_13: { break :blk_catch_13 ((lower_metas.append(lower_stage.FileMeta{ .file = fid, .file_name = ep_path, .public_path = ep_path, .text = ep_src, .origin = .ProgramSource, .kind = .EsModule, .lowering_kind = (if (((ep_src.len > 0) and (!is_file_asset))) .Module else null), .is_data = is_asset, .has_source_path = true, .is_plugin_module = false, .is_plugin_source = false, .is_found_by_computed_names_alone = false, .is_module_form = true, .is_placeholder = false, .is_unloadable = false, .matches_own_project_checks = true, .script_for_project = false, .ran_out_of_stack = false, .deepest_nesting = 0, .has_missing_class_symbol = false, .has_fold_errors = false, .first_fold_error = null, .mentions_resolve_filename = false, .makes_registries = false, .mentions_evaluator = false, .loads_unknown_modules = false, .hir_diagnostics = &.{}, .ident_bindings = &.{}, .import_sites = &.{}, .dead_exprs = &.{} })) catch |__ce_13| { _ = &__ce_13;  }); });
             }
             _ = self.clock.start(.Load);
             const load_aot = load_stage.AotOptions{ .thread_count = (if ((blk_u_48: {
@@ -1176,68 +1181,73 @@ pub fn runFrontEnd(self: *Build) FrontEndOutput {
                 if (((unit_file_idx < all_sources.items.len) and ((path_slice.len > 0) or (all_sources.items[@as(usize, @intCast(unit_file_idx))].len > 0)))) {
                     const resolved_path = (if ((path_slice.len > 0)) path_slice else "main.js");
                     const raw_src = all_sources.items[@as(usize, @intCast(unit_file_idx))];
-                    var json_wrapped = std.array_list.Managed(u8).init(self.allocator);
-                    _ = &json_wrapped;
-                    defer {
-                    _ = json_wrapped.deinit();
-                    }
-                    var lower_src: []const u8 = raw_src;
-                    _ = &lower_src;
-                    if (std.mem.endsWith(u8, resolved_path, ".json")) {
-                        _ = (blk_catch_43: { break :blk_catch_43 ((json_wrapped.appendSlice("export default (")) catch |__ce_43| { _ = &__ce_43;  }); });
-                        _ = (blk_catch_44: { break :blk_catch_44 ((json_wrapped.appendSlice(raw_src)) catch |__ce_44| { _ = &__ce_44;  }); });
-                        _ = (blk_catch_45: { break :blk_catch_45 ((json_wrapped.appendSlice(");")) catch |__ce_45| { _ = &__ce_45;  }); });
-                        lower_src = json_wrapped.items;
-                    } else {
-                        if ((std.mem.endsWith(u8, resolved_path, ".sqlite") or std.mem.endsWith(u8, resolved_path, ".db"))) {
-                            var merged = database_log.readDatabaseWithLog(resolved_path, raw_src);
-                            _ = &merged;
-                            defer {
-                            if (merged) |*m| {
-                                _ = &m;
-                                _ = (m.*).__cp_deinit();
-                            }
-                            }
-                            const db_bytes: []const u8 = (if (merged) |m| m.slice() else raw_src);
-                            const b64_len = std.base64.standard.Encoder.calcSize(db_bytes.len);
-                            var empty_b64: [0]u8 = undefined;
-                            _ = &empty_b64;
-                            const b64_buf = (blk_catch_46: { break :blk_catch_46 ((self.allocator.alloc(u8, b64_len)) catch |__ce_46| { _ = &__ce_46; break :blk_catch_46 empty_b64[0..0]; }); });
-                            defer {
-                            if ((b64_buf.len > 0)) {
-                                _ = self.allocator.free(b64_buf);
-                            }
-                            }
-                            if ((b64_buf.len == b64_len)) {
-                                const b64 = std.base64.standard.Encoder.encode(b64_buf, db_bytes);
-                                _ = (blk_catch_47: { break :blk_catch_47 ((json_wrapped.appendSlice("import { Database } from \"bun:sqlite\"; export default Database.deserialize(Buffer.from(\"")) catch |__ce_47| { _ = &__ce_47;  }); });
-                                _ = (blk_catch_48: { break :blk_catch_48 ((json_wrapped.appendSlice(b64)) catch |__ce_48| { _ = &__ce_48;  }); });
-                                _ = (blk_catch_49: { break :blk_catch_49 ((json_wrapped.appendSlice("\", \"base64\"));")) catch |__ce_49| { _ = &__ce_49;  }); });
-                                lower_src = json_wrapped.items;
+                    const is_entry_mod = isInEntryPaths(entry_paths.items, resolved_path);
+                    const is_json_or_db = isJsonOrDbExtension(resolved_path);
+                    const is_file_asset = ((!is_json_or_db) and isAssetFile(resolved_path, raw_src, is_entry_mod));
+                    if ((!is_file_asset)) {
+                        var json_wrapped = std.array_list.Managed(u8).init(self.allocator);
+                        _ = &json_wrapped;
+                        defer {
+                        _ = json_wrapped.deinit();
+                        }
+                        var lower_src: []const u8 = raw_src;
+                        _ = &lower_src;
+                        if (std.mem.endsWith(u8, resolved_path, ".json")) {
+                            _ = (blk_catch_43: { break :blk_catch_43 ((json_wrapped.appendSlice("export default (")) catch |__ce_43| { _ = &__ce_43;  }); });
+                            _ = (blk_catch_44: { break :blk_catch_44 ((json_wrapped.appendSlice(raw_src)) catch |__ce_44| { _ = &__ce_44;  }); });
+                            _ = (blk_catch_45: { break :blk_catch_45 ((json_wrapped.appendSlice(");")) catch |__ce_45| { _ = &__ce_45;  }); });
+                            lower_src = json_wrapped.items;
+                        } else {
+                            if ((std.mem.endsWith(u8, resolved_path, ".sqlite") or std.mem.endsWith(u8, resolved_path, ".db"))) {
+                                var merged = database_log.readDatabaseWithLog(resolved_path, raw_src);
+                                _ = &merged;
+                                defer {
+                                if (merged) |*m| {
+                                    _ = &m;
+                                    _ = (m.*).__cp_deinit();
+                                }
+                                }
+                                const db_bytes: []const u8 = (if (merged) |m| m.slice() else raw_src);
+                                const b64_len = std.base64.standard.Encoder.calcSize(db_bytes.len);
+                                var empty_b64: [0]u8 = undefined;
+                                _ = &empty_b64;
+                                const b64_buf = (blk_catch_46: { break :blk_catch_46 ((self.allocator.alloc(u8, b64_len)) catch |__ce_46| { _ = &__ce_46; break :blk_catch_46 empty_b64[0..0]; }); });
+                                defer {
+                                if ((b64_buf.len > 0)) {
+                                    _ = self.allocator.free(b64_buf);
+                                }
+                                }
+                                if ((b64_buf.len == b64_len)) {
+                                    const b64 = std.base64.standard.Encoder.encode(b64_buf, db_bytes);
+                                    _ = (blk_catch_47: { break :blk_catch_47 ((json_wrapped.appendSlice("import { Database } from \"bun:sqlite\"; export default Database.deserialize(Buffer.from(\"")) catch |__ce_47| { _ = &__ce_47;  }); });
+                                    _ = (blk_catch_48: { break :blk_catch_48 ((json_wrapped.appendSlice(b64)) catch |__ce_48| { _ = &__ce_48;  }); });
+                                    _ = (blk_catch_49: { break :blk_catch_49 ((json_wrapped.appendSlice("\", \"base64\"));")) catch |__ce_49| { _ = &__ce_49;  }); });
+                                    lower_src = json_wrapped.items;
+                                }
                             }
                         }
+                        const rd_ptr: ?*const ast_lower.ResolvedDeps = (if (dynamic_test_loads) null else (&resolved_deps));
+                        var lm = (blk_catch_50: { break :blk_catch_50 ((ast_lower.lowerSourceWithOptions(self.allocator, resolved_path, lower_src, dynamic_test_loads, rd_ptr)) catch |e| { _ = &e; var msg = std.array_list.Managed(u8).init(self.allocator);
+                        _ = &msg;
+                        _ = (blk_catch_51: { break :blk_catch_51 ((msg.appendSlice("ast_lower failed for ")) catch |__ce_51| { _ = &__ce_51;  }); });
+                        _ = (blk_catch_52: { break :blk_catch_52 ((msg.appendSlice(resolved_path)) catch |__ce_52| { _ = &__ce_52;  }); });
+                        _ = (blk_catch_53: { break :blk_catch_53 ((msg.appendSlice(": ")) catch |__ce_53| { _ = &__ce_53;  }); });
+                        _ = (blk_catch_54: { break :blk_catch_54 ((msg.appendSlice(@errorName(e))) catch |__ce_54| { _ = &__ce_54;  }); });
+                        _ = (blk_catch_55: { break :blk_catch_55 ((self.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Lower), .message = msg })) catch |__ce_55| { _ = &__ce_55;  }); });
+                        _ = fn_src_buf.deinit();
+                        _ = mod_path.deinit();
+                        mod_i = (mod_i + 1);
+                        continue; }); });
+                        _ = &lm;
+                        if (emit_fn_source) {
+                            _ = (blk_catch_56: { break :blk_catch_56 ((fn_src_buf.appendSlice(lower_src)) catch |__ce_56| { _ = &__ce_56;  }); });
+                        }
+                        const extra_fns = lm.functions.items.len;
+                        const fn_base = @as(u32, @intCast(output.program.function_count));
+                        output.program.function_count = (output.program.function_count + (1 + extra_fns));
+                        body_fn_val = fn_base;
+                        lowered_mod = lm;
                     }
-                    const rd_ptr: ?*const ast_lower.ResolvedDeps = (if (dynamic_test_loads) null else (&resolved_deps));
-                    var lm = (blk_catch_50: { break :blk_catch_50 ((ast_lower.lowerSourceWithOptions(self.allocator, resolved_path, lower_src, dynamic_test_loads, rd_ptr)) catch |e| { _ = &e; var msg = std.array_list.Managed(u8).init(self.allocator);
-                    _ = &msg;
-                    _ = (blk_catch_51: { break :blk_catch_51 ((msg.appendSlice("ast_lower failed for ")) catch |__ce_51| { _ = &__ce_51;  }); });
-                    _ = (blk_catch_52: { break :blk_catch_52 ((msg.appendSlice(resolved_path)) catch |__ce_52| { _ = &__ce_52;  }); });
-                    _ = (blk_catch_53: { break :blk_catch_53 ((msg.appendSlice(": ")) catch |__ce_53| { _ = &__ce_53;  }); });
-                    _ = (blk_catch_54: { break :blk_catch_54 ((msg.appendSlice(@errorName(e))) catch |__ce_54| { _ = &__ce_54;  }); });
-                    _ = (blk_catch_55: { break :blk_catch_55 ((self.diagnostics.addInternalError(InternalError{ .stage = @intFromEnum(Stage.Lower), .message = msg })) catch |__ce_55| { _ = &__ce_55;  }); });
-                    _ = fn_src_buf.deinit();
-                    _ = mod_path.deinit();
-                    mod_i = (mod_i + 1);
-                    continue; }); });
-                    _ = &lm;
-                    if (emit_fn_source) {
-                        _ = (blk_catch_56: { break :blk_catch_56 ((fn_src_buf.appendSlice(lower_src)) catch |__ce_56| { _ = &__ce_56;  }); });
-                    }
-                    const extra_fns = lm.functions.items.len;
-                    const fn_base = @as(u32, @intCast(output.program.function_count));
-                    output.program.function_count = (output.program.function_count + (1 + extra_fns));
-                    body_fn_val = fn_base;
-                    lowered_mod = lm;
                 }
                 _ = (blk_catch_57: { break :blk_catch_57 ((output.program.modules.ensureUnusedCapacity(1)) catch |__ce_57| { _ = &__ce_57; if (lowered_mod) |*lm| {
                     _ = &lm;
@@ -2339,6 +2349,61 @@ pub fn isExternalSpec(externals: *const options_mod.Externals, spec: []const u8)
         return false;
 }
 
+pub fn isKnownCodeExtension(file_path: []const u8) bool {
+        const ext = std.fs.path.extension(file_path);
+        return (((((((std.mem.eql(u8, ext, ".js") or std.mem.eql(u8, ext, ".mjs")) or std.mem.eql(u8, ext, ".cjs")) or std.mem.eql(u8, ext, ".jsx")) or std.mem.eql(u8, ext, ".ts")) or std.mem.eql(u8, ext, ".mts")) or std.mem.eql(u8, ext, ".cts")) or std.mem.eql(u8, ext, ".tsx"));
+}
+
+pub fn isJsonOrDbExtension(file_path: []const u8) bool {
+        return ((std.mem.endsWith(u8, file_path, ".json") or std.mem.endsWith(u8, file_path, ".sqlite")) or std.mem.endsWith(u8, file_path, ".db"));
+}
+
+pub fn isKnownDataExtension(file_path: []const u8) bool {
+        const ext = std.fs.path.extension(file_path);
+        return (((((((std.mem.eql(u8, ext, ".json") or std.mem.eql(u8, ext, ".sqlite")) or std.mem.eql(u8, ext, ".db")) or std.mem.eql(u8, ext, ".wasm")) or std.mem.eql(u8, ext, ".node")) or std.mem.eql(u8, ext, ".txt")) or std.mem.eql(u8, ext, ".html")) or std.mem.eql(u8, ext, ".htm"));
+}
+
+pub fn isBinaryNonText(bytes: []const u8) bool {
+        if ((bytes.len == 0)) {
+            return false;
+        }
+        var has_ascii_code = false;
+        _ = &has_ascii_code;
+        for (cp_iter_slice(bytes)) |b| {
+            _ = &b;
+            if ((b == 0)) {
+                return true;
+            }
+            if (((b >= 32) and (b <= 126))) {
+                has_ascii_code = true;
+            }
+        }
+        return (!has_ascii_code);
+}
+
+pub fn isAssetFile(file_path: []const u8, src: []const u8, is_entry_point: bool) bool {
+        if (isKnownDataExtension(file_path)) {
+            return true;
+        }
+        if (isKnownCodeExtension(file_path)) {
+            return false;
+        }
+        if ((!is_entry_point)) {
+            return true;
+        }
+        return isBinaryNonText(src);
+}
+
+pub fn isInEntryPaths(entry_paths: []const []const u8, file_path: []const u8) bool {
+        for (cp_iter_slice(entry_paths)) |ep| {
+            _ = &ep;
+            if (std.mem.eql(u8, ep, file_path)) {
+                return true;
+            }
+        }
+        return false;
+}
+
 pub fn discoverModulesDFS(allocator: std.mem.Allocator, entry_paths: []const []const u8, module_resolver: ?ModuleResolver, all_paths: *std.array_list.Managed([]const u8), all_sources: *std.array_list.Managed([]const u8), owned_paths: *std.array_list.Managed([]u8), resolved_deps: *ast_lower.ResolvedDeps, externals: *const options_mod.Externals, diagnostics: *Diagnostics) void {
         var visited = std.StringHashMap([]const u8).init(allocator);
         _ = &visited;
@@ -2355,18 +2420,18 @@ pub fn discoverModulesDFS(allocator: std.mem.Allocator, entry_paths: []const []c
                 _ = (blk_catch_68: { break :blk_catch_68 ((all_sources.append("")) catch |__ce_68| { _ = &__ce_68;  }); });
                 continue;
             }
-            _ = discoverVisitDFS(allocator, ep, module_resolver, (&visited), all_paths, all_sources, owned_paths, resolved_deps, externals, diagnostics);
+            _ = discoverVisitDFS(allocator, ep, true, module_resolver, (&visited), all_paths, all_sources, owned_paths, resolved_deps, externals, diagnostics);
         }
 }
 
-pub fn discoverVisitDFS(allocator: std.mem.Allocator, file_path: []const u8, module_resolver: ?ModuleResolver, visited: *std.StringHashMap([]const u8), all_paths: *std.array_list.Managed([]const u8), all_sources: *std.array_list.Managed([]const u8), owned_paths: *std.array_list.Managed([]u8), resolved_deps: *ast_lower.ResolvedDeps, externals: *const options_mod.Externals, diagnostics: *Diagnostics) void {
+pub fn discoverVisitDFS(allocator: std.mem.Allocator, file_path: []const u8, is_entry_point: bool, module_resolver: ?ModuleResolver, visited: *std.StringHashMap([]const u8), all_paths: *std.array_list.Managed([]const u8), all_sources: *std.array_list.Managed([]const u8), owned_paths: *std.array_list.Managed([]u8), resolved_deps: *ast_lower.ResolvedDeps, externals: *const options_mod.Externals, diagnostics: *Diagnostics) void {
         if (visited.contains(file_path)) {
             return;
         }
         _ = (blk_catch_69: { break :blk_catch_69 ((visited.put(file_path, file_path)) catch |__ce_69| { _ = &__ce_69; return; }); });
         const src = ast_lower.readEntrySource(allocator, file_path);
-        const is_data_file = ((std.mem.endsWith(u8, file_path, ".json") or std.mem.endsWith(u8, file_path, ".sqlite")) or std.mem.endsWith(u8, file_path, ".db"));
-        if (((src.len > 0) and (!is_data_file))) {
+        const is_asset = isAssetFile(file_path, src, is_entry_point);
+        if (((src.len > 0) and (!is_asset))) {
             if (((scanModuleImports(allocator, src)) catch null)) |specs_res| {
                 _ = &specs_res;
                 var specs = specs_res;
@@ -2378,16 +2443,21 @@ pub fn discoverVisitDFS(allocator: std.mem.Allocator, file_path: []const u8, mod
                     _ = &spec;
                     if (resolveModulePath(allocator, file_path, spec, module_resolver)) |resolved| {
                         _ = &resolved;
+                        const dep_is_file_asset = ((!isJsonOrDbExtension(resolved)) and isAssetFile(resolved, "", false));
                         if (visited.get(resolved)) |existing| {
                             _ = &existing;
-                            _ = (blk_catch_71: { break :blk_catch_71 ((resolved_deps.put(file_path, spec, existing)) catch |__ce_71| { _ = &__ce_71;  }); });
+                            if ((!dep_is_file_asset)) {
+                                _ = (blk_catch_71: { break :blk_catch_71 ((resolved_deps.put(file_path, spec, existing)) catch |__ce_71| { _ = &__ce_71;  }); });
+                            }
                             _ = allocator.free(resolved);
                             continue;
                         }
                         _ = (blk_catch_72: { break :blk_catch_72 ((owned_paths.append(resolved)) catch |__ce_72| { _ = &__ce_72; _ = allocator.free(resolved);
                         continue; }); });
-                        _ = (blk_catch_73: { break :blk_catch_73 ((resolved_deps.put(file_path, spec, resolved)) catch |__ce_73| { _ = &__ce_73;  }); });
-                        _ = discoverVisitDFS(allocator, resolved, module_resolver, visited, all_paths, all_sources, owned_paths, resolved_deps, externals, diagnostics);
+                        if ((!dep_is_file_asset)) {
+                            _ = (blk_catch_73: { break :blk_catch_73 ((resolved_deps.put(file_path, spec, resolved)) catch |__ce_73| { _ = &__ce_73;  }); });
+                        }
+                        _ = discoverVisitDFS(allocator, resolved, false, module_resolver, visited, all_paths, all_sources, owned_paths, resolved_deps, externals, diagnostics);
                     } else {
                         if (((isRelativeSpec(spec) or std.mem.startsWith(u8, spec, "/")) and (!isExternalSpec(externals, spec)))) {
                             var msg_text = std.array_list.Managed(u8).init(allocator);
@@ -3326,25 +3396,25 @@ pub fn linkProgramWithResolver(allocator: std.mem.Allocator, options: *const Opt
         const prog = output.program;
         output.program = Program.init(allocator);
         _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
-        return LinkOutcome{ .Ok = LinkedProgram{ .program = prog, .summary = (blk_mv_104: { __summary_moved = true; break :blk_mv_104 (blk: { __summary_moved = true; break :blk summary; }); }) } };
+        return LinkOutcome{ .Ok = LinkedProgram{ .program = prog, .summary = (blk_mv_106: { __summary_moved = true; break :blk_mv_106 (blk: { __summary_moved = true; break :blk summary; }); }) } };
 }
 
 pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log) CompileOutcome {
         _ = &log;
-        const request = EngineRequest{ .options = (blk_u_105: {
-        break :blk_u_105 options.aot;
+        const request = EngineRequest{ .options = (blk_u_107: {
+        break :blk_u_107 options.aot;
 
-}), .identity = (blk_u_106: {
-        break :blk_u_106 options.executable_identity;
+}), .identity = (blk_u_108: {
+        break :blk_u_108 options.executable_identity;
 
-}), .image_form = (blk_u_107: {
-        break :blk_u_107 options.image_form;
+}), .image_form = (blk_u_109: {
+        break :blk_u_109 options.image_form;
 
-}), .thread_count = (blk_u_108: {
-        break :blk_u_108 options.threadCount();
+}), .thread_count = (blk_u_110: {
+        break :blk_u_110 options.threadCount();
 
-}), .lists_inlined_strings = (blk_u_109: {
-        break :blk_u_109 options.lists_modules;
+}), .lists_inlined_strings = (blk_u_111: {
+        break :blk_u_111 options.lists_modules;
 
 }) };
         var engine_options = (blk_catch_85: { break :blk_catch_85 ((EngineOptions.create(allocator, request)) catch |__ce_85| { _ = &__ce_85; return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = true, .statistics = Statistics.init(), .has_compilation = false } }; }); });
@@ -3356,8 +3426,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         defer {
         _ = (blk: { if (!__build_moved) { __build_moved = true; build.__cp_deinit(); } break :blk {}; });
         }
-        const aot_ptr = (blk_u_110: {
-        break :blk_u_110 options.aot;
+        const aot_ptr = (blk_u_112: {
+        break :blk_u_112 options.aot;
 
 });
         var hands_beside = true;
@@ -3394,8 +3464,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
         defer {
         _ = (blk: { if (!__bytes_moved) { __bytes_moved = true; bytes.__cp_deinit(); } break :blk {}; });
         }
-        if ((blk_u_112: {
-        break :blk_u_112 aot_ptr.checks_only;
+        if ((blk_u_114: {
+        break :blk_u_114 aot_ptr.checks_only;
 
 })) {
             _ = engine_options.checkOnly();
@@ -3416,8 +3486,8 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__output_moved) { __output_moved = true; output.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = build.failAt(.LinkAndEmit) };
         }
-        var eng = (blk_catch_88: { break :blk_catch_88 ((engine_mod.compileProgram(allocator, bytes.asSlice(), (blk_u_114: {
-        break :blk_u_114 (&engine_options.record);
+        var eng = (blk_catch_88: { break :blk_catch_88 ((engine_mod.compileProgram(allocator, bytes.asSlice(), (blk_u_116: {
+        break :blk_u_116 (&engine_options.record);
 
 }), "")) catch |__ce_88| { _ = &__ce_88; var msg = std.array_list.Managed(u8).init(allocator);
         _ = &msg;
@@ -3469,7 +3539,7 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk_catch_93: { break :blk_catch_93 ((imps.append(imp)) catch |__ce_93| { _ = &__ce_93;  }); });
         }
         _ = build.importers.clearRetainingCapacity();
-        var comp = Compilation{ .engine = (blk_mv_117: { __eng_moved = true; break :blk_mv_117 (blk: { __eng_moved = true; break :blk eng; }); }), .summary = (blk_mv_118: { __summary_moved = true; break :blk_mv_118 (blk: { __summary_moved = true; break :blk summary; }); }), .started_workers = (blk_mv_119: { __workers_moved = true; break :blk_mv_119 (blk: { __workers_moved = true; break :blk workers; }); }), .holds_source_paths = holds_paths, .names_added_to_builtins = added_names, .importers = imps };
+        var comp = Compilation{ .engine = (blk_mv_119: { __eng_moved = true; break :blk_mv_119 (blk: { __eng_moved = true; break :blk eng; }); }), .summary = (blk_mv_120: { __summary_moved = true; break :blk_mv_120 (blk: { __summary_moved = true; break :blk summary; }); }), .started_workers = (blk_mv_121: { __workers_moved = true; break :blk_mv_121 (blk: { __workers_moved = true; break :blk workers; }); }), .holds_source_paths = holds_paths, .names_added_to_builtins = added_names, .importers = imps };
         _ = &comp;
         var __comp_moved = false; _ = &__comp_moved;
         defer if (!__comp_moved) { __comp_moved = true; cp_drop(comp); };
@@ -3477,5 +3547,5 @@ pub fn compile(allocator: std.mem.Allocator, options: *const Options, log: *Log)
             _ = (blk: { if (!__comp_moved) { __comp_moved = true; comp.__cp_deinit(); } break :blk {}; });
             return CompileOutcome{ .Failed = BuildFailed{ .stage = .Any, .is_internal_error = is_internal, .statistics = stats_copy, .has_compilation = true } };
         }
-        return CompileOutcome{ .Ok = (blk_mv_120: { __comp_moved = true; break :blk_mv_120 (blk: { __comp_moved = true; break :blk comp; }); }) };
+        return CompileOutcome{ .Ok = (blk_mv_122: { __comp_moved = true; break :blk_mv_122 (blk: { __comp_moved = true; break :blk comp; }); }) };
 }

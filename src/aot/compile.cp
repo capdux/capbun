@@ -856,12 +856,16 @@ pub struct Build {
             const ep_path = all_paths.items[fi];
             const ep_src = all_sources.items[fi];
             const fid = @as(stage_types.FileId, @intCast(fi));
+            const is_entry = isInEntryPaths(entry_paths.items, ep_path);
+            const is_json_or_db = isJsonOrDbExtension(ep_path);
+            const is_asset = isAssetFile(ep_path, ep_src, is_entry);
+            const is_file_asset = is_asset && !is_json_or_db;
             const mod_paths = stage_types.ModulePaths{
                 display_path: ep_path,
                 public_path: ep_path,
                 diagnostic_path: ep_path,
             };
-            if (ep_src.len > 0) {
+            if (ep_src.len > 0 && !is_file_asset) {
                 stage_file_ids.append(fid) catch {};
                 real_entry_count += 1;
             }
@@ -875,10 +879,16 @@ pub struct Build {
                 parsed: null,
                 code_answers: &[],
             }) catch {};
+            const meta_loader: bind_stage.Loader = if (is_file_asset)
+                .File
+            else if (is_json_or_db)
+                bind_stage.loader_by_path(ep_path)
+            else
+                .Other;
             bind_meta_sources.append(bind_stage.FileMetaSource{
                 paths: mod_paths,
-                loader: .Other,
-                is_data: false,
+                loader: meta_loader,
+                is_data: is_asset,
                 has_source_path: true,
                 byte_count: ep_src.len,
             }) catch {};
@@ -908,8 +918,8 @@ pub struct Build {
                 text: ep_src,
                 origin: .ProgramSource,
                 kind: .EsModule,
-                lowering_kind: if (ep_src.len > 0) .Module else null,
-                is_data: false,
+                lowering_kind: if (ep_src.len > 0 && !is_file_asset) .Module else null,
+                is_data: is_asset,
                 has_source_path: true,
                 is_plugin_module: false,
                 is_plugin_source: false,
@@ -1260,54 +1270,59 @@ pub struct Build {
             if (unit_file_idx < all_sources.items.len && (path_slice.len > 0 || all_sources.items[unit_file_idx].len > 0)) {
                 const resolved_path = if (path_slice.len > 0) path_slice else "main.js";
                 const raw_src = all_sources.items[unit_file_idx];
-                let json_wrapped = std.array_list.Managed(u8).init(_.allocator);
-                defer json_wrapped.deinit();
-                let lower_src: []const u8 = raw_src;
-                if (std.mem.endsWith(u8, resolved_path, ".json")) {
-                    json_wrapped.appendSlice("export default (") catch {};
-                    json_wrapped.appendSlice(raw_src) catch {};
-                    json_wrapped.appendSlice(");") catch {};
-                    lower_src = json_wrapped.items;
-                } else if (std.mem.endsWith(u8, resolved_path, ".sqlite") || std.mem.endsWith(u8, resolved_path, ".db")) {
-                    let merged = database_log.readDatabaseWithLog(resolved_path, raw_src);
-                    defer if (*m := merged) m.~init();
-                    const db_bytes: []const u8 = if (m := merged) m.slice() else raw_src;
-                    const b64_len = std.base64.standard.Encoder.calcSize(db_bytes.len);
-                    let empty_b64: [0]u8 = undefined;
-                    const b64_buf = _.allocator.alloc(u8, b64_len) catch empty_b64[0..0];
-                    defer if (b64_buf.len > 0) _.allocator.free(b64_buf);
-                    if (b64_buf.len == b64_len) {
-                        const b64 = std.base64.standard.Encoder.encode(b64_buf, db_bytes);
-                        json_wrapped.appendSlice("import { Database } from \"bun:sqlite\"; export default Database.deserialize(Buffer.from(\"") catch {};
-                        json_wrapped.appendSlice(b64) catch {};
-                        json_wrapped.appendSlice("\", \"base64\"));") catch {};
+                const is_entry_mod = isInEntryPaths(entry_paths.items, resolved_path);
+                const is_json_or_db = isJsonOrDbExtension(resolved_path);
+                const is_file_asset = !is_json_or_db && isAssetFile(resolved_path, raw_src, is_entry_mod);
+                if (!is_file_asset) {
+                    let json_wrapped = std.array_list.Managed(u8).init(_.allocator);
+                    defer json_wrapped.deinit();
+                    let lower_src: []const u8 = raw_src;
+                    if (std.mem.endsWith(u8, resolved_path, ".json")) {
+                        json_wrapped.appendSlice("export default (") catch {};
+                        json_wrapped.appendSlice(raw_src) catch {};
+                        json_wrapped.appendSlice(");") catch {};
                         lower_src = json_wrapped.items;
+                    } else if (std.mem.endsWith(u8, resolved_path, ".sqlite") || std.mem.endsWith(u8, resolved_path, ".db")) {
+                        let merged = database_log.readDatabaseWithLog(resolved_path, raw_src);
+                        defer if (*m := merged) m.~init();
+                        const db_bytes: []const u8 = if (m := merged) m.slice() else raw_src;
+                        const b64_len = std.base64.standard.Encoder.calcSize(db_bytes.len);
+                        let empty_b64: [0]u8 = undefined;
+                        const b64_buf = _.allocator.alloc(u8, b64_len) catch empty_b64[0..0];
+                        defer if (b64_buf.len > 0) _.allocator.free(b64_buf);
+                        if (b64_buf.len == b64_len) {
+                            const b64 = std.base64.standard.Encoder.encode(b64_buf, db_bytes);
+                            json_wrapped.appendSlice("import { Database } from \"bun:sqlite\"; export default Database.deserialize(Buffer.from(\"") catch {};
+                            json_wrapped.appendSlice(b64) catch {};
+                            json_wrapped.appendSlice("\", \"base64\"));") catch {};
+                            lower_src = json_wrapped.items;
+                        }
                     }
+                    const rd_ptr: (*const ast_lower.ResolvedDeps)? = if (dynamic_test_loads) null else &resolved_deps;
+                    let lm = ast_lower.lowerSourceWithOptions(_.allocator, resolved_path, lower_src, dynamic_test_loads, rd_ptr) catch e => {
+                        let msg = std.array_list.Managed(u8).init(_.allocator);
+                        msg.appendSlice("ast_lower failed for ") catch {};
+                        msg.appendSlice(resolved_path) catch {};
+                        msg.appendSlice(": ") catch {};
+                        msg.appendSlice(@errorName(e)) catch {};
+                        _.diagnostics.addInternalError(InternalError{
+                            stage: @intFromEnum(Stage.Lower),
+                            message: move msg,
+                        }) catch {};
+                        fn_src_buf.deinit();
+                        mod_path.deinit();
+                        mod_i += 1;
+                        continue;
+                    };
+                    if (emit_fn_source) {
+                        fn_src_buf.appendSlice(lower_src) catch {};
+                    }
+                    const extra_fns = lm.functions.items.len;
+                    const fn_base = @as(u32, @intCast(output.program.function_count));
+                    output.program.function_count += 1 + extra_fns;
+                    body_fn_val = fn_base;
+                    lowered_mod = move lm;
                 }
-                const rd_ptr: (*const ast_lower.ResolvedDeps)? = if (dynamic_test_loads) null else &resolved_deps;
-                let lm = ast_lower.lowerSourceWithOptions(_.allocator, resolved_path, lower_src, dynamic_test_loads, rd_ptr) catch e => {
-                    let msg = std.array_list.Managed(u8).init(_.allocator);
-                    msg.appendSlice("ast_lower failed for ") catch {};
-                    msg.appendSlice(resolved_path) catch {};
-                    msg.appendSlice(": ") catch {};
-                    msg.appendSlice(@errorName(e)) catch {};
-                    _.diagnostics.addInternalError(InternalError{
-                        stage: @intFromEnum(Stage.Lower),
-                        message: move msg,
-                    }) catch {};
-                    fn_src_buf.deinit();
-                    mod_path.deinit();
-                    mod_i += 1;
-                    continue;
-                };
-                if (emit_fn_source) {
-                    fn_src_buf.appendSlice(lower_src) catch {};
-                }
-                const extra_fns = lm.functions.items.len;
-                const fn_base = @as(u32, @intCast(output.program.function_count));
-                output.program.function_count += 1 + extra_fns;
-                body_fn_val = fn_base;
-                lowered_mod = move lm;
             }
             output.program.modules.ensureUnusedCapacity(1) catch {
                 if (*lm := lowered_mod) lm.~init();
@@ -2094,6 +2109,65 @@ fn isExternalSpec(externals: *const options_mod.Externals!, spec: []const u8): b
     return false;
 }
 
+fn isKnownCodeExtension(file_path: []const u8): bool {
+    const ext = std.fs.path.extension(file_path);
+    return std.mem.eql(u8, ext, ".js")
+        || std.mem.eql(u8, ext, ".mjs")
+        || std.mem.eql(u8, ext, ".cjs")
+        || std.mem.eql(u8, ext, ".jsx")
+        || std.mem.eql(u8, ext, ".ts")
+        || std.mem.eql(u8, ext, ".mts")
+        || std.mem.eql(u8, ext, ".cts")
+        || std.mem.eql(u8, ext, ".tsx");
+}
+
+fn isJsonOrDbExtension(file_path: []const u8): bool {
+    return std.mem.endsWith(u8, file_path, ".json")
+        || std.mem.endsWith(u8, file_path, ".sqlite")
+        || std.mem.endsWith(u8, file_path, ".db");
+}
+
+fn isKnownDataExtension(file_path: []const u8): bool {
+    const ext = std.fs.path.extension(file_path);
+    return std.mem.eql(u8, ext, ".json")
+        || std.mem.eql(u8, ext, ".sqlite")
+        || std.mem.eql(u8, ext, ".db")
+        || std.mem.eql(u8, ext, ".wasm")
+        || std.mem.eql(u8, ext, ".node")
+        || std.mem.eql(u8, ext, ".txt")
+        || std.mem.eql(u8, ext, ".html")
+        || std.mem.eql(u8, ext, ".htm");
+}
+
+fn isBinaryNonText(bytes: []const u8): bool {
+    if (bytes.len == 0) return false;
+    let has_ascii_code = false;
+    for (b of bytes) {
+        if (b == 0) return true;
+        if (b >= 0x20 && b <= 0x7E) {
+            has_ascii_code = true;
+        }
+    }
+    return !has_ascii_code;
+}
+
+fn isAssetFile(file_path: []const u8, src: []const u8, is_entry_point: bool): bool {
+    if (isKnownDataExtension(file_path)) return true;
+    if (isKnownCodeExtension(file_path)) return false;
+    // Unknown extension (e.g. tool.unknown): runs as TS/JS only as an entry point;
+    // when imported/required by another module, treat it as a `file` asset.
+    if (!is_entry_point) return true;
+    // Entry point with unknown or no extension: carry unparsed as an asset if binary/non-text.
+    return isBinaryNonText(src);
+}
+
+fn isInEntryPaths(entry_paths: []const []const u8, file_path: []const u8): bool {
+    for (ep of entry_paths) {
+        if (std.mem.eql(u8, ep, file_path)) return true;
+    }
+    return false;
+}
+
 fn discoverModulesDFS(
     allocator: std.mem.Allocator,
     entry_paths: []const []const u8,
@@ -2117,13 +2191,14 @@ fn discoverModulesDFS(
             all_sources.append("") catch {};
             continue;
         }
-        discoverVisitDFS(allocator, ep, module_resolver, *visited, all_paths, all_sources, owned_paths, resolved_deps, externals, diagnostics);
+        discoverVisitDFS(allocator, ep, true, module_resolver, *visited, all_paths, all_sources, owned_paths, resolved_deps, externals, diagnostics);
     }
 }
 
 fn discoverVisitDFS(
     allocator: std.mem.Allocator,
     file_path: []const u8,
+    is_entry_point: bool,
     module_resolver: ModuleResolver?,
     visited: *std.StringHashMap([]const u8),
     all_paths: *std.array_list.Managed([]const u8),
@@ -2137,18 +2212,19 @@ fn discoverVisitDFS(
     visited.put(file_path, file_path) catch return;
 
     const src = ast_lower.readEntrySource(allocator, file_path);
-    const is_data_file = std.mem.endsWith(u8, file_path, ".json")
-        || std.mem.endsWith(u8, file_path, ".sqlite")
-        || std.mem.endsWith(u8, file_path, ".db");
-    if (src.len > 0 && !is_data_file) {
+    const is_asset = isAssetFile(file_path, src, is_entry_point);
+    if (src.len > 0 && !is_asset) {
         if (specs_res := scanModuleImports(allocator, src) catch null) {
             let specs = move specs_res;
             defer specs.deinit();
 
             for (spec of specs.items) {
                 if (resolved := resolveModulePath(allocator, file_path, spec, module_resolver)) {
+                    const dep_is_file_asset = !isJsonOrDbExtension(resolved) && isAssetFile(resolved, "", false);
                     if (existing := visited.get(resolved)) {
-                        resolved_deps.put(file_path, spec, existing) catch {};
+                        if (!dep_is_file_asset) {
+                            resolved_deps.put(file_path, spec, existing) catch {};
+                        }
                         allocator.free(resolved);
                         continue;
                     }
@@ -2156,8 +2232,10 @@ fn discoverVisitDFS(
                         allocator.free(resolved);
                         continue;
                     };
-                    resolved_deps.put(file_path, spec, resolved) catch {};
-                    discoverVisitDFS(allocator, resolved, module_resolver, visited, all_paths, all_sources, owned_paths, resolved_deps, externals, diagnostics);
+                    if (!dep_is_file_asset) {
+                        resolved_deps.put(file_path, spec, resolved) catch {};
+                    }
+                    discoverVisitDFS(allocator, resolved, false, module_resolver, visited, all_paths, all_sources, owned_paths, resolved_deps, externals, diagnostics);
                 } else if ((isRelativeSpec(spec) || std.mem.startsWith(u8, spec, "/")) && !isExternalSpec(externals, spec)) {
                     let msg_text = std.array_list.Managed(u8).init(allocator);
                     msg_text.appendSlice("Could not resolve: \"") catch {};
