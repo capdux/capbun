@@ -438,6 +438,20 @@ size_t ${controller}::estimatedSize(JSCell* cell, JSC::VM& vm) {
     return Base::estimatedSize(cell, vm) + ${controller}::memoryCost(uncheckedDowncast<${controller}>(cell)->wrapped());
 }
 
+JSC_DECLARE_HOST_FUNCTION(${controller}__write);
+JSC_DEFINE_HOST_FUNCTION(${controller}__write, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame *callFrame))
+{
+    auto& vm = lexicalGlobalObject->vm();
+    auto scope = DECLARE_THROW_SCOPE(vm);
+    Zig::GlobalObject* globalObject = reinterpret_cast<Zig::GlobalObject*>(lexicalGlobalObject);
+    WebCore::${controller}* controller = dynamicDowncast<WebCore::${controller}>(callFrame->thisValue());
+    if (!controller) {
+        scope.throwException(globalObject, JSC::createTypeError(globalObject, "Expected this to be instanceof ReadableSinkController"_s));
+        return JSC::JSValue::encode(JSC::jsUndefined());
+    }
+    return ${name}__write(lexicalGlobalObject, callFrame);
+}
+
 JSC_DECLARE_HOST_FUNCTION(${controller}__close);
 JSC_DEFINE_HOST_FUNCTION(${controller}__close, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame *callFrame))
 {
@@ -622,8 +636,8 @@ const ClassInfo ${className}::s_info = { "${name}"_s, &Base::s_info, nullptr, nu
 const ClassInfo ${constructor}::s_info = { "${name}"_s, &Base::s_info, nullptr, nullptr, CREATE_METHOD_TABLE(${constructor}) };
 
 
-const ClassInfo ${controllerPrototypeName}::s_info = { "${controllerName}"_s, &Base::s_info, &${controllerPrototypeName}Table, nullptr, CREATE_METHOD_TABLE(${controllerPrototypeName}) };
-const ClassInfo ${controller}::s_info = { "${controllerName}"_s, &Base::s_info, nullptr, nullptr, CREATE_METHOD_TABLE(${controller}) };
+const ClassInfo ${controllerPrototypeName}::s_info = { "ReadableSinkController"_s, &Base::s_info, &${controllerPrototypeName}Table, nullptr, CREATE_METHOD_TABLE(${controllerPrototypeName}) };
+const ClassInfo ${controller}::s_info = { "ReadableSinkController"_s, &Base::s_info, nullptr, nullptr, CREATE_METHOD_TABLE(${controller}) };
 
 ${className}::~${className}()
 {
@@ -1102,7 +1116,7 @@ function lutInput() {
     flush        ${`${name}__flush`.padEnd(protopad + 4)}  ReadOnly|DontDelete|Function 1
     end          ${`${controller}__end`.padEnd(protopad + 4)}  ReadOnly|DontDelete|Function 0
     start        ${`${name}__start`.padEnd(protopad + 4)}  ReadOnly|DontDelete|Function 1
-    write        ${`${name}__write`.padEnd(protopad + 4)}  ReadOnly|DontDelete|Function 1
+    write        ${`${controller}__write`.padEnd(protopad + 4)}  ReadOnly|DontDelete|Function 1
 @end
 */
 `;
