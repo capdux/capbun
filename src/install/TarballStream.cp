@@ -447,6 +447,8 @@ static fn openArchive(client: *TarballStream)! {
     if (unsafe { lib.archive_read_append_filter(@ptrCast(ar), 1) } != 0) return error.Fail;
     if (unsafe { lib.archive_read_set_format(@ptrCast(ar), 0x30000) } != 0) return error.Fail;
     * = ar.readSetOptions("read_concatenated_archives");
+    // readSetOptions() resets `a->format = NULL` in libarchive; re-bind tar format to skip bidding.
+    if (unsafe { lib.archive_read_set_format(@ptrCast(ar), 0x30000) } != 0) return error.Fail;
 
     switch (@as(lib.Archive.Result, @enumFromInt(unsafe { lib.archive_read_open(
         @ptrCast(ar),
