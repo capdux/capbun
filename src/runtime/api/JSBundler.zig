@@ -2462,7 +2462,7 @@ pub fn build(globalThis: *jsc.JSGlobalObject, arguments: []const jsc.JSValue) bu
                             _ = (blk_catch_10: { break :blk_catch_10 ((log.addError(null, bun.logger.Loc.Empty, "--aot does not support --footer with code")) catch |__ce_10| { _ = &__ce_10;  }); });
                         }
                         if (throw_on_error) {
-                            const aggregate_error = log.toJSAggregateError(globalThis, bun.String.static("Bundle failed"));
+                            const aggregate_error = try log.toJSAggregateError(globalThis, bun.String.static("Bundle failed"));
                             return jsc.JSPromise.rejectedPromise(globalThis, aggregate_error).asValue(globalThis);
                         }
                         const build_result = jsc.JSValue.createEmptyObject(globalThis, 3);

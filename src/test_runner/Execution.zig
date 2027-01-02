@@ -160,6 +160,7 @@ pub fn __cp_deinit(self: *GroupEndGuard) void {
 pub const ExecutionFlakyAttempt = struct {
     result: Result,
     elapsed_ns: u64,
+    assertions: u32 = 0,
 };
 
 pub const InitExecutionSequenceConfig = struct {
@@ -441,7 +442,7 @@ pub fn advanceSequence(self: *Execution, sequence: *ExecutionSequence, group: *C
             if ((test_failed and (sequence.remaining_retry_count > 0))) {
                 if ((sequence.flaky_attempt_count < ExecutionSequence.MAX_FLAKY_ATTEMPTS)) {
                     const elapsed_ns: u64 = (if (sequence.started_at.eql((&.epoch))) 0 else sequence.started_at.sinceNow(.force_real_time));
-                    sequence.flaky_attempts_buf[@as(usize, @intCast(sequence.flaky_attempt_count))] = ExecutionFlakyAttempt{ .result = sequence.result, .elapsed_ns = elapsed_ns };
+                    sequence.flaky_attempts_buf[@as(usize, @intCast(sequence.flaky_attempt_count))] = ExecutionFlakyAttempt{ .result = sequence.result, .elapsed_ns = elapsed_ns, .assertions = sequence.expect_call_count };
                     sequence.flaky_attempt_count = (sequence.flaky_attempt_count + 1);
                 }
                 sequence.remaining_retry_count = (sequence.remaining_retry_count - 1);

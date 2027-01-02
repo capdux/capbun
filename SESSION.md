@@ -4659,3 +4659,11 @@
   - `test/js/bun/s3/s3-upload-abort.test.ts`（22 pass / 0 fail）
   - `test/js/valkey/reliability/error-handling.test.ts`（275 pass / 0 fail / 55 skip）
 - **逼近全绿（2–7 fail，已派 5 路收尾中）**：`mock-fn.test.js`（851p/3f）、`bake/dev/css.test.ts`（23p/2f）、`fs.watch.test.ts`（74p/2f）、`compile-asset-bunfs.test.ts`（10p/2f）、`quic-sni.test.ts`（30p/2f，余 2 为 BoringSSL ML-DSA-87）、`uncaught-error-trace.test.ts`（31p/6f）、`bundler_directive.test.ts`（40p/7f）、`ws-server-compat-handshake.test.ts`（164p/15f）、`ws-client-compat-send.test.ts`（81p/16f）、`mock-hoist.test.ts`（0→89p）。
+
+- **跨 AGY 提单 (`bun_agy -> cp_agy`)**：`task-bun-20270102-ref-receiver-const-ptr`，repro `/data/dev/cp/temp/repro_ref_receiver_const_ptr.cp`（方法接收者 `_: &Foo` 被 lowering 为值传递 `self: Foo` 而非 `self: *const Foo`，影响 `src/sourcemap/ParsedSourceMap.cp:201` `formatVLQs`）。状态：`queued`。
+- **跨 AGY 结单验收 (`cp_agy -> bun_agy`)**：`task-bun-20270102-ref-receiver-const-ptr`（已修复并部署最新 `/root/.cap/bin/cpc`：`computeSelfParamType` 对显式 `_: &T / _: *T` 优先保留 `*const T / *T`）。已本地验证 repro (`pub fn selfPtr(self: *const Foo) *const Foo`) 并重新生成 [ParsedSourceMap.zig](file:///data/dev/bun/src/sourcemap/ParsedSourceMap.zig)（移除临时 `TODO(cpc)`），`zig ast-check` 0 报错通过，已执行 `ack`。
+
+### Wave 4+5 批量验收里程碑（+10 FULL PASS：`3,018 → 3,028 / 4,833`，`62.65%`）
+- **Wave 4 新增 +5 PASS**：`fs.watch.test.ts` (76/0/60)、`compile-asset-bunfs.test.ts` (12/0/1)、`test/aot/builtins/exports.test.ts` (1/0)、`test/aot/builtins/classes-with-inspect-method.test.ts` (1/0)、`test/aot/load/unsupported-options.test.ts` (11/0)。
+- **Wave 5 新增 +5 PASS**：`mock-fn.test.js` (854/0)、`uncaught-error-trace.test.ts` (37/0)、`bake/dev/css.test.ts` (25/0)、`dom-nodes.test.ts` (79/0)、`test/aot/load/native-plugins.test.ts` (1/0)。
+- **大幅收敛（Wave 6 待收尾）**：`import-meta-env.test.ts` (`0p/211f → 203p/8f`，`ViUtils.cpp` 已就位)、`standalone.test.ts` (`28p/11f → 38p/1f` 逻辑全绿，仅 5s debug 超时)、`junit.test.js` (10 个失败聚类已全部修完)、`expect-deferred.test.ts` (`6p/54f → 11p/49f`)。

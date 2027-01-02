@@ -1265,6 +1265,9 @@ for (cp_iter_slice(list.items(.original))) |orig| {
                                 }
                                 if (found) |point| {
                                     _ = &point;
+                                    if ((point.generated.lines.zeroBased() != line_zb)) {
+                                        continue;
+                                    }
                                     if ((point.original.lines.zeroBased() < 0)) {
                                         continue;
                                     }
@@ -1374,6 +1377,9 @@ for (cp_iter_slice(list.items(.original))) |orig| {
                             }
                             if (found) |point| {
                                 _ = &point;
+                                if ((point.generated.lines.zeroBased() != line_zb)) {
+                                    continue;
+                                }
                                 if ((point.original.lines.zeroBased() < 0)) {
                                     continue;
                                 }
@@ -1490,7 +1496,6 @@ pub fn findExecutedLines(globalThis: *bun.jsc.JSGlobalObject, source_url_ptr: *c
     }
     
 pub fn compute(source_contents: []const u8, source_id: i32, source_url: bun.jsc.ZigString.Slice, content_hash: u64, content_len: usize) ByteRangeMapping {
-            const vm: *bun.jsc.VirtualMachine = bun.jsc.VirtualMachine.get();
             var source_ids = SourceIDList{  };
             _ = &source_ids;
             _ = bun.handleOom(source_ids.append(bun.default_allocator, source_id));
@@ -1501,7 +1506,7 @@ pub fn compute(source_contents: []const u8, source_id: i32, source_url: bun.jsc.
             var class_starts = bun.handleOom(Bitset.initEmpty(bun.default_allocator, source_contents.len));
             _ = &class_starts;
             _ = computeSourceMasks(bun.default_allocator, source_contents, (&skip_offsets), (&all_braces), (&class_starts));
-            return ByteRangeMapping{ .line_offset_table = LineOffsetTable.generate(vm.allocator, source_contents, 0), .source_id = source_id, .source_url = source_url, .source_ids = source_ids, .content_hash = content_hash, .content_len = content_len, .skip_offsets = skip_offsets, .all_braces = all_braces, .class_starts = class_starts };
+            return ByteRangeMapping{ .line_offset_table = LineOffsetTable.generate(bun.default_allocator, source_contents, 0), .source_id = source_id, .source_url = source_url, .source_ids = source_ids, .content_hash = content_hash, .content_len = content_len, .skip_offsets = skip_offsets, .all_braces = all_braces, .class_starts = class_starts };
     }
     pub const HashMap = ByteRangeMappingHashMap;
 };

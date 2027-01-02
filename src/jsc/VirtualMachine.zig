@@ -129,6 +129,20 @@ pub const Lifecycle = enum(u8) {
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
+pub const CancelHotRunTimers = enum(u8) {
+    none,
+    intervals,
+    all,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
+};
+
+pub const StringTooLongError = error{
+    StringTooLong,
+};
+
 pub const IpcMode = enum(u8) {
     advanced,
     json,
@@ -677,6 +691,7 @@ dev_server_bundles: u32 = 0,
 did_look_for_server: bool = false,
 lifecycle: Lifecycle = .running,
 hot_run_failed: bool = false,
+timers_ran_after_error: bool = false,
 pub const VMHolder = struct {
     pub threadlocal var vm: ?*VirtualMachine = null;
     pub threadlocal var cached_global_object: ?*JSGlobalObject = null;
@@ -1195,7 +1210,7 @@ pub fn hasWorkLeft(vm: *const VirtualMachine) bool {
 }
 
 pub fn hasWorkLeftBesides(vm: *const VirtualMachine, refs: u32) bool {
-        return ((((vm.isEventLoopAliveDespiteErrors() or (vm.dev_server_bundles > 0)) or (vm.pending_unref_counter > @as(i32, @intCast(refs)))) or Bun__hasDeferredWorkNotKeepingEventLoopAlive(vm.global)) or vm.timer.hasProgramTimer());
+        return (((((vm.event_loop.hasAwaitedExits() or vm.isEventLoopAliveDespiteErrors()) or (vm.dev_server_bundles > 0)) or (vm.pending_unref_counter > @as(i32, @intCast(refs)))) or Bun__hasDeferredWorkNotKeepingEventLoopAlive(vm.global)) or vm.timer.hasProgramTimer());
 }
 
 pub fn beginShutdown(client: *VirtualMachine) void {
@@ -1642,10 +1657,17 @@ if ((client.pending_internal_promise_reported_at != client.hot_reload_counter)) 
         }
         _ = jsc.API.cron.CronJob.clearAllForVM(client, .reload);
         _ = (blk_catch_18: { break :blk_catch_18 ((client.global.reload()) catch |__ce_18| { _ = &__ce_18; @panic("Failed to reload"); }); });
-        client.hot_reload_counter = (client.hot_reload_counter + 1);
+        const timers_ran = (client.timers_ran_after_error or Environment.isWindows);
+        client.timers_ran_after_error = false;
+        const cancel: CancelHotRunTimers = (if ((client.unhandled_error_counter == 0)) .none else brk: {
+        client.hot_run_failed = true;
+        client.exit_handler.exit_code = 0;
+        break :brk (if (timers_ran) .intervals else .all);
+});
         client.unhandled_error_counter = 0;
         client.exit_on_uncaught_exception = false;
-        client.hot_run_failed = false;
+        _ = client.timer.endHotRun(client, cancel);
+        client.hot_reload_counter = (client.hot_reload_counter + 1);
         if (client.debugger) |dbg| {
             _ = &dbg;
             if ((dbg.wait_for_connection != .off)) {
@@ -1743,7 +1765,7 @@ pub fn onBeforeExit(client: *VirtualMachine) void {
                         break;
                     }
                 }
-                if ((client.unhandled_error_counter > 0)) {
+                if (((client.unhandled_error_counter > 0) or client.hot_run_failed)) {
                     if ((client.hot_reload == .none)) {
                         client.exit_on_uncaught_exception = true;
                     }
@@ -2283,11 +2305,11 @@ pub fn clearRefString(_: *anyopaque, ref_string: *jsc.RefString) void {
         _ = VirtualMachine.get().ref_strings.remove(ref_string.hash);
 }
 
-pub fn refCountedResolvedSource(client: *VirtualMachine, code: []const u8, specifier: bun.String, source_url: []const u8, hash_: ?u32, comptime add_double_ref: bool) ResolvedSource {
+pub fn refCountedResolvedSource(client: *VirtualMachine, code: []const u8, specifier: bun.String, source_url: []const u8, hash_: ?u32, comptime add_double_ref: bool) StringTooLongError!ResolvedSource {
         if ((code.len == 0)) {
             return ResolvedSource{ .source_code = bun.String.init(""), .specifier = specifier, .source_url = specifier.createIfDifferent(source_url), .allocator = null, .source_code_needs_deref = false };
         }
-        var source = client.refCountedString(code, hash_, (!add_double_ref));
+        var source = try client.refCountedString(code, hash_, (!add_double_ref));
         _ = &source;
         if (add_double_ref) {
             _ = source.ref();
@@ -2296,7 +2318,7 @@ pub fn refCountedResolvedSource(client: *VirtualMachine, code: []const u8, speci
         return ResolvedSource{ .source_code = bun.String.init(source.@"impl"), .specifier = specifier, .source_url = specifier.createIfDifferent(source_url), .allocator = source, .source_code_needs_deref = false };
 }
 
-pub fn refCountedStringWithWasNew(client: *VirtualMachine, was_new: *bool, input_: []const u8, hash_: ?u32, comptime dupe: bool) *jsc.RefString {
+pub fn refCountedStringWithWasNew(client: *VirtualMachine, was_new: *bool, input_: []const u8, hash_: ?u32, comptime dupe: bool) StringTooLongError!*jsc.RefString {
         _ = jsc.markBinding(@src());
         _ = bun.assert((input_.len > 0));
         const hash = ((hash_) orelse (jsc.RefString.computeHash(input_)));
@@ -2305,6 +2327,14 @@ pub fn refCountedStringWithWasNew(client: *VirtualMachine, was_new: *bool, input
         _ = &_mutex_guard;
         var ___mutex_guard_moved = false; _ = &___mutex_guard_moved;
         defer if (!___mutex_guard_moved) { ___mutex_guard_moved = true; cp_drop(_mutex_guard); };
+        if (client.ref_strings.get(hash)) |existing| {
+            _ = &existing;
+            was_new.* = false;
+            return existing;
+        }
+        if ((input_.len > bun.String.max_length())) {
+            return error.StringTooLong;
+        }
         const entry = ((client.ref_strings.getOrPut(hash)) catch unreachable);
         if ((!entry.found_existing)) {
             const input = (if (comptime dupe) (blk_u_21: {
@@ -2331,7 +2361,7 @@ pub fn freeRefString(str: *jsc.RefString, _: *anyopaque, _: u32) callconv(.c) vo
         _ = str.deinit();
 }
 
-pub fn refCountedString(client: *VirtualMachine, input_: []const u8, hash_: ?u32, comptime dupe: bool) *jsc.RefString {
+pub fn refCountedString(client: *VirtualMachine, input_: []const u8, hash_: ?u32, comptime dupe: bool) StringTooLongError!*jsc.RefString {
         _ = bun.assert((input_.len > 0));
         var _was_new = false;
         _ = &_was_new;
@@ -3698,6 +3728,8 @@ pub fn printStackTrace(comptime Writer: type, writer: Writer, trace: ZigStackTra
             _ = &vm;
             const origin: ?*const URL = (if (vm.is_from_devserver) (&vm.origin) else null);
             const dir = vm.transpiler.fs.top_level_dir;
+            var has_frame_of_throw = false;
+            _ = &has_frame_of_throw;
             for (cp_iter_slice(stack)) |frame| {
                 _ = &frame;
                 const file_slice = frame.source_url.toUTF8(bun.default_allocator);
@@ -3716,6 +3748,10 @@ pub fn printStackTrace(comptime Writer: type, writer: Writer, trace: ZigStackTra
                     continue;
                 }
                 const has_name = (std.fmt.count("{f}", .{ frame.nameFormatter(false) }) > 0);
+                if ((frame.is_of_throw and (!has_frame_of_throw))) {
+                    has_frame_of_throw = true;
+                    _ = try writer.writeAll((comptime Output.prettyFmt("<r>    <d>thrown from:<r>\n", allow_ansi_colors)));
+                }
                 if ((has_name and (!frame.position.isInvalid()))) {
                     _ = try writer.print((comptime Output.prettyFmt("<r>      <d>at <r>{f}<d> (<r>{f}<d>)<r>\n", allow_ansi_colors)), .{ frame.nameFormatter(allow_ansi_colors), frame.sourceURLFormatter(dir, origin, false, allow_ansi_colors) });
                 } else {
@@ -3946,7 +3982,7 @@ pub fn remapZigException(client: *VirtualMachine, exception: *ZigException, erro
             _ = &fi;
             while ((fi < frames.len)) : (fi = (fi + 1)) {
                 const frame = (&frames[@as(usize, @intCast(fi))]);
-                if (((((((frame.source_url.hasPrefixComptime("bun:") or frame.source_url.hasPrefixComptime("node:")) or frame.source_url.isEmpty()) or frame.source_url.eqlComptime("native")) or frame.source_url.eqlComptime("unknown")) or frame.source_url.eqlComptime("[unknown]")) or frame.source_url.hasPrefixComptime("[source:"))) {
+                if ((!frame.hasSource())) {
                     top_frame_is_builtin = true;
                     continue;
                 }
@@ -3960,6 +3996,7 @@ pub fn remapZigException(client: *VirtualMachine, exception: *ZigException, erro
         if (top.source_url.eqlComptime("[repl]")) {
             enable_source_code_preview = false;
         }
+        const shows_first_frame = (enable_source_code_preview and (!(client.hide_bun_stackframes and frames[0].isInBuiltinModule())));
         var top_source_url = top.source_url.toUTF8(bun.default_allocator);
         _ = &top_source_url;
         var _top_url_guard = DeinitGuard(*ZigString.Slice){ .val = (&top_source_url) };
@@ -4006,7 +4043,7 @@ pub fn remapZigException(client: *VirtualMachine, exception: *ZigException, erro
             must_reset_parser_arena_later.* = true;
             break :code original_source.source_code.toUTF8(bun.default_allocator);
 };
-            if ((enable_source_code_preview and (code.len == 0))) {
+            if ((shows_first_frame and (code.len == 0))) {
                 _ = exception.collectSourceLines(error_instance, client.global);
             }
             if ((code.len > 0)) {
@@ -4043,7 +4080,7 @@ pub fn remapZigException(client: *VirtualMachine, exception: *ZigException, erro
                 exception.stack.source_lines_len = @as(u8, @truncate(lines.len));
             }
         } else {
-            if (enable_source_code_preview) {
+            if (shows_first_frame) {
                 _ = exception.collectSourceLines(error_instance, client.global);
             }
         }
@@ -4081,6 +4118,7 @@ pub fn remapZigException(client: *VirtualMachine, exception: *ZigException, erro
                 }
             }
         }
+        _ = exception.stack.leaveOutRepeatedFrames();
 }
 
 pub fn printExternallyRemappedZigException(client: *VirtualMachine, zig_exception: *ZigException, formatter: ?*ConsoleObject.Formatter, comptime Writer: type, writer: Writer, comptime allow_side_effects: bool, comptime allow_ansi_color: bool) !void {
@@ -4245,7 +4283,7 @@ pub fn printErrorInstance(client: *VirtualMachine, comptime mode: PrintErrorMode
                 _ = &frame_idx;
                 while ((frame_idx < stack_frames.len)) : (frame_idx = (frame_idx + 1)) {
                     const frame = (&stack_frames[@as(usize, @intCast(frame_idx))]);
-                    if (((frame.position.isInvalid() or frame.source_url.hasPrefixComptime("bun:")) or frame.source_url.hasPrefixComptime("node:"))) {
+                    if ((frame.position.isInvalid() or (!frame.hasSource()))) {
                         continue;
                     }
                     top_frame = (blk_u_50: {

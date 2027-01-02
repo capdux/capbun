@@ -137,7 +137,10 @@ pub struct Settled {
             switch (any_p.status()) {
                 .pending => return SettledOrPending.pendingVal(promise_val),
                 .fulfilled => return SettledOrPending.settledVal(Settled.fulfilled(any_p.result(vm))),
-                .rejected => return SettledOrPending.settledVal(Settled.rejected(any_p.result(vm))),
+                .rejected => {
+                    any_p.setHandled(vm);
+                    return SettledOrPending.settledVal(Settled.rejected(any_p.result(vm)));
+                },
             }
         }
         return SettledOrPending.settledVal(Settled.notAPromise());
@@ -765,7 +768,7 @@ fn expectPollMatcher(expect: *!?, global: *JSGlobalObject, call: *const MatcherC
         add_fn(expect, 1);
     }
     const question = Question{ asked: Asked.poll, who: .js_undefined, what: .js_undefined };
-    const ctx = StartPollingCtx{ expect: expect, global: global, call: call };
+    let ctx = StartPollingCtx{ expect: expect, global: global, call: call };
     const polling_val = Pass.once(global, question, unsafe { &ctx as *!? }, startPollingTrampoline)?;
     if (any_p := polling_val.asAnyPromise()) {
         let p = any_p;
@@ -812,14 +815,14 @@ fn expectStartPolling(expect: *!?, global: *JSGlobalObject, call: *const Matcher
     const check_args: [2]JSValue = [expect_copy, attempted_call];
     const check_fn = privateFunction(global, Bun__ExpectDeferred__checkPolled);
     const check_bound = unsafe {
-        Bun__ExpectDeferred__bindFunction(global, check_fn, .js_undefined, &check_args[0], 2, false)
+        Bun__ExpectDeferred__bindFunction(global, check_fn, .js_undefined, check_args[0..].ptr, 2, false)
     };
     if (check_bound == .zero) return error.JSError;
 
     const attempt_args: [2]JSValue = [func_val, check_bound];
     const poll_fn = privateFunction(global, Bun__ExpectDeferred__pollOnce);
     const attempt_bound = unsafe {
-        Bun__ExpectDeferred__bindFunction(global, poll_fn, .js_undefined, &attempt_args[0], 2, false)
+        Bun__ExpectDeferred__bindFunction(global, poll_fn, .js_undefined, attempt_args[0..].ptr, 2, false)
     };
     if (attempt_bound == .zero) return error.JSError;
 
@@ -850,7 +853,11 @@ fn runPollLoopJS(global: *JSGlobalObject, attempt: JSValue, interval_ms: i32, ti
         "    step();" ++
         "  });" ++
         "})";
-    const func_val = global.eval(bun.String.static(eval_src))?;
+    const eval_fn = (global.toJSValue().get(global, "eval")?) ?? return error.JSError;
+    let src_str = bun.String.static(eval_src);
+    const src_val = src_str.toJS(global)?;
+    const eval_args: [1]JSValue = [src_val];
+    const func_val = eval_fn.call(global, .js_undefined, eval_args[0..1])?;
     const args: [3]JSValue = [attempt, JSValue.jsNumberFromInt32(interval_ms), JSValue.jsNumberFromInt32(timeout_ms)];
     return func_val.call(global, .js_undefined, args[0..3]);
 }
@@ -881,7 +888,7 @@ fn expectCallMatcherOnPromise(expect: *!?, global: *JSGlobalObject, call: *const
             const returned = received.call(global, .js_undefined, [])?;
             promise = promiseToAwait(global, returned)?;
         }
-        const stored: JSValue = if (promise != .zero) promise else .js_null;
+        const stored: JSValue = if (promise != .zero) promise else .null;
         if (setter := registered_hooks.resultValueSet) {
             setter(this_val, global, stored);
         }

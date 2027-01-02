@@ -1,4 +1,5 @@
 #include "root.h"
+#include <JavaScriptCore/FunctionPrototype.h>
 #include "ModuleGraph.h"
 
 #include "BunClientData.h"

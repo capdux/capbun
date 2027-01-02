@@ -2671,6 +2671,7 @@ pub union(Tag) Data {
                     tag: tag_val,
                     parts: el.parts,
                     head: el.head,
+                    head_loc: el.head_loc,
                 });
                 return { e_template: item };
             },

@@ -8,6 +8,7 @@ import SnapshotsModule from "./snapshot.zig";
 const Snapshots = SnapshotsModule.Snapshots;
 
 import expect from "./expect.zig";
+import dom_format from "../runtime/test_runner/dom_format.zig";
 const Expect = expect.Expect;
 const ExpectTypeOf = expect.ExpectTypeOf;
 
@@ -422,6 +423,49 @@ pub struct on_unhandled_rejection {
                     }
                 }
             }
+
+            const prev_cb = jsc_vm.on_print_error_zig_exception;
+            const prev_ctx = jsc_vm.on_print_error_zig_exception_ctx;
+            if (reporter := buntest.reporter) {
+                if (junit := reporter.reporters.junit) {
+                    const is_unhandled_between = buntest.phase == .collection || buntest.phase == .done || current_state_data == .start;
+                    if (is_unhandled_between) {
+                        if (prev_cb != null) {
+                            buntest.onUncaughtException(globalObject, rejection, true, current_state_data);
+                        } else {
+                            let local_failure: CommandLineReporterModule.JunitFailure = {};
+                            defer local_failure.deinit(bun.default_allocator);
+                            jsc_vm.on_print_error_zig_exception = CommandLineReporterModule.JunitReporter.recordIntoFailureCb;
+                            jsc_vm.on_print_error_zig_exception_ctx = unsafe { &local_failure };
+                            buntest.onUncaughtException(globalObject, rejection, true, current_state_data);
+                            jsc_vm.on_print_error_zig_exception = prev_cb;
+                            jsc_vm.on_print_error_zig_exception_ctx = prev_ctx;
+                            if (local_failure.name.items.len == 0 && local_failure.message.items.len == 0 && local_failure.body.items.len == 0) {
+                                * = local_failure.recordLogMessage(bun.default_allocator, rejection);
+                            }
+                            let file_path: []const u8 = "";
+                            if (runner := Jest.runner) {
+                                file_path = runner.files.get(buntest.file_id).source.path.text;
+                            }
+                            reporter.recordUnhandledError(file_path, &local_failure);
+                        }
+                    } else {
+                        const prev_uncaught = junit.next_failure_uncaught;
+                        junit.next_failure_uncaught = true;
+                        buntest.onUncaughtException(globalObject, rejection, true, current_state_data);
+                        junit.next_failure_uncaught = prev_uncaught;
+                        jsc_vm.on_print_error_zig_exception = prev_cb;
+                        jsc_vm.on_print_error_zig_exception_ctx = prev_ctx;
+                    }
+                    if (current_state_data == .collection) return;
+                    buntest.addResult(current_state_data);
+                    let weak = buntest_strong.cloneWeak();
+                    defer weak.deinit();
+                    bun_test.BunTest.runNextTick(weak, globalObject, current_state_data);
+                    return;
+                }
+            }
+
             buntest.onUncaughtException(globalObject, rejection, true, current_state_data);
             if (current_state_data == .collection) return;
             buntest.addResult(current_state_data);
@@ -468,7 +512,7 @@ fn formatSingleLine(globalThis: *JSGlobalObject, list: *std.array_list.Managed(u
         bun.handleOom(list.append(']'));
         return;
     }
-    let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, single_line: true };
+    let formatter = jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, single_line: true, dom_printer: dom_format.printInMessageForConsole };
     let _g_fmt = DeinitGuard<@TypeOf(formatter)>{ ptr: unsafe { &formatter } };
     bun.handleOom(list.writer().print("{f}", .{ val.toFmt(&formatter) }));
 }

@@ -261,6 +261,11 @@ struct _InsideWrapperPrefix {
         _.has_async_dependency = false;
     }
 
+    pub fn appendDirective(*_, stmt: Stmt): OOM!void {
+        _.stmts.insert(_.allocator, _.sync_dependencies_end, stmt)?;
+        _.sync_dependencies_end += 1;
+    }
+
     pub fn appendNonDependency(*_, stmt: Stmt): OOM!void {
         _.stmts.append(_.allocator, stmt)?;
     }

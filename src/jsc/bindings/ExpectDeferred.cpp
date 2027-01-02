@@ -27,7 +27,7 @@ public:
     static constexpr unsigned StructureFlags = Base::StructureFlags;
 
     template<typename CellType, JSC::SubspaceAccess>
-    static JSC::GCClient::IsoSubspace* subspaceFor(JSC::VM& vm)
+    static JSC::CompleteSubspace* subspaceFor(JSC::VM& vm)
     {
         return &vm.destructibleObjectSpace();
     }
@@ -60,7 +60,7 @@ public:
     template<typename Visitor>
     static void visitChildrenImpl(JSC::JSCell* cell, Visitor& visitor)
     {
-        auto* thisObject = jsCast<JSExpectDeferred*>(cell);
+        auto* thisObject = static_cast<JSExpectDeferred*>(cell);
         ASSERT_GC_OBJECT_INHERITS(thisObject, info());
         Base::visitChildren(thisObject, visitor);
         visitor.append(thisObject->m_awaited);
@@ -71,7 +71,8 @@ public:
         visitor.append(thisObject->m_callSite);
     }
 
-    DECLARE_VISIT_CHILDREN;
+    static void visitChildren(JSC::JSCell* cell, JSC::SlotVisitor& visitor) { visitChildrenImpl(cell, visitor); }
+    static void visitChildren(JSC::JSCell* cell, JSC::AbstractSlotVisitor& visitor) { visitChildrenImpl(cell, visitor); }
 
     void* nativePtr() const { return m_nativePtr; }
 
@@ -104,7 +105,7 @@ private:
 
 const JSC::ClassInfo JSExpectDeferred::s_info = { "ExpectDeferred"_s, &Base::s_info, nullptr, nullptr, CREATE_METHOD_TABLE(JSExpectDeferred) };
 
-DEFINE_VISIT_CHILDREN(JSExpectDeferred);
+// visitChildren defined inline in JSExpectDeferred
 
 } // namespace Bun
 
@@ -202,7 +203,7 @@ extern "C" void ExpectDeferred__location(JSGlobalObject* globalObject, EncodedJS
         remapped.position.column_zero_based = OrdinalNumber::fromOneBasedInt(lineColumn.column).zeroBasedInt();
         remapped.source_url = Bun::toStringRef(Zig::sourceURL(vm, frame));
         Bun__remapStackFramePositions(Bun::vm(globalObject), &remapped, 1);
-        *outSourceURL = Bun::toStringRef(remapped.source_url.toWTFString()).leak();
+        *outSourceURL = Bun::toStringRef(remapped.source_url.toWTFString());
         *outLine = OrdinalNumber::fromZeroBasedInt(remapped.position.line_zero_based).oneBasedInt();
         *outColumn = OrdinalNumber::fromZeroBasedInt(remapped.position.column_zero_based).oneBasedInt();
         return;
@@ -260,6 +261,7 @@ DEFINE_EXPECT_DEFERRED_SLOT(callSite, m_callSite)
 
 #undef DEFINE_EXPECT_DEFERRED_SLOT
 
+extern "C" {
 JSC_DEFINE_HOST_FUNCTION(Bun__ExpectDeferred__onSettled, (JSGlobalObject * globalObject, CallFrame* callFrame))
 {
     EncodedJSValue deferred = JSValue::encode(callFrame->argument(1));
@@ -280,6 +282,7 @@ JSC_DEFINE_HOST_FUNCTION(Bun__ExpectDeferred__checkPolled, (JSGlobalObject * glo
     EncodedJSValue callVal = JSValue::encode(callFrame->argument(1));
     EncodedJSValue value = JSValue::encode(callFrame->argument(2));
     return ExpectDeferred__checkPolledImpl(globalObject, expectVal, callVal, value);
+}
 }
 
 extern "C" EncodedJSValue Bun__ExpectDeferred__createPrivateFunction(JSGlobalObject* globalObject, JSC::NativeFunction func)
@@ -349,5 +352,5 @@ extern "C" bool Bun__ExpectDeferred__calleeNameEquals(
         (void)scope.tryClearException();
         return false;
     }
-    return str == WTF::StringView(std::span<const LChar>(reinterpret_cast<const LChar*>(namePtr), nameLen));
+    return str == WTF::StringView(std::span<const Latin1Character>(reinterpret_cast<const Latin1Character*>(namePtr), nameLen));
 }

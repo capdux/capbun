@@ -39,6 +39,9 @@ static bool isProxyEnvVarName(JSC::PropertyName propertyName)
 
 extern "C" void Bun__setEnvValue(JSGlobalObject* globalObject, BunString* name, BunString* value);
 
+extern "C" bool isBunTest;
+extern "C" void Bun__VM__restoreTestTimeZone(void* bunVM);
+
 namespace Bun {
 
 using namespace WebCore;
@@ -590,8 +593,12 @@ bool JSEnvironmentVariableMap::deleteProperty(JSC::JSCell* cell, JSC::JSGlobalOb
         auto* clientData = WebCore::clientData(vm);
         JSC::DeletePropertySlot privateSlot;
         Base::deleteProperty(cell, globalObject, clientData->builtinNames().dataPrivateName(), privateSlot);
-        WTF::setTimeZoneOverride(""_s);
-        resetDateCachesAfterTimeZoneChange(vm);
+        if (isBunTest) {
+            Bun__VM__restoreTestTimeZone(Bun::vm(globalObject));
+        } else {
+            WTF::setTimeZoneOverride(""_s);
+            resetDateCachesAfterTimeZoneChange(vm);
+        }
     }
 
     if (propertyName == "NODE_TLS_REJECT_UNAUTHORIZED"_s) {
@@ -655,9 +662,11 @@ bool JSEnvironmentVariableMap::defineOwnProperty(JSC::JSObject* object, JSC::JSG
         return false;
     }
 
-    if (!descriptor.value()) {
+    if (!(descriptor.value() && descriptor.configurablePresent() && descriptor.configurable()
+            && descriptor.writablePresent() && descriptor.writable()
+            && descriptor.enumerablePresent() && descriptor.enumerable())) {
         if (shouldThrow) {
-            scope.throwException(globalObject, Bun::createError(globalObject, Bun::ErrorCode::ERR_INVALID_OBJECT_DEFINE_PROPERTY, "'process.env' requires a 'value' property"_s));
+            scope.throwException(globalObject, Bun::createError(globalObject, Bun::ErrorCode::ERR_INVALID_OBJECT_DEFINE_PROPERTY, "'process.env' only accepts a configurable, writable, and enumerable data descriptor"_s));
         }
         return false;
     }

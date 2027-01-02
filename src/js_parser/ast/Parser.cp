@@ -1,8 +1,15 @@
+pub enum ImportMetaGlobMode {
+    leave_as_written,
+    expand,
+    expand_and_record,
+}
+
 pub struct ParserOptions {
     jsx: options.JSX.Pragma,
     ts: bool = false,
     keep_names: bool = true,
     ignore_dce_annotations: bool = false,
+    keep_directives: bool = false,
     preserve_unused_imports_ts: bool = false,
     use_define_for_class_fields: bool = false,
     suppress_warnings_about_weird_code: bool = true,
@@ -28,6 +35,7 @@ pub struct ParserOptions {
     /// Used for inlining the state of import.meta.main during visiting
     import_meta_main_value: bool? = null,
     lower_import_meta_main_for_node_js: bool = false,
+    import_meta_glob: ImportMetaGlobMode = .leave_as_written,
 
     /// When using react fast refresh or server components, the framework is
     /// able to customize what import sources are used.
@@ -257,7 +265,7 @@ pub struct Parser {
             }
             break :brk .none;
         };
-        return { ast: p.toAST(&parts, exports_kind, .none, "")? };
+        return { ast: p.toAST(&parts, exports_kind, .none, "", stmts[0..0])? };
     }
 
     fn parse(*_): js_ast.Result! {
@@ -429,7 +437,7 @@ pub struct Parser {
         // Which makes sense.
         // June 4: "Parsing took: 18028000"
         // June 4: "Rest of this took: 8003000"
-        const stmts = p.parseStmtsUpTo(js_lexer.T.t_end_of_file, &opts) catch e => {
+        const parsed_stmts = p.parseStmtsUpTo(js_lexer.T.t_end_of_file, &opts) catch e => {
             parse_tracer.end();
             if (e == error.StackOverflow) {
                 // The lexer location won't be totally accurate, but it's kind of helpful.
@@ -453,6 +461,14 @@ pub struct Parser {
             return error.SyntaxError;
         }
 
+        // `keep_directives` leaves each directive where it is written.
+        const split_res = if (p.options.keep_directives)
+            SplitDirectivePrologueResult{ directives: parsed_stmts[0..0], stmts: parsed_stmts }
+        else
+            splitDirectivePrologue(p.allocator, parsed_stmts);
+        const directives = split_res.directives;
+        const stmts = split_res.stmts;
+
         bun.crash_handler.current_action = { visit: _.source.path.text };
 
         let visit_tracer = bun.perf.trace("JSParser.visit");
@@ -460,6 +476,10 @@ pub struct Parser {
 
         let before = ListManaged(js_ast.Part).init(p.allocator);
         const _before_guard = DeinitGuard<ListManaged(js_ast.Part)>{ ptr: &before };
+        let hoisted_mocks = ListManaged(js_ast.Part).init(p.allocator);
+        const _hoisted_mocks_guard = DeinitGuard<ListManaged(js_ast.Part)>{ ptr: &hoisted_mocks };
+        let imports_after_hoisted_mocks = ListManaged(js_ast.Part).init(p.allocator);
+        const _imports_after_hoisted_mocks_guard = DeinitGuard<ListManaged(js_ast.Part)>{ ptr: &imports_after_hoisted_mocks };
         let after = ListManaged(js_ast.Part).init(p.allocator);
         const _after_guard = DeinitGuard<ListManaged(js_ast.Part)>{ ptr: &after };
         let parts = ListManaged(js_ast.Part).init(p.allocator);
@@ -534,6 +554,12 @@ pub struct Parser {
             // When tree shaking is disabled, everything comes in a single part
             p.appendPart(&parts, stmts)?;
         } else {
+            const asks_uses_test_api = Environment.isDebug || p.options.features.runtime_transpiler_cache != null;
+            const mock_hoist_order = if (p.options.features.inject_jest_globals || asks_uses_test_api)
+                p.planMockHoisting(stmts)
+            else
+                null;
+
             // Preprocess TypeScript enums to improve code generation. Otherwise
             // uses of an enum before that enum has been declared won't be inlined:
             //
@@ -563,7 +589,24 @@ pub struct Parser {
             }
 
             // When tree shaking is enabled, each top-level statement is potentially a separate part.
-            for (stmt of stmts) {
+            let stmt_i: usize = 0;
+            while (stmt_i < stmts.len) : (stmt_i += 1) {
+                const stmt = stmts[stmt_i];
+                if (order := mock_hoist_order) {
+                    const moved_parts: (*ListManaged(js_ast.Part))? = switch (order[stmt_i]) {
+                        .BeforeHoisted => &before,
+                        .Hoisted => &hoisted_mocks,
+                        .LoweredImport => &imports_after_hoisted_mocks,
+                        .InPlace => null,
+                    };
+                    if (dst := moved_parts) {
+                        let sliced = ListManaged(Stmt).initCapacity(p.allocator, 1)?;
+                        sliced.items.len = 1;
+                        sliced.items[0] = stmt;
+                        p.appendPart(dst, sliced.items)?;
+                        continue;
+                    }
+                }
                 switch (stmt.data) {
                     .s_local local => {
                         if (local.decls.len > 1) {
@@ -1083,7 +1126,7 @@ pub struct Parser {
             p.options.features.commonjs_at_runtime &&
             !p.has_top_level_return &&
             !p.has_with_scope &&
-            (keepsImportStatement(&p, before.items) || keepsImportStatement(&p, parts.items)) &&
+            (keepsImportStatement(&p, before.items) || keepsImportStatement(&p, parts.items) || keepsImportStatement(&p, imports_after_hoisted_mocks.items)) &&
             !assignsCommonJSExports(&p, parts.items))
         {
             exports_kind = .esm;
@@ -1208,22 +1251,9 @@ pub struct Parser {
 
         // Track test API / vitest usage for RuntimeTranspilerCache feature hash selection
         if (cache := p.options.features.runtime_transpiler_cache) {
-            for (*item of p.import_records.items) {
-                if (strings.eqlComptime(item.path.text, "vitest")) {
-                    cache.imports_vitest = true;
-                    cache.uses_test_api = true;
-                } else if (strings.eqlComptime(item.path.text, "bun:test") || strings.eqlComptime(item.path.text, "@jest/globals")) {
-                    cache.uses_test_api = true;
-                }
-            }
-            if (!cache.uses_test_api && p.options.features.inject_jest_globals) {
-                let jest_chk: *Jest = &p.jest;
-                inline for (symbol_name of comptime std.@"meta".fieldNames(Jest)) {
-                    if (p.symbols.items[@field(jest_chk, symbol_name).innerIndex()].use_count_estimate > 0) {
-                        cache.uses_test_api = true;
-                    }
-                }
-            }
+            const uses_test_api = p.usesTestApi();
+            cache.uses_test_api = uses_test_api;
+            cache.imports_vitest = uses_test_api && p.importsVitest();
         }
 
         // Auto inject jest globals into the test file
@@ -1505,6 +1535,8 @@ pub struct Parser {
             p.generateImportStmtForBakeResponse(&before)?;
         }
 
+        p.appendHoistedMocks(&before, &hoisted_mocks, &imports_after_hoisted_mocks, exports_kind);
+
         if (before.items.len > 0 || after.items.len > 0) {
             parts.ensureUnusedCapacity(before.items.len + after.items.len)?;
             const parts_len = parts.items.len;
@@ -1550,7 +1582,7 @@ pub struct Parser {
             }
         }
 
-        const ast = p.toAST(&parts, exports_kind, wrap_mode, hashbang)?;
+        const ast = p.toAST(&parts, exports_kind, wrap_mode, hashbang, directives)?;
 
         if (reject_import_statements) {
             const import_record: (*const ImportRecord)? = brk: {
@@ -1804,6 +1836,52 @@ fn assignsCommonJSExports(p: auto, part_list: []const js_ast.Part): bool {
         pending.append(bin.right) catch return false;
     }
     return false;
+}
+
+pub struct SplitDirectivePrologueResult {
+    directives: []const Stmt,
+    stmts: []Stmt,
+}
+
+fn splitDirectivePrologue(allocator: std.mem.Allocator, stmts: []Stmt): SplitDirectivePrologueResult {
+    let prologue_len: usize = 0;
+    let directive_count: usize = 0;
+    let i: usize = 0;
+    while (i < stmts.len) : (i += 1) {
+        switch (stmts[i].data) {
+            .s_directive => {
+                directive_count += 1;
+                prologue_len = i + 1;
+            },
+            .s_comment => {},
+            else => break,
+        }
+    }
+    if (prologue_len == directive_count) {
+        return {
+            directives: stmts[0..prologue_len],
+            stmts: stmts[prologue_len..],
+        };
+    }
+
+    let directives = bun.handleOom(allocator.alloc(Stmt, directive_count));
+    let dir_idx: usize = directive_count;
+    let kept_from: usize = prologue_len;
+    let j: usize = prologue_len;
+    while (j > 0) {
+        j -= 1;
+        if (stmts[j].data == .s_comment) {
+            kept_from -= 1;
+            stmts[kept_from] = stmts[j];
+        } else {
+            dir_idx -= 1;
+            directives[dir_idx] = stmts[j];
+        }
+    }
+    return {
+        directives: directives,
+        stmts: stmts[kept_from..],
+    };
 }
 
 const js_ast = bun.ast;

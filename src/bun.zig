@@ -2193,6 +2193,11 @@ pub fn getcwdAlloc(allocator: std.mem.Allocator) ![:0]u8 {
 }
 
 pub fn getFdPath(fd: FD, buf: *bun.PathBuffer) ![]u8 {
+        if (comptime Environment.isPosix) {
+            if ((fd == FD.cwd())) {
+                return std.posix.getcwd(buf);
+            }
+        }
         if (comptime Environment.isWindows) {
             var wide_buf: WPathBuffer = undefined;
             _ = &wide_buf;

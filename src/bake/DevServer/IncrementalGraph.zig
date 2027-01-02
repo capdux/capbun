@@ -485,10 +485,14 @@ if ((css == .unref_css)) {
             }
 },
 .css_child => {
-if (((css == .unref_css) or (css == .keep_css_root))) {
+if ((css == .unref_css)) {
                 _ = self.owner().assets.unrefByPath(key);
+                file.content = .unknown;
+            } else {
+                if ((css == .ignore_css)) {
+                    file.content = .unknown;
+                }
             }
-            file.content = .unknown;
 },
 .unknown => {
 
@@ -998,6 +1002,9 @@ return;
             }
             file.failed = false;
             self.bundled_files.values()[@as(usize, @intCast(index.get()))] = file.pack();
+            if ((self.stale_files.bit_length > index.get())) {
+                _ = self.stale_files.set(index.get());
+            }
             const adapter: SerializedFailure.ArrayHashAdapter = .{};
             if (dev.bundling_failures.fetchSwapRemoveAdapted(fail_owner, adapter)) |kv| {
                 _ = &kv;
@@ -1098,9 +1105,15 @@ if ((file.is_client_component_boundary or (file.kind == .css))) {
             }
 },
 .client => {
-switch (file.content) {
+if (((goal == .find_errors) and file.failed)) {
+                const adapter: SerializedFailure.ArrayHashAdapter = .{};
+                const fail = ((self.owner().bundling_failures.getKeyAdapted(SerializedFailure.Owner{ .client = file_index }, adapter)) orelse (@panic("Failed to get bundling failure")));
+                _ = try gts.failures.append(self.allocator(), fail);
+                return;
+            }
+            switch (file.content) {
 .css_child => {
-_ = bun.assertf(false, "only CSS roots should be found by tracing", .{});
+_ = bun.assertf((goal == .find_errors), "only CSS roots should be found by tracing", .{});
 },
 .css_root => |id| {
 if ((goal == .find_css)) {
@@ -1118,12 +1131,6 @@ else => {
             if ((goal == .find_client_modules)) {
                 _ = try self.current_chunk_parts.append(self.allocator(), file_index);
                 self.current_chunk_len = (self.current_chunk_len + (if (file.jsCode()) |code| code.len else 0));
-            }
-            if (((goal == .find_errors) and file.failed)) {
-                const adapter: SerializedFailure.ArrayHashAdapter = .{};
-                const fail = ((self.owner().bundling_failures.getKeyAdapted(SerializedFailure.Owner{ .client = file_index }, adapter)) orelse (@panic("Failed to get bundling failure")));
-                _ = try gts.failures.append(self.allocator(), fail);
-                return;
             }
 },
 }
@@ -1202,6 +1209,7 @@ pub fn insertEmpty(self: *@This(), abs_path: []const u8, kind: FileKind) bun.OOM
                 _ = try self.first_dep.append(dev_alloc, .none);
                 _ = try self.first_import.append(dev_alloc, .none);
                 _ = try self.ensureStaleBitCapacity(true);
+                _ = self.stale_files.set(gop.index);
             }
             return .{ .index = .init(@intCast(gop.index)), .key = gop.key_ptr.* };
     }

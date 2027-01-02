@@ -1370,6 +1370,7 @@ pub const Template = struct {
     tag: ?ExprNodeIndex = null,
     parts: []TemplatePart = &.{},
     head: Contents,
+    head_loc: logger.Loc = logger.Loc.Empty,
     
 pub fn fold(self: *Template, allocator: std.mem.Allocator, loc: logger.Loc) Expr {
             if ((self.tag != null)) {

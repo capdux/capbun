@@ -104,29 +104,55 @@ pub const WsStreamEngine = struct {
     handlers: ?jsc.Strong = null,
     __cp_dropped: bool = false,
     
-pub fn init(allocator: std.mem.Allocator, is_server: bool, max_payload: u32, auto_pong: bool, skip_utf8_validation: bool, has_deflate: bool, deflate_params: deflate_mod.Params, owner: jsc.Strong, handlers: jsc.Strong) WsStreamEngine {
-            var comp: ?deflate_mod.Compressor = null;
-            _ = &comp;
-            var decomp: ?deflate_mod.Decompressor = null;
-            _ = &decomp;
-            var deflate_enabled = false;
-            _ = &deflate_enabled;
-            if (has_deflate) {
-                const comp_wb_raw = (if (is_server) deflate_params.server_max_window_bits else deflate_params.client_max_window_bits);
-                const decomp_wb_raw = (if (is_server) deflate_params.client_max_window_bits else deflate_params.server_max_window_bits);
-                const comp_nct = (if (is_server) (deflate_params.server_no_context_takeover != 0) else (deflate_params.client_no_context_takeover != 0));
-                const decomp_nct = (if (is_server) (deflate_params.client_no_context_takeover != 0) else (deflate_params.server_no_context_takeover != 0));
-                const comp_wb = std.math.clamp(comp_wb_raw, deflate_mod.MIN_RAW_DEFLATE_WINDOW_BITS, 15);
-                const decomp_wb = std.math.clamp(decomp_wb_raw, 8, 15);
-                const mem_level: u8 = (if ((comp_wb > 8)) (comp_wb - 7) else 1);
-                comp = deflate_mod.Compressor.init(comp_wb, mem_level, comp_nct);
-                if (deflate_mod.RawInflater.init(decomp_wb)) |inf| {
-                    _ = &inf;
-                    decomp = deflate_mod.Decompressor{ .inflater = inf, .no_context_takeover = decomp_nct };
-                    deflate_enabled = true;
+pub fn init(allocator: std.mem.Allocator, is_server: bool, max_payload: u32, auto_pong: bool, skip_utf8_validation: bool, owner: jsc.Strong, handlers: jsc.Strong) WsStreamEngine {
+            return WsStreamEngine{ .state = .Open, .is_server = is_server, .auto_pong = auto_pong, .skip_utf8_validation = skip_utf8_validation, .has_deflate = false, .sent_close = false, .max_payload = max_payload, .buffered_amount = 0, .reader = reader_mod.Reader.init(allocator, false, is_server), .compressor = null, .decompressor = null, .deflate_buf = deflate_mod.ByteBuf.init(), .inflate_buf = deflate_mod.ByteBuf.init(), .scratch_in = reader_mod.ByteBuf.init(allocator), .scratch_out = reader_mod.ByteBuf.init(allocator), .owner = owner, .handlers = handlers };
+    }
+    
+pub fn initDeflate(self: *WsStreamEngine, deflate_params: deflate_mod.Params) void {
+            const comp_wb_raw = (if (self.is_server) deflate_params.server_max_window_bits else deflate_params.client_max_window_bits);
+            const decomp_wb_raw = (if (self.is_server) deflate_params.client_max_window_bits else deflate_params.server_max_window_bits);
+            const comp_nct = (if (self.is_server) (deflate_params.server_no_context_takeover != 0) else (deflate_params.client_no_context_takeover != 0));
+            const decomp_nct = (if (self.is_server) (deflate_params.client_no_context_takeover != 0) else (deflate_params.server_no_context_takeover != 0));
+            const comp_wb = std.math.clamp(comp_wb_raw, deflate_mod.MIN_RAW_DEFLATE_WINDOW_BITS, 15);
+            const decomp_wb = std.math.clamp(decomp_wb_raw, deflate_mod.MIN_RAW_DEFLATE_WINDOW_BITS, 15);
+            const mem_level: u8 = (if ((comp_wb > 8)) (comp_wb - 7) else 1);
+            self.compressor = deflate_mod.Compressor{ .deflater = deflate_mod.RawDeflater{ .stream = std.mem.zeroes(bun.zlib.z_stream), .initialized = false }, .no_context_takeover = comp_nct };
+            var comp_ok = false;
+            _ = &comp_ok;
+            if ((self.compressor != null)) {
+                if ((self.compressor.?.deflater != null)) {
+                    const rc = (blk_u_0: {
+                    break :blk_u_0 bun.zlib.deflateInit2_((&self.compressor.?.deflater.?.stream), -1, 8, (-(if (comptime @typeInfo(@TypeOf(comp_wb)) == .@"enum") cp_cast_int(c_int, @intFromEnum(comp_wb)) else if (comptime @typeInfo(@TypeOf(comp_wb)) == .pointer and @typeInfo(@TypeOf(comp_wb)).pointer.size != .slice) cp_cast_int(c_int, @intFromPtr(comp_wb)) else cp_cast_int(c_int, comp_wb))), (if (comptime @typeInfo(@TypeOf(mem_level)) == .@"enum") cp_cast_int(c_int, @intFromEnum(mem_level)) else if (comptime @typeInfo(@TypeOf(mem_level)) == .pointer and @typeInfo(@TypeOf(mem_level)).pointer.size != .slice) cp_cast_int(c_int, @intFromPtr(mem_level)) else cp_cast_int(c_int, mem_level)), 0, bun.zlib.zlibVersion(), @sizeOf(bun.zlib.z_stream));
+
+});
+                    if ((rc == .Ok)) {
+                        self.compressor.?.deflater.?.initialized = true;
+                        comp_ok = true;
+                    }
                 }
             }
-            return WsStreamEngine{ .state = .Open, .is_server = is_server, .auto_pong = auto_pong, .skip_utf8_validation = skip_utf8_validation, .has_deflate = deflate_enabled, .sent_close = false, .max_payload = max_payload, .buffered_amount = 0, .reader = reader_mod.Reader.init(allocator, deflate_enabled, is_server), .compressor = comp, .decompressor = decomp, .deflate_buf = deflate_mod.ByteBuf.init(), .inflate_buf = deflate_mod.ByteBuf.init(), .scratch_in = reader_mod.ByteBuf.init(allocator), .scratch_out = reader_mod.ByteBuf.init(allocator), .owner = owner, .handlers = handlers };
+            if ((!comp_ok)) {
+                self.compressor = null;
+            }
+            self.decompressor = deflate_mod.Decompressor{ .inflater = deflate_mod.RawInflater{ .stream = std.mem.zeroes(bun.zlib.z_stream), .initialized = false }, .no_context_takeover = decomp_nct };
+            var decomp_ok = false;
+            _ = &decomp_ok;
+            if ((self.decompressor != null)) {
+                const rc = (blk_u_1: {
+                break :blk_u_1 bun.zlib.inflateInit2_((&self.decompressor.?.inflater.stream), (-(if (comptime @typeInfo(@TypeOf(decomp_wb)) == .@"enum") cp_cast_int(c_int, @intFromEnum(decomp_wb)) else if (comptime @typeInfo(@TypeOf(decomp_wb)) == .pointer and @typeInfo(@TypeOf(decomp_wb)).pointer.size != .slice) cp_cast_int(c_int, @intFromPtr(decomp_wb)) else cp_cast_int(c_int, decomp_wb))), bun.zlib.zlibVersion(), @sizeOf(bun.zlib.z_stream));
+
+});
+                if ((rc == .Ok)) {
+                    self.decompressor.?.inflater.initialized = true;
+                    decomp_ok = true;
+                }
+            }
+            if (decomp_ok) {
+                self.has_deflate = true;
+                _ = self.reader.enableCompression();
+            } else {
+                self.decompressor = null;
+            }
     }
     
 pub fn ownerValue(self: *WsStreamEngine) jsc.JSValue {
@@ -267,8 +293,8 @@ pub fn feedBytes(self: *WsStreamEngine, globalThis: *jsc.JSGlobalObject, raw: []
                 return;
             }
             _ = self.scratch_in.extendFromSlice(raw);
-            var input = reader_mod.SliceCursor{ .bytes = (blk_u_0: {
-            break :blk_u_0 self.scratch_in.ptr[0..self.scratch_in.len()];
+            var input = reader_mod.SliceCursor{ .bytes = (blk_u_2: {
+            break :blk_u_2 self.scratch_in.ptr[0..self.scratch_in.len()];
 
 }) };
             _ = &input;
@@ -358,8 +384,8 @@ if ((!self.sent_close)) {
                                             _ = try self.handleFailure(globalThis, reader_mod.Failure{ .Text = undefined });
                                             failed = true;
                                         } else {
-                                            const js_str = try bun.String.createUTF8ForJS(globalThis, payload);
-                                            const args: [3]jsc.JSValue = [3]jsc.JSValue{ self.ownerValue(), js_str, jsc.JSValue.@"false" };
+                                            const js_buf = try createBufferCopy(globalThis, payload);
+                                            const args: [3]jsc.JSValue = [3]jsc.JSValue{ self.ownerValue(), js_buf, jsc.JSValue.@"false" };
                                             _ = try self.invokeHandler(globalThis, "message", args[0..3]);
                                         }
                                     } else {
@@ -610,7 +636,12 @@ pub fn createWebSocketOverStream(globalThis: *jsc.JSGlobalObject, callframe: *js
                 deflate_params = dp;
             }
         }
-        const engine_ptr: *WsStreamEngine = bun.new(WsStreamEngine, WsStreamEngine.init(bun.default_allocator, is_server, max_payload, auto_pong, skip_utf8, has_deflate, deflate_params, jsc.Strong.create(owner_val, globalThis), jsc.Strong.create(handlers_val, globalThis)));
+        const engine_ptr: *WsStreamEngine = bun.new(WsStreamEngine, WsStreamEngine.init(bun.default_allocator, is_server, max_payload, auto_pong, skip_utf8, jsc.Strong.create(owner_val, globalThis), jsc.Strong.create(handlers_val, globalThis)));
+        if (has_deflate) {
+            {
+                _ = engine_ptr.initDeflate(deflate_params);
+            }
+        }
         const id = ((registerEngine(engine_ptr)) orelse {
         {
             _ = engine_ptr.__cp_deinit();
@@ -713,8 +744,8 @@ pub fn sendFrame(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun
         const opcode = op_opt.?;
         const fin = args[3].toBoolean();
         const compress = args[4].toBoolean();
-        const cur_state = (blk_u_1: {
-        break :blk_u_1 engine.state;
+        const cur_state = (blk_u_3: {
+        break :blk_u_3 engine.state;
 
 });
         if (((cur_state != .Open) and (!((cur_state == .Closing) and (opcode == .Close))))) {
@@ -724,27 +755,38 @@ pub fn sendFrame(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame) bun
         var ok = false;
         _ = &ok;
         if (data_val.isEmptyOrUndefinedOrNull()) {
-            ok = (blk_u_2: {
-            break :blk_u_2 try engine.encodeAndWriteFrame(globalThis, opcode, "", fin, compress);
+            ok = (blk_u_4: {
+            break :blk_u_4 try engine.encodeAndWriteFrame(globalThis, opcode, "", fin, compress);
 
 });
         } else {
-            if (data_val.asArrayBuffer(globalThis)) |ab| {
-                _ = &ab;
-                ok = (blk_u_3: {
-                break :blk_u_3 try engine.encodeAndWriteFrame(globalThis, opcode, ab.slice(), fin, compress);
+            if (data_val.@"as"(jsc.WebCore.Blob)) |blob| {
+                _ = &blob;
+                if (blob.needsToReadFile()) {
+                    return globalThis.throwInvalidArguments("Sending a file-backed Blob is not supported", .{});
+                }
+                ok = (blk_u_5: {
+                break :blk_u_5 try engine.encodeAndWriteFrame(globalThis, opcode, blob.sharedView(), fin, compress);
 
 });
             } else {
-                var slice = try data_val.toSlice(globalThis, bun.default_allocator);
-                _ = &slice;
-                defer {
-                _ = slice.deinit();
-                }
-                ok = (blk_u_4: {
-                break :blk_u_4 try engine.encodeAndWriteFrame(globalThis, opcode, slice.slice(), fin, compress);
+                if (data_val.asArrayBuffer(globalThis)) |ab| {
+                    _ = &ab;
+                    ok = (blk_u_6: {
+                    break :blk_u_6 try engine.encodeAndWriteFrame(globalThis, opcode, ab.slice(), fin, compress);
 
 });
+                } else {
+                    var slice = try data_val.toSlice(globalThis, bun.default_allocator);
+                    _ = &slice;
+                    defer {
+                    _ = slice.deinit();
+                    }
+                    ok = (blk_u_7: {
+                    break :blk_u_7 try engine.encodeAndWriteFrame(globalThis, opcode, slice.slice(), fin, compress);
+
+});
+                }
             }
         }
         if ((ok and (opcode == .Close))) {
@@ -830,8 +872,8 @@ pub fn bufferedAmount(globalThis: *jsc.JSGlobalObject, callframe: *jsc.CallFrame
         }
         if (lookupEngine(id_opt.?)) |engine| {
             _ = &engine;
-            const amt = (blk_u_5: {
-            break :blk_u_5 engine.buffered_amount;
+            const amt = (blk_u_8: {
+            break :blk_u_8 engine.buffered_amount;
 
 });
             return jsc.JSValue.jsNumber(amt);

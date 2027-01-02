@@ -54,6 +54,7 @@ const GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
 const NOOP = () => {};
 
 const kAborted = Symbol("kAborted");
+const kAsyncContext = Symbol("kAsyncContext");
 const kCallbacks = Symbol("kCallbacks");
 const kFirstFragment = Symbol("kFirstFragment");
 const kForOnEventAttribute = Symbol("kIsForOnEventAttribute");
@@ -1088,6 +1089,7 @@ class WebSocket extends EventEmitter {
   declare _sender: null;
   declare _socket: ServerSocket | ClientSocket | null;
   declare _url: string | undefined;
+  declare [kAsyncContext]: unknown;
   declare [kCallbacks]: WaitingCallback[] | null;
   declare [kFinalCallback]: (() => void) | undefined;
   declare [kFirstFragment]: boolean;
@@ -1126,6 +1128,7 @@ class WebSocket extends EventEmitter {
     this._receiver = null;
     this._sender = null;
     this._socket = null;
+    this[kAsyncContext] = $getInternalField($asyncContext, 0);
     this[kNative] = null;
     this[kCallbacks] = null;
     this[kFirstFragment] = true;
@@ -1268,7 +1271,19 @@ class WebSocket extends EventEmitter {
       settleCallbacks(this, !wroteEverything(this));
     } finally {
       finishStream(this);
-      this.emit("close", this._closeCode, this._closeMessage);
+      const asyncContext = this[kAsyncContext];
+      if (asyncContext === $getInternalField($asyncContext, 0)) {
+        this.emit("close", this._closeCode, this._closeMessage);
+      } else {
+        require("internal/async_context_frame").run(
+          asyncContext,
+          this.emit,
+          this,
+          "close",
+          this._closeCode,
+          this._closeMessage,
+        );
+      }
     }
   }
 
@@ -1858,8 +1873,14 @@ const streamHandlers: any = {
     return socket.write(chunk, err => {
       if (entry.callback === undefined || this[kCallbacks] !== callbacks) return;
 
+      if (err && (socket.destroyed || this._readyState >= CLOSING)) {
+        // Leave it in `kCallbacks` so `emitClose()` -> `settleCallbacks()` runs it before 'close' without
+        // node:net swallowing any exception thrown by the callback.
+        return;
+      }
+
       callbacks.splice(callbacks.indexOf(entry), 1);
-      runWaitingCallback(entry, err);
+      process.nextTick(runWaitingCallback, entry, err);
     });
   },
   end(this: WebSocket, _ws: WebSocket) {
@@ -2017,6 +2038,7 @@ const clientHandlers: ClientHandlers = {
     const req = this._req;
     if (req) removeAbortListener(req);
     detach(native);
+    this[kAsyncContext] = $getInternalField($asyncContext, 0);
     this[kNative] = null;
     this._req = null;
     const identityError = code === "ERR_TLS_CERT_ALTNAME_INVALID" && this[kIdentityError];
@@ -2551,6 +2573,7 @@ class ClientRequest extends EventEmitter {
     this[kThrowSynchronously] = false;
     this[kRemoveAbortListener] = undefined;
     this[kHeaders] = { __proto__: null as never };
+    this[kAsyncContext] = $getInternalField($asyncContext, 0);
     this[kNative] = null;
     this[kNativeOptions] = nativeOptions;
     this[kOptions] = state;

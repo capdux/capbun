@@ -3398,7 +3398,7 @@ fn getPSKExDataIndex(): c_int {
             return 0;
         })
     else
-        JSValue.js_null;
+        JSValue.null;
 
     const answer = callback.call(globalObject, this_value, &.{ this_value, peer_name_js }) catch e => {
         if (e != error.JSTerminated && !globalObject.vm().hasTerminationRequest()) {

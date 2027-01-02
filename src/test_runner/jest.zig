@@ -74,6 +74,7 @@ pub const bun = @import("bun");
 pub const CommandLineReporterModule = @import("../cli/test_command.zig");
 pub const SnapshotsModule = @import("./snapshot.zig");
 pub const expect = @import("./expect.zig");
+pub const dom_format = @import("../runtime/test_runner/dom_format.zig");
 pub const bun_test = @import("./bun_test.zig");
 pub fn DeinitGuard(comptime T: type) type {
     return struct {
@@ -492,6 +493,62 @@ pub fn onUnhandledRejection(jsc_vm: *VirtualMachine, globalObject: *JSGlobalObje
                         }
                     }
                 }
+                const prev_cb = jsc_vm.on_print_error_zig_exception;
+                const prev_ctx = jsc_vm.on_print_error_zig_exception_ctx;
+                if (buntest.reporter) |reporter| {
+                    _ = &reporter;
+                    if (reporter.reporters.junit) |junit| {
+                        _ = &junit;
+                        const is_unhandled_between = (((buntest.phase == .collection) or (buntest.phase == .done)) or (current_state_data == .start));
+                        if (is_unhandled_between) {
+                            if ((prev_cb != null)) {
+                                _ = buntest.onUncaughtException(globalObject, rejection, true, current_state_data);
+                            } else {
+                                var local_failure: CommandLineReporterModule.JunitFailure = .{};
+                                _ = &local_failure;
+                                defer {
+                                _ = local_failure.deinit(bun.default_allocator);
+                                }
+                                jsc_vm.on_print_error_zig_exception = CommandLineReporterModule.JunitReporter.recordIntoFailureCb;
+                                jsc_vm.on_print_error_zig_exception_ctx = (blk_u_4: {
+                                break :blk_u_4 (&local_failure);
+
+});
+                                _ = buntest.onUncaughtException(globalObject, rejection, true, current_state_data);
+                                jsc_vm.on_print_error_zig_exception = prev_cb;
+                                jsc_vm.on_print_error_zig_exception_ctx = prev_ctx;
+                                if (((((if (@typeInfo(@TypeOf(local_failure)) == .@"enum" or @typeInfo(@TypeOf(local_failure)) == .@"union") @tagName(local_failure) else if (@typeInfo(@TypeOf(local_failure)) == .pointer and @typeInfo(@TypeOf(local_failure)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(local_failure)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(local_failure)).pointer.child) == .@"union")) @tagName(local_failure.*) else local_failure.name).items.len == 0) and (local_failure.message.items.len == 0)) and (local_failure.body.items.len == 0))) {
+                                    _ = local_failure.recordLogMessage(bun.default_allocator, rejection);
+                                }
+                                var file_path: []const u8 = "";
+                                _ = &file_path;
+                                if (Jest.runner) |runner| {
+                                    _ = &runner;
+                                    file_path = runner.files.get(buntest.file_id).source.path.text;
+                                }
+                                _ = reporter.recordUnhandledError(file_path, (&local_failure));
+                            }
+                        } else {
+                            const prev_uncaught = junit.next_failure_uncaught;
+                            junit.next_failure_uncaught = true;
+                            _ = buntest.onUncaughtException(globalObject, rejection, true, current_state_data);
+                            junit.next_failure_uncaught = prev_uncaught;
+                            jsc_vm.on_print_error_zig_exception = prev_cb;
+                            jsc_vm.on_print_error_zig_exception_ctx = prev_ctx;
+                        }
+                        if ((current_state_data == .collection)) {
+                            return;
+                        }
+                        _ = buntest.addResult(current_state_data);
+                        var weak = buntest_strong.cloneWeak();
+                        _ = &weak;
+                        defer {
+                        _ = weak.deinit();
+                        }
+                        _ = bun_test.BunTest.runNextTick(weak, globalObject, current_state_data);
+                        return;
+                    }
+                }
                 _ = buntest.onUncaughtException(globalObject, rejection, true, current_state_data);
                 if ((current_state_data == .collection)) {
                     return;
@@ -546,8 +603,8 @@ pub fn formatSingleLine(globalThis: *JSGlobalObject, list: *std.array_list.Manag
         if (val.isAnyError()) {
             var name_slice = ZigString.Slice.empty;
             _ = &name_slice;
-            var _g_name = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_4: {
-            break :blk_u_4 (&name_slice);
+            var _g_name = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_5: {
+            break :blk_u_5 (&name_slice);
 
 }) };
             _ = &_g_name;
@@ -569,8 +626,8 @@ pub fn formatSingleLine(globalThis: *JSGlobalObject, list: *std.array_list.Manag
             }
             var msg_slice = ZigString.Slice.empty;
             _ = &msg_slice;
-            var _g_msg = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_5: {
-            break :blk_u_5 (&msg_slice);
+            var _g_msg = DeinitGuard(ZigString.Slice){ .ptr = (blk_u_6: {
+            break :blk_u_6 (&msg_slice);
 
 }) };
             _ = &_g_msg;
@@ -597,10 +654,10 @@ pub fn formatSingleLine(globalThis: *JSGlobalObject, list: *std.array_list.Manag
             _ = bun.handleOom(list.append(93));
             return;
         }
-        var formatter = jsc.ConsoleObject.Formatter{ .globalThis = globalThis, .quote_strings = true, .single_line = true };
+        var formatter = jsc.ConsoleObject.Formatter{ .globalThis = globalThis, .quote_strings = true, .single_line = true, .dom_printer = dom_format.printInMessageForConsole };
         _ = &formatter;
-        var _g_fmt = DeinitGuard(@TypeOf(formatter)){ .ptr = (blk_u_6: {
-        break :blk_u_6 (&formatter);
+        var _g_fmt = DeinitGuard(@TypeOf(formatter)){ .ptr = (blk_u_7: {
+        break :blk_u_7 (&formatter);
 
 }) };
         _ = &_g_fmt;
@@ -659,8 +716,8 @@ pub fn appendAsString(globalThis: *JSGlobalObject, list: *std.array_list.Managed
         }
         var owned_slice = try target.toSliceOrNull(globalThis);
         _ = &owned_slice;
-        var _g_owned = DeinitGuard(@TypeOf(owned_slice)){ .ptr = (blk_u_7: {
-        break :blk_u_7 (&owned_slice);
+        var _g_owned = DeinitGuard(@TypeOf(owned_slice)){ .ptr = (blk_u_8: {
+        break :blk_u_8 (&owned_slice);
 
 }) };
         _ = &_g_owned;
@@ -685,8 +742,8 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: []const u8, function_args
         _ = &args_idx;
         var list = bun.handleOom(std.array_list.Managed(u8).initCapacity(allocator, label.len));
         _ = &list;
-        var _g_list = DeinitGuard(@TypeOf(list)){ .ptr = (blk_u_8: {
-        break :blk_u_8 (&list);
+        var _g_list = DeinitGuard(@TypeOf(list)){ .ptr = (blk_u_9: {
+        break :blk_u_9 (&list);
 
 }) };
         _ = &_g_list;
@@ -766,8 +823,8 @@ pub fn formatLabel(globalThis: *JSGlobalObject, label: []const u8, function_args
                         if (value.isString()) {
                             var owned_slice = try value.toSliceOrNull(globalThis);
                             _ = &owned_slice;
-                            var _g_owned = DeinitGuard(@TypeOf(owned_slice)){ .ptr = (blk_u_9: {
-                            break :blk_u_9 (&owned_slice);
+                            var _g_owned = DeinitGuard(@TypeOf(owned_slice)){ .ptr = (blk_u_10: {
+                            break :blk_u_10 (&owned_slice);
 
 }) };
                             _ = &_g_owned;
@@ -858,8 +915,8 @@ if (current_arg.isSymbol()) {
 'j' => {
 var str = bun.String.empty;
                         _ = &str;
-                        var _g_str = DerefGuard(@TypeOf(str)){ .ptr = (blk_u_10: {
-                        break :blk_u_10 (&str);
+                        var _g_str = DerefGuard(@TypeOf(str)){ .ptr = (blk_u_11: {
+                        break :blk_u_11 (&str);
 
 }) };
                         _ = &_g_str;
@@ -871,8 +928,8 @@ var str = bun.String.empty;
                         const exc = globalThis.takeException(e);
                         var msg_owned = (blk_catch_13: { break :blk_catch_13 ((exc.toSliceOrNull(globalThis)) catch |__ce_13| { _ = &__ce_13; return globalThis.throwValue(exc); }); });
                         _ = &msg_owned;
-                        var _g_msg = DeinitGuard(@TypeOf(msg_owned)){ .ptr = (blk_u_11: {
-                        break :blk_u_11 (&msg_owned);
+                        var _g_msg = DeinitGuard(@TypeOf(msg_owned)){ .ptr = (blk_u_12: {
+                        break :blk_u_12 (&msg_owned);
 
 }) };
                         _ = &_g_msg;

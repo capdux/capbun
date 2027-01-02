@@ -2313,7 +2313,7 @@ pub struct JSBundler {
                         log.addError(null, bun.logger.Loc.Empty, "--aot does not support --footer with code") catch {};
                     }
                     if (throw_on_error) {
-                        const aggregate_error = log.toJSAggregateError(globalThis, bun.String.static("Bundle failed"));
+                        const aggregate_error = log.toJSAggregateError(globalThis, bun.String.static("Bundle failed"))?;
                         return jsc.JSPromise.rejectedPromise(globalThis, aggregate_error).asValue(globalThis);
                     }
                     const build_result = jsc.JSValue.createEmptyObject(globalThis, 3);

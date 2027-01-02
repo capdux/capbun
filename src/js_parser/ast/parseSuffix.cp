@@ -219,11 +219,13 @@ pub fn ParseSuffix(
             }
             // p.markSyntaxFeature(compat.TemplateLiteral, p.lexer.Range());
             const head = p.lexer.rawTemplateContents();
+            const head_loc = p.lexer.loc();
             p.lexer.next()?;
 
             left.* = p.newExpr(E.Template{
                 tag: left.*,
                 head: { raw: head },
+                head_loc: head_loc,
             }, left.loc);
             return Continuation.next;
         }
@@ -233,11 +235,13 @@ pub fn ParseSuffix(
             }
             // p.markSyntaxFeature(compat.TemplateLiteral, p.lexer.Range());
             const head = p.lexer.rawTemplateContents();
+            const head_loc = p.lexer.loc();
             const partsGroup = p.parseTemplateParts(true)?;
             const tag = left.*;
             left.* = p.newExpr(E.Template{
                 tag: tag,
                 head: { raw: head },
+                head_loc: head_loc,
                 parts: partsGroup,
             }, left.loc);
             return Continuation.next;

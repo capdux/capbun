@@ -697,7 +697,7 @@ pub struct Expect {
                     const vm = globalThis.vm();
                     promise.setHandled(vm);
                     if (promise.status() == .pending && expect_deferred.Pass.current() != null) {
-                        return expect_deferred.Pass.waitFor(globalThis, promise.toJS());
+                        return expect_deferred.Pass.waitFor(globalThis, promise.asValue());
                     }
                     if (native_promise != null || called_promise != null) callThenIfPending(globalThis, returned_val, promise)?;
 
@@ -997,12 +997,32 @@ pub struct Expect {
         return args;
     }
 
+    static fn throwPrettyOrPropagate(globalThis: *JSGlobalObject, comptime fmt: [:0]const u8, args: auto): bun.JSError {
+        let stack_fallback = std.heap.stackFallback(1024 * 4, globalThis.allocator());
+        let buf = std.Io.Writer.Allocating.initCapacity(stack_fallback.get(), 2048) catch unreachable;
+        defer buf.deinit();
+        let writer = &buf.writer;
+        if (Output.enable_ansi_colors_stderr) {
+            writer.print(Output.prettyFmt(fmt, true), args) catch {
+                if (globalThis.hasException()) return error.JSError;
+                return globalThis.throwValue(ZigString.static(Output.prettyFmt(fmt, true)).toErrorInstance(globalThis));
+            };
+        } else {
+            writer.print(Output.prettyFmt(fmt, false), args) catch {
+                if (globalThis.hasException()) return error.JSError;
+                return globalThis.throwValue(ZigString.static(Output.prettyFmt(fmt, false)).toErrorInstance(globalThis));
+            };
+        }
+        let str = ZigString.initUTF8(buf.written());
+        return globalThis.throwValue(str.toErrorInstance(globalThis));
+    }
+
     fn throw(*_, globalThis: *JSGlobalObject, comptime signature: [:0]const u8, comptime fmt: [:0]const u8, args: auto): bun.JSError {
         const tup_args = Expect.argsToTuple(args);
         if (_.custom_label.isEmpty()) {
-            return globalThis.throwPretty(signature ++ fmt, tup_args);
+            return Expect.throwPrettyOrPropagate(globalThis, signature ++ fmt, tup_args);
         } else {
-            return globalThis.throwPretty("{f}" ++ fmt, .{ _.custom_label } ++ tup_args);
+            return Expect.throwPrettyOrPropagate(globalThis, "{f}" ++ fmt, .{ _.custom_label } ++ tup_args);
         }
     }
 

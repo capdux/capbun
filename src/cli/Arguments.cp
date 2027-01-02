@@ -1,5 +1,6 @@
 @c {
     fn Bun__StartupOpts__disallowCodeGenFromStrings(lvl: u8);
+    fn Bun__codeGenerationFromStrings(): u8;
 }
 
 @tls let tsconfig_override_buf: [4096]u8 = undefined;
@@ -190,6 +191,7 @@ pub const runtime_params_ = [
     clap.parseParam("--redis-preconnect                Preconnect to $REDIS_URL at startup") catch unreachable,
     clap.parseParam("--sql-preconnect                  Preconnect to PostgreSQL at startup") catch unreachable,
     clap.parseParam("--no-addons                       Throw an error if process.dlopen is called, and disable export condition \"node-addons\"") catch unreachable,
+    clap.parseParam("--disallow-code-generation-from-strings <STR>?  In the executable, eval() and new Function() throw an EvalError. \"strict\" also blocks every other way to run code from a string.") catch unreachable,
     clap.parseParam("--unhandled-rejections <STR>      One of \"strict\", \"throw\", \"warn\", \"none\", or \"warn-with-error-code\"") catch unreachable,
     clap.parseParam("--console-depth <NUMBER>          Set the default depth for console.log object inspection (default: 2)") catch unreachable,
     clap.parseParam("--user-agent <STR>               Set the default User-Agent header for HTTP requests") catch unreachable,
@@ -251,6 +253,7 @@ pub const build_only_params = [
     clap.parseParam("--no-compile-autoload-package-json Disable autoloading of package.json at runtime in standalone executable") catch unreachable,
     clap.parseParam("--compile-executable-path <STR>  Path to a Bun executable to use for cross-compilation instead of downloading") catch unreachable,
     clap.parseParam("--compile-jit-policy <STR>       JIT tier-up threshold scale the executable starts with (default 1 = normal; see Bun.unsafe.setJITPolicy)") catch unreachable,
+    clap.parseParam("--asset <STR>...                 Embed a file or directory into the compiled executable, preserving its relative path (requires --compile)") catch unreachable,
     clap.parseParam("--aot                            (EXPERIMENTAL) Compile JavaScript and TypeScript to machine code at build time. Requires --compile") catch unreachable,
     clap.parseParam("--aot-allow-code-from-disk       Allow AOT executable to load code from disk") catch unreachable,
     clap.parseParam("--aot-harden <STR>               With --aot: enable AOT hardening (proof-checks, bounds-checks)") catch unreachable,
@@ -367,6 +370,7 @@ pub const test_only_params = [
     clap.parseParam("-t, --test-name-pattern/--grep <STR>    Run only tests with a name that matches the given regex.") catch unreachable,
     clap.parseParam("--reporter <STR>                 Test output reporter format. Available: 'junit' (requires --reporter-outfile), 'dots'. Default: console output.") catch unreachable,
     clap.parseParam("--reporter-outfile <STR>         Output file path for the reporter format (required with --reporter).") catch unreachable,
+    clap.parseParam("--reporter-junit-suites <STR>    JUnit testsuite nesting mode: 'nested' (default) or 'flat'.") catch unreachable,
     clap.parseParam("--dots                           Enable dots reporter. Shorthand for --reporter=dots.") catch unreachable,
     clap.parseParam("--only-failures                  Only display test failures, hiding passing tests.") catch unreachable,
     clap.parseParam("--max-concurrency <NUMBER>        Maximum number of concurrent tests to execute at once. Default is 20.") catch unreachable,
@@ -773,6 +777,15 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
 
         if (reporter_outfile := args.option("--reporter-outfile")) {
             ctx.test_options.reporter_outfile = reporter_outfile;
+        }
+
+        if (junit_suites_str := args.option("--reporter-junit-suites")) {
+            if (suites := test_command.JunitSuites.fromName(junit_suites_str)) {
+                test_command.bunfig_junit_suites = suites;
+            } else {
+                Output.prettyErrorln("<r><red>error<r>: --reporter-junit-suites expects 'nested' or 'flat', received \"{s}\"", .{junit_suites_str});
+                Global.exit(1);
+            }
         }
 
         if (reporter := args.option("--reporter")) {
@@ -1367,17 +1380,17 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             Global.exit(1);
         }
 
-        let codegen_strict = false;
-        for (argv_w of bun.argv) {
-            const ws: []const u8 = argv_w;
-            if (strings.eqlComptime(ws, "--disallow-code-generation-from-strings=strict")) {
-                unsafe { Bun__StartupOpts__disallowCodeGenFromStrings(2); }
-                codegen_strict = true;
-                break;
-            } else if (strings.eqlComptime(ws, "--disallow-code-generation-from-strings")) {
+        if (codegen_val := args.option("--disallow-code-generation-from-strings")) {
+            if (codegen_val.len == 0) {
                 unsafe { Bun__StartupOpts__disallowCodeGenFromStrings(1); }
+            } else if (strings.eqlComptime(codegen_val, "strict")) {
+                unsafe { Bun__StartupOpts__disallowCodeGenFromStrings(2); }
+            } else {
+                Output.errGeneric("Invalid value for --disallow-code-generation-from-strings: \"{s}\". Must be \"strict\", or no value\n", .{codegen_val});
+                Global.exit(1);
             }
         }
+        const codegen_strict = unsafe { Bun__codeGenerationFromStrings() } == 2;
         if (codegen_strict) {
             if (args.option("--inspect") != null) {
                 Output.errGeneric("--inspect cannot be used with --disallow-code-generation-from-strings=strict: the inspector evaluates code from strings", {});
@@ -1394,6 +1407,7 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
             }
             if (bun.getenvZ("BUN_INSPECT_CONNECT_TO") != null) {
                 Output.warn("BUN_INSPECT_CONNECT_TO is ignored with --disallow-code-generation-from-strings=strict: the inspector evaluates code from strings", .{});
+                Output.flush();
             }
         }
 
@@ -1847,13 +1861,30 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
         }
         ctx.bundler_options.no_aot = has_no_aot_flag;
 
-        if (ctx.bundler_options.aot && !ctx.bundler_options.compile_target.isDefault()) {
-            if (is_compile_cmd) {
-                Output.errGeneric("bun compile can't cross-compile. It only builds for the platform it runs on\nnote: run this on the target platform, or pass --no-aot to bundle your code with the Bun runtime instead, like bun build --compile", {});
-            } else {
-                Output.errGeneric("--aot can't cross-compile. It only builds for the platform it runs on", {});
+        if (ctx.bundler_options.aot) {
+            const default_target = CLI.Cli.CompileTarget{};
+            const ct = ctx.bundler_options.compile_target;
+            const is_cross_compile = ct.os != default_target.os ||
+                ct.arch != default_target.arch ||
+                ct.libc != default_target.libc ||
+                !ct.version.eql(default_target.version);
+            if (is_cross_compile) {
+                if (is_compile_cmd) {
+                    Output.errGeneric("bun compile can't cross-compile. It only builds for the platform it runs on\nnote: run this on the target platform, or pass --no-aot to bundle your code with the Bun runtime instead, like bun build --compile", {});
+                } else {
+                    Output.errGeneric("--aot can't cross-compile. It only builds for the platform it runs on", {});
+                }
+                Global.exit(1);
             }
-            Global.exit(1);
+            ctx.bundler_options.compile_target.baseline = default_target.baseline;
+            if (aotTextHasCode(ctx.bundler_options.banner)) {
+                Output.errGeneric("--aot does not support --banner with code", {});
+                Global.exit(1);
+            }
+            if (aotTextHasCode(ctx.bundler_options.footer)) {
+                Output.errGeneric("--aot does not support --footer with code", {});
+                Global.exit(1);
+            }
         }
 
         const has_development = args.flag("--development");
@@ -2154,6 +2185,17 @@ pub fn parse(allocator: std.mem.Allocator, ctx: Command.Context, comptime cmd: C
                 Global.exit(1);
             }
             ctx.bundler_options.compile_jit_policy = scale;
+        }
+
+        {
+            const assets = args.options("--asset");
+            if (assets.len > 0) {
+                if (!ctx.bundler_options.compile) {
+                    Output.errGeneric("--asset requires --compile", {});
+                    Global.crash();
+                }
+                ctx.bundler_options.compile_assets = assets;
+            }
         }
 
         if (args.flag("--windows-hide-console")) {
@@ -2623,6 +2665,7 @@ import builtin from "builtin";
 import bun from "bun";
 import HardcodedModulePkg from "../resolve_builtins/HardcodedModule.zig";
 import node_net_binding from "../runtime/node/node_net_binding.zig";
+import test_command from "./test_command.zig";
 import aot_engine from "../aot/engine/shared.cp";
 const Bunfig = bun.Bunfig;
 const Environment = bun.Environment;
@@ -2650,6 +2693,37 @@ fn hasCombinedPrintEvalFlag(flag: []const u8): bool {
         if (strings.eql(arg, flag)) return true;
     }
     return false;
+}
+
+fn aotSkipLine(text: []const u8): []const u8 {
+    let i: usize = 0;
+    while (i < text.len) : (i += 1) {
+        const b = text[i];
+        if (b == '\n' || b == '\r') return text[i + 1..];
+        if (b == 0xE2 && i + 2 < text.len && text[i + 1] == 0x80 && (text[i + 2] == 0xA8 || text[i + 2] == 0xA9)) {
+            return text[i + 3..];
+        }
+    }
+    return "";
+}
+
+fn aotTextHasCode(text: []const u8): bool {
+    let rest = if (std.mem.startsWith(u8, text, "#!")) aotSkipLine(text) else text;
+    while (true) {
+        let trim_idx: usize = 0;
+        while (trim_idx < rest.len && (rest[trim_idx] == ' ' || rest[trim_idx] == '\t' || rest[trim_idx] == '\n' || rest[trim_idx] == '\r' || rest[trim_idx] == 0x0C)) : (trim_idx += 1) {}
+        rest = rest[trim_idx..];
+        if (std.mem.startsWith(u8, rest, "\xEF\xBB\xBF")) {
+            rest = rest[3..];
+        } else if (std.mem.startsWith(u8, rest, "//")) {
+            rest = aotSkipLine(rest);
+        } else if (std.mem.startsWith(u8, rest, "/*")) {
+            const after = rest[2..];
+            if (end := std.mem.indexOf(u8, after, "*/")) {
+                rest = after[end + 2..];
+            } else return true;
+        } else return rest.len > 0;
+    }
 }
 
 const printRevisionAndExit = CLI.printRevisionAndExit;

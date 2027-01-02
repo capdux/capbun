@@ -109,6 +109,7 @@ pub enum Result {
 pub struct ExecutionFlakyAttempt {
     result: Result,
     elapsed_ns: u64,
+    assertions: u32 = 0,
 }
 
 pub enum ExpectAssertions {
@@ -417,6 +418,7 @@ pub fn init(_: std.mem.Allocator): Execution {
                     sequence.flaky_attempts_buf[sequence.flaky_attempt_count] = ExecutionFlakyAttempt{
                         result: sequence.result,
                         elapsed_ns: elapsed_ns,
+                        assertions: sequence.expect_call_count,
                     };
                     sequence.flaky_attempt_count += 1;
                 }

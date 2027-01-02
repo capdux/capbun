@@ -207,6 +207,18 @@ pub fn toHaveBeenCalledExactlyOnceWith(client: *Expect, globalThis: *JSGlobalObj
     }
 }
 
+struct InvocationOrderFormatter {
+    order: f64?,
+
+    fn format(writer: *std.Io.Writer): std.Io.Writer.Error!void {
+        if (id := _.order) {
+            writer.print("invocation {d}", .{ id })?;
+        } else {
+            writer.writeAll("(no calls)")?;
+        }
+    }
+}
+
 fn getFirstInvocationOrder(globalThis: *JSGlobalObject, value: JSValue): bun.JSError!(f64?) {
     const mock_obj = (value.get(globalThis, "mock")?) ?? .js_undefined;
     if (!mock_obj.isObject()) return null;
@@ -218,34 +230,40 @@ fn getFirstInvocationOrder(globalThis: *JSGlobalObject, value: JSValue): bun.JSE
     return first.toNumber(globalThis)?;
 }
 
-pub fn toHaveBeenCalledBefore(client: *Expect, globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
-    jsc.markBinding(@src());
-    const thisValue = callframe.this();
-    const args_pair = callframe.argumentsAsArray(2);
-    const other = args_pair[0];
-    const fail_if_no_first = args_pair[1];
+fn checkCalledInOrder(
+    client: *Expect,
+    globalThis: *JSGlobalObject,
+    thisValue: JSValue,
+    other: JSValue,
+    fail_if_no_first: JSValue,
+    is_before: bool,
+    comptime name: []const u8,
+    comptime word: []const u8,
+): bun.JSError!JSValue {
     defer client.postMatch(globalThis);
-    const value: JSValue = client.getValue(globalThis, thisValue, "toHaveBeenCalledBefore", "<green>expected<r>")?;
+    const value: JSValue = client.getValue(globalThis, thisValue, name, "<green>expected<r>")?;
 
     client.incrementExpectCallCounter();
 
     const calls = bun.cpp.JSMockFunction__getCalls(globalThis, value)?;
     if (!calls.jsType().isArray()) {
         let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
-        return client.throw(globalThis, comptime getSignature("toHaveBeenCalledBefore", "<green>expected<r>", false), "\n\nMatcher error: <red>received<r> value must be a mock function\nReceived: {f}", .{ value.toFmt(&formatter.val) });
+        return client.throw(globalThis, comptime getSignature(name, "<green>expected<r>", false), "\n\nMatcher error: <red>received<r> value must be a mock function\nReceived: {f}", .{ value.toFmt(&formatter.val) });
     }
     const other_calls = bun.cpp.JSMockFunction__getCalls(globalThis, other)?;
     if (!other_calls.jsType().isArray()) {
         let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
-        return client.throw(globalThis, comptime getSignature("toHaveBeenCalledBefore", "<green>expected<r>", false), "\n\nMatcher error: <green>expected<r> value must be a mock function\nExpected: {f}", .{ other.toFmt(&formatter.val) });
+        return client.throw(globalThis, comptime getSignature(name, "<green>expected<r>", false), "\n\nMatcher error: <green>expected<r> value must be a mock function\nExpected: {f}", .{ other.toFmt(&formatter.val) });
     }
 
     const received_order = getFirstInvocationOrder(globalThis, value)?;
     const expected_order = getFirstInvocationOrder(globalThis, other)?;
+    const first_order = if (is_before) received_order else expected_order;
+    const second_order = if (is_before) expected_order else received_order;
     let pass = false;
-    if (r := received_order) {
-        if (e := expected_order) {
-            pass = r < e;
+    if (first := first_order) {
+        if (second := second_order) {
+            pass = first < second;
         }
     } else {
         pass = !fail_if_no_first.isUndefined() && !fail_if_no_first.toBoolean();
@@ -253,55 +271,27 @@ pub fn toHaveBeenCalledBefore(client: *Expect, globalThis: *JSGlobalObject, call
 
     if (pass != client.flags.not) return JSValue.js_undefined;
 
+    const received_fmt = InvocationOrderFormatter{ order: received_order };
+    const expected_fmt = InvocationOrderFormatter{ order: expected_order };
+    const fmt = "\n\nExpected the first call of <red>received<r> {s}to be " ++ word ++ " the first call of <green>expected<r>\n\nFirst call of received: <red>{f}<r>\nFirst call of expected: <green>{f}<r>\n";
     if (client.flags.not) {
-        const not_sig = comptime getSignature("toHaveBeenCalledBefore", "<green>expected<r>", true);
-        return client.throw(globalThis, not_sig, "\n\nExpected first call of mock function not to have been before the other mock function\n", .{});
+        const not_sig = comptime getSignature(name, "<green>expected<r>", true);
+        return client.throw(globalThis, not_sig, fmt, .{ "not ", received_fmt, expected_fmt });
     }
-    const sig = comptime getSignature("toHaveBeenCalledBefore", "<green>expected<r>", false);
-    return client.throw(globalThis, sig, "\n\nExpected first call of mock function to have been before the other mock function\n", .{});
+    const sig = comptime getSignature(name, "<green>expected<r>", false);
+    return client.throw(globalThis, sig, fmt, .{ "", received_fmt, expected_fmt });
+}
+
+pub fn toHaveBeenCalledBefore(client: *Expect, globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
+    jsc.markBinding(@src());
+    const args_pair = callframe.argumentsAsArray(2);
+    return checkCalledInOrder(client, globalThis, callframe.this(), args_pair[0], args_pair[1], true, "toHaveBeenCalledBefore", "before");
 }
 
 pub fn toHaveBeenCalledAfter(client: *Expect, globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
     jsc.markBinding(@src());
-    const thisValue = callframe.this();
     const args_pair = callframe.argumentsAsArray(2);
-    const other = args_pair[0];
-    const fail_if_no_first = args_pair[1];
-    defer client.postMatch(globalThis);
-    const value: JSValue = client.getValue(globalThis, thisValue, "toHaveBeenCalledAfter", "<green>expected<r>")?;
-
-    client.incrementExpectCallCounter();
-
-    const calls = bun.cpp.JSMockFunction__getCalls(globalThis, value)?;
-    if (!calls.jsType().isArray()) {
-        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
-        return client.throw(globalThis, comptime getSignature("toHaveBeenCalledAfter", "<green>expected<r>", false), "\n\nMatcher error: <red>received<r> value must be a mock function\nReceived: {f}", .{ value.toFmt(&formatter.val) });
-    }
-    const other_calls = bun.cpp.JSMockFunction__getCalls(globalThis, other)?;
-    if (!other_calls.jsType().isArray()) {
-        let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
-        return client.throw(globalThis, comptime getSignature("toHaveBeenCalledAfter", "<green>expected<r>", false), "\n\nMatcher error: <green>expected<r> value must be a mock function\nExpected: {f}", .{ other.toFmt(&formatter.val) });
-    }
-
-    const received_order = getFirstInvocationOrder(globalThis, value)?;
-    const expected_order = getFirstInvocationOrder(globalThis, other)?;
-    let pass = false;
-    if (r := received_order) {
-        if (e := expected_order) {
-            pass = e < r;
-        }
-    } else {
-        pass = !fail_if_no_first.isUndefined() && !fail_if_no_first.toBoolean();
-    }
-
-    if (pass != client.flags.not) return JSValue.js_undefined;
-
-    if (client.flags.not) {
-        const not_sig = comptime getSignature("toHaveBeenCalledAfter", "<green>expected<r>", true);
-        return client.throw(globalThis, not_sig, "\n\nExpected first call of mock function not to have been after the other mock function\n", .{});
-    }
-    const sig = comptime getSignature("toHaveBeenCalledAfter", "<green>expected<r>", false);
-    return client.throw(globalThis, sig, "\n\nExpected first call of mock function to have been after the other mock function\n", .{});
+    return checkCalledInOrder(client, globalThis, callframe.this(), args_pair[0], args_pair[1], false, "toHaveBeenCalledAfter", "after");
 }
 
 import diff_format_mod from "../diff_format.zig";

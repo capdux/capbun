@@ -391,6 +391,11 @@ pub fn reset(self: *_InsideWrapperPrefix) void {
             self.has_async_dependency = false;
     }
     
+pub fn appendDirective(self: *_InsideWrapperPrefix, stmt: Stmt) OOM!void {
+            _ = try self.stmts.insert(self.allocator, self.sync_dependencies_end, stmt);
+            self.sync_dependencies_end = (self.sync_dependencies_end + 1);
+    }
+    
 pub fn appendNonDependency(self: *_InsideWrapperPrefix, stmt: Stmt) OOM!void {
             _ = try self.stmts.append(self.allocator, stmt);
     }

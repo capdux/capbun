@@ -224,16 +224,28 @@ struct NameFormatterImpl {
         jsc_stack_frame_index: -1,
     };
 
+    fn isInBuiltinModule(): bool {
+        return _.source_url.hasPrefixComptime("bun:") ||
+            _.source_url.hasPrefixComptime("node:") ||
+            _.source_url.hasPrefixComptime("internal:");
+    }
+
     fn hasSource(): bool {
-        return !_.source_url.isEmpty();
+        const src_url = _.source_url;
+        return !(_.isInBuiltinModule() ||
+            src_url.isEmpty() ||
+            src_url.eqlComptime("native") ||
+            src_url.eqlComptime("unknown") ||
+            src_url.eqlComptime("[unknown]") ||
+            src_url.hasPrefixComptime("[source:"));
     }
 
     static fn isSameFunction(a: ZigStackFrame, b: ZigStackFrame): bool {
-        return a.source_url.eql(b.source_url) && a.function_name.eql(b.function_name) && a.code_type == b.code_type;
+        return !a.function_name.isEmpty() && a.function_name.eql(b.function_name) && a.source_url.eql(b.source_url);
     }
 
     static fn isSamePlace(a: ZigStackFrame, b: ZigStackFrame): bool {
-        return isSameFunction(a, b) && a.position.line.zeroBased() == b.position.line.zeroBased() && a.position.column.zeroBased() == b.position.column.zeroBased();
+        return a.source_url.eql(b.source_url) && a.position.line.zeroBased() == b.position.line.zeroBased() && a.position.column.zeroBased() == b.position.column.zeroBased();
     }
 
     /// True if `thrown` is already covered by `made` (repeated throw frames).
@@ -260,18 +272,16 @@ struct NameFormatterImpl {
         if (m.len > 0 && t.len >= m.len) {
             let len_i: usize = m.len;
             while (len_i <= t.len) : (len_i += 1) {
-                const tail = t[t.len - len_i ..];
-                if (tail.len == m.len) {
-                    let all_eq = true;
-                    let k: usize = 0;
-                    while (k < m.len) : (k += 1) {
-                        if (!isSamePlace(m[k], tail[k])) {
-                            all_eq = false;
-                            break;
-                        }
+                const start = t.len - len_i;
+                let all_eq = true;
+                let k: usize = 0;
+                while (k < m.len) : (k += 1) {
+                    if (!isSamePlace(m[k], t[start + k])) {
+                        all_eq = false;
+                        break;
                     }
-                    if (all_eq) return true;
                 }
+                if (all_eq) return true;
             }
         }
         let idx: usize = 0;
@@ -292,7 +302,7 @@ struct NameFormatterImpl {
     }
 
     static fn relativeSourceUrl(dir: string, source_url: string): string {
-        if (!bun.path.isAbsolute(source_url) || source_url.len >= bun.MAX_PATH_BYTES) {
+        if (!std.fs.path.isAbsolute(source_url) || source_url.len >= bun.MAX_PATH_BYTES) {
             return source_url;
         }
         return bun.path.relative(dir, source_url);

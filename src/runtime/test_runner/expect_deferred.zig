@@ -217,7 +217,8 @@ return SettledOrPending.pendingVal(promise_val);
 return SettledOrPending.settledVal(Settled.fulfilled(any_p.result(vm)));
 },
 .rejected => {
-return SettledOrPending.settledVal(Settled.rejected(any_p.result(vm)));
+_ = any_p.setHandled(vm);
+                return SettledOrPending.settledVal(Settled.rejected(any_p.result(vm)));
 },
 }
             }
@@ -1075,7 +1076,8 @@ pub fn expectPollMatcher(expect: ?*anyopaque, global: *JSGlobalObject, call: *co
             _ = add_fn(expect, 1);
         }
         const question = Question{ .asked = Asked.poll, .who = .js_undefined, .what = .js_undefined };
-        const ctx = StartPollingCtx{ .expect = expect, .global = global, .call = call };
+        var ctx = StartPollingCtx{ .expect = expect, .global = global, .call = call };
+        _ = &ctx;
         const polling_val = try Pass.once(global, question, (blk_u_41: {
         break :blk_u_41 @as(?*anyopaque, @ptrCast(@alignCast(&(ctx))));
 
@@ -1153,7 +1155,7 @@ pub fn expectStartPolling(expect: ?*anyopaque, global: *JSGlobalObject, call: *c
         const check_args: [2]JSValue = [2]JSValue{ expect_copy, attempted_call };
         const check_fn = privateFunction(global, Bun__ExpectDeferred__checkPolled);
         const check_bound = (blk_u_46: {
-        break :blk_u_46 Bun__ExpectDeferred__bindFunction(global, check_fn, .js_undefined, (&check_args[0]), 2, false);
+        break :blk_u_46 Bun__ExpectDeferred__bindFunction(global, check_fn, .js_undefined, check_args[0..].ptr, 2, false);
 
 });
         if ((check_bound == .zero)) {
@@ -1162,7 +1164,7 @@ pub fn expectStartPolling(expect: ?*anyopaque, global: *JSGlobalObject, call: *c
         const attempt_args: [2]JSValue = [2]JSValue{ func_val, check_bound };
         const poll_fn = privateFunction(global, Bun__ExpectDeferred__pollOnce);
         const attempt_bound = (blk_u_47: {
-        break :blk_u_47 Bun__ExpectDeferred__bindFunction(global, poll_fn, .js_undefined, (&attempt_args[0]), 2, false);
+        break :blk_u_47 Bun__ExpectDeferred__bindFunction(global, poll_fn, .js_undefined, attempt_args[0..].ptr, 2, false);
 
 });
         if ((attempt_bound == .zero)) {
@@ -1175,7 +1177,12 @@ pub fn expectStartPolling(expect: ?*anyopaque, global: *JSGlobalObject, call: *c
 
 pub fn runPollLoopJS(global: *JSGlobalObject, attempt: JSValue, interval_ms: i32, timeout_ms: i32) bun.JSError!JSValue {
         const eval_src = ((((((((((((((((((("(function(attempt, interval, timeout) {" ++ "  const deadline = Date.now() + timeout;") ++ "  return new Promise((resolve, reject) => {") ++ "    let lastErr;") ++ "    function step() {") ++ "      Promise.resolve().then(() => attempt()).then(") ++ "        () => resolve(undefined),") ++ "        (err) => {") ++ "          lastErr = err;") ++ "          if (Date.now() >= deadline) {") ++ "            reject(lastErr);") ++ "            return;") ++ "          }") ++ "          setTimeout(step, Math.max(0, Math.min(interval, deadline - Date.now())));") ++ "        }") ++ "      );") ++ "    }") ++ "    step();") ++ "  });") ++ "})");
-        const func_val = try global.eval(bun.String.static(eval_src));
+        const eval_fn = ((try global.toJSValue().get(global, "eval")) orelse { return error.JSError; });
+        var src_str = bun.String.static(eval_src);
+        _ = &src_str;
+        const src_val = try src_str.toJS(global);
+        const eval_args: [1]JSValue = [1]JSValue{ src_val };
+        const func_val = try eval_fn.call(global, .js_undefined, eval_args[0..1]);
         const args: [3]JSValue = [3]JSValue{ attempt, JSValue.jsNumberFromInt32(interval_ms), JSValue.jsNumberFromInt32(timeout_ms) };
         return func_val.call(global, .js_undefined, args[0..3]);
 }
@@ -1221,7 +1228,7 @@ pub fn expectCallMatcherOnPromise(expect: ?*anyopaque, global: *JSGlobalObject, 
                 const returned = try received.call(global, .js_undefined, &.{});
                 promise = try promiseToAwait(global, returned);
             }
-            const stored: JSValue = (if ((promise != .zero)) promise else .js_null);
+            const stored: JSValue = (if ((promise != .zero)) promise else .null);
             if (registered_hooks.resultValueSet) |setter| {
                 _ = &setter;
                 _ = setter(this_val, global, stored);

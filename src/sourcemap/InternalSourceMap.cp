@@ -654,7 +654,7 @@ export @root struct InternalSourceMap {
         return InternalSourceMap{ data: blob.ptr };
     }
 
-    pub fn objectBraces(): []const ObjectBrace {
+    pub fn objectBraces(): []align(1) const ObjectBrace {
         const count = _.objectBraceCount() as usize;
         if (count == 0) return [];
         const bytes = count * @sizeOf(ObjectBrace);
@@ -663,7 +663,7 @@ export @root struct InternalSourceMap {
         const end = total - stream_tail_pad;
         if (bytes > end || end - bytes < (_.streamOffset() as usize)) return [];
         const start = end - bytes;
-        return unsafe { std.mem.bytesAsSlice(ObjectBrace, @as([]align(@alignOf(ObjectBrace)) const u8, @alignCast(_.data[start..end]))) };
+        return unsafe { std.mem.bytesAsSlice(ObjectBrace, _.data[start..end]) };
     }
 
     @inline pub fn syncCount(): u32 {

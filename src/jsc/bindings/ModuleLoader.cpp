@@ -458,6 +458,11 @@ static JSValue handleVirtualModuleResult(
         JSC::JSObject* object = onLoadResult.value.object.getObject();
         JSC::JSObject* exportsObject = wasModuleMock ? Bun::resultOfModuleMock(object) : object;
         if (commonJSModule && exportsObject) {
+            if (auto* mockedCommonJSModule = wasModuleMock ? dynamicDowncast<JSCommonJSModule>(exportsObject) : nullptr) {
+                commonJSModule->setExportsObject(mockedCommonJSModule->exportsObject());
+                commonJSModule->hasEvaluated = true;
+                return commonJSModule;
+            }
             const auto& __esModuleIdentifier = vm.propertyNames->__esModule;
             auto esModuleValue = exportsObject->getIfPropertyExists(globalObject, __esModuleIdentifier);
             if (scope.exception()) [[unlikely]] {
@@ -672,6 +677,25 @@ extern "C" void Bun__onFulfillAsyncModule(
     }
 }
 
+static JSValue commonJSExportsOfObjectModule(Zig::GlobalObject* globalObject, JSC::JSObject* object, bool wasModuleMock)
+{
+    auto& vm = JSC::getVM(globalObject);
+    auto scope = DECLARE_THROW_SCOPE(vm);
+
+    if (auto* mockedCommonJSModule = wasModuleMock ? dynamicDowncast<JSCommonJSModule>(object) : nullptr)
+        RELEASE_AND_RETURN(scope, mockedCommonJSModule->exportsObject());
+
+    auto esModuleValue = object->getIfPropertyExists(globalObject, vm.propertyNames->__esModule);
+    RETURN_IF_EXCEPTION(scope, {});
+    if (esModuleValue && esModuleValue.toBoolean(globalObject)) {
+        auto defaultValue = object->getIfPropertyExists(globalObject, vm.propertyNames->defaultKeyword);
+        RETURN_IF_EXCEPTION(scope, {});
+        if (defaultValue && !defaultValue.isUndefined())
+            return defaultValue;
+    }
+    return wasModuleMock ? object : JSValue();
+}
+
 JSValue fetchBuiltinModuleWithoutResolution(
     Zig::GlobalObject* globalObject,
     BunString* specifier,
@@ -694,7 +718,11 @@ JSValue fetchBuiltinModuleWithoutResolution(
                 JSC::throwException(globalObject, scope, JSC::createError(globalObject, makeString("ERR_REQUIRE_ASYNC_MODULE: "_s, specifier->toWTFString(BunString::ZeroCopy))));
                 return {};
             }
-            return result;
+            if (res)
+                res->success = true;
+            JSValue exports = commonJSExportsOfObjectModule(globalObject, result, true);
+            RETURN_IF_EXCEPTION(scope, {});
+            return exports;
         }
     }
     if (Bun__fetchBuiltinModule(bunVM, globalObject, specifier, &referrer, res)) {

@@ -152,7 +152,20 @@ pub fn usesTestApi(p: *const P) bool {
                 const hash = js_ast.Scope.getMemberHash(symbol_name);
                 if (p.module_scope.getMemberWithHash(symbol_name, hash)) |member| {
                     _ = &member;
-                    if ((p.symbols.items[@as(usize, @intCast(member.ref.innerIndex()))].kind == .unbound)) {
+                    const sym = p.symbols.items[@as(usize, @intCast(member.ref.innerIndex()))];
+                    if (((sym.kind == .unbound) and (((!p.options.features.inject_jest_globals) or (!member.loc.isEmpty())) or (sym.use_count_estimate > 0)))) {
+                        return true;
+                    }
+                }
+            }
+            const extra_test_globals: [4][]const u8 = [4][]const u8{ "suite", "vitest", "onTestFailed", "assertType" };
+            for (cp_iter_slice(extra_test_globals)) |extra_name| {
+                _ = &extra_name;
+                const hash = js_ast.Scope.getMemberHash(extra_name);
+                if (p.module_scope.getMemberWithHash(extra_name, hash)) |member| {
+                    _ = &member;
+                    const sym = p.symbols.items[@as(usize, @intCast(member.ref.innerIndex()))];
+                    if (((sym.kind == .unbound) and (((!p.options.features.inject_jest_globals) or (!member.loc.isEmpty())) or (sym.use_count_estimate > 0)))) {
                         return true;
                     }
                 }

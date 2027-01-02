@@ -35,6 +35,39 @@ pub enum CommentType {
     single,
 }
 
+fn importRecordFetchParameters(mi: *analyze_transpiled_module.ModuleInfo, record: *const bun.ImportRecord): analyze_transpiled_module.ModuleInfo.FetchParameters {
+    let fetch_parameters: analyze_transpiled_module.ModuleInfo.FetchParameters = .none;
+    if (loader := record.loader) {
+        fetch_parameters = switch (loader) {
+            .json => .json,
+            .jsx => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("jsx"))),
+            .js => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("js"))),
+            .ts => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("ts"))),
+            .tsx => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("tsx"))),
+            .css => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("css"))),
+            .file => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("file"))),
+            .jsonc => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("jsonc"))),
+            .toml => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("toml"))),
+            .yaml => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("yaml"))),
+            .wasm => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("wasm"))),
+            .napi => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("napi"))),
+            .base64 => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("base64"))),
+            .dataurl => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("dataurl"))),
+            .text => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("text"))),
+            .bunsh => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("sh"))),
+            .sqlite, .sqlite_embedded => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("sqlite"))),
+            .html => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("html"))),
+            .json5 => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("json5"))),
+            .md => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("md"))),
+            .xml => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("xml"))),
+            .empty, .copy => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("file"))),
+            .local_css => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("local-css"))),
+            .global_css => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("global-css"))),
+        };
+    }
+    return fetch_parameters;
+}
+
 /// This runs after we've already populated the compile results
 pub fn postProcessJSChunk(ctx: GenerateChunkCtx, worker: *ThreadPool.Worker, chunk: *Chunk, chunk_index: usize)! {
     let trace = bun.perf.trace("Bundler.postProcessJSChunk");
@@ -240,7 +273,8 @@ pub fn postProcessJSChunk(ctx: GenerateChunkCtx, worker: *ThreadPool.Worker, chu
 
                             const import_path = record.path.text;
                             const irp_id = mi.str(import_path) catch continue;
-                            mi.requestModule(irp_id, .none) catch continue;
+                            const fetch_params = importRecordFetchParameters(mi, record);
+                            mi.requestModule(irp_id, fetch_params) catch continue;
 
                             if (name := s.default_name) {
                                 if (name_ref := name.ref) {
@@ -272,7 +306,8 @@ pub fn postProcessJSChunk(ctx: GenerateChunkCtx, worker: *ThreadPool.Worker, chu
                             if (record.path.is_disabled || record.tag == .bun || record.source_index.isValid() || record.flags.is_unused) continue;
                             if (s.alias != null || (c.options.output_format.keepES6ImportExportSyntax() && record.flags.calls_runtime_re_export_fn)) {
                                 const irp_id = mi.str(record.path.text) catch continue;
-                                mi.requestModule(irp_id, .none) catch continue;
+                                const fetch_params = importRecordFetchParameters(mi, record);
+                                mi.requestModule(irp_id, fetch_params) catch continue;
                                 const local_name = chunk.renamer.nameForSymbol(s.namespace_ref);
                                 const local_name_id = mi.str(local_name) catch continue;
                                 mi.addVar(local_name_id, .lexical) catch continue;
@@ -283,7 +318,8 @@ pub fn postProcessJSChunk(ctx: GenerateChunkCtx, worker: *ThreadPool.Worker, chu
                             const record = &source_import_records[s.import_record_index];
                             if (record.path.is_disabled || record.tag == .bun || record.source_index.isValid() || record.flags.is_unused) continue;
                             const irp_id = mi.str(record.path.text) catch continue;
-                            mi.requestModule(irp_id, .none) catch continue;
+                            const fetch_params = importRecordFetchParameters(mi, record);
+                            mi.requestModule(irp_id, fetch_params) catch continue;
                             for (item of s.items) {
                                 if (name_ref := item.name.ref) {
                                     const local_name = chunk.renamer.nameForSymbol(name_ref);
@@ -421,14 +457,29 @@ pub fn postProcessJSChunk(ctx: GenerateChunkCtx, worker: *ThreadPool.Worker, chu
         newline_before_comment = true;
     }
 
-    // Add the top-level directive if present (but omit "use strict" in ES
-    // modules because all ES modules are automatically in strict mode)
-    if (chunk.isEntryPoint() && !output_format.isAlwaysStrictMode()) {
-        const flags: JSAst.Flags = c.graph.ast.items(.flags)[chunk.entry_point.source_index];
+    // Add the top-level directives if present (but omit "use strict" in ES
+    // modules because all ES modules are automatically in strict mode).
+    // The dev server gives every module its own closure, and the prologue goes there.
+    if (chunk.isEntryPoint() && output_format != .internal_bake_dev) {
+        const directives = c.graph.ast.items(.directives)[chunk.entry_point.source_index];
 
-        if (flags.has_explicit_use_strict_directive) {
-            j.pushStatic("\"use strict\";\n");
-            line_offset.advance("\"use strict\";\n");
+        for (stmt of directives) {
+            if (stmt.data != .s_directive) continue;
+            const directive = stmt.data.s_directive.value;
+            if (strings.eqlComptime(directive, "use strict") && output_format.isAlwaysStrictMode()) {
+                continue;
+            }
+            let buf = MutableString.initEmpty(worker.allocator);
+            // The printer escapes string literals ASCII-only for the bun target.
+            if (is_bun) {
+                bun.handleOom(js_printer.quoteForJSON(directive, &buf, true));
+            } else {
+                bun.handleOom(js_printer.quoteForJSON(directive, &buf, false));
+            }
+            bun.handleOom(buf.append(if (c.options.minify_whitespace) ";" else ";\n"));
+            const quoted = buf.slice(); // worker.allocator is an arena
+            line_offset.advance(quoted);
+            j.pushStatic(quoted);
             newline_before_comment = true;
         }
     }

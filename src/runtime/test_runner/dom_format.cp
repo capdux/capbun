@@ -593,6 +593,8 @@ fn Bun__DomFormat__stringToUtf8(s: BunStringHandle, out: *RawBytes!): bool {
     return copyIntoRawBytes(out, slice_g.slice()) == 0;
 }
 
+extern fn icu_toLower(cp: u32): u32;
+
 fn Bun__DomFormat__stringToLowerUtf8(s: BunStringHandle, out: *RawBytes!): bool {
     if (s == null) {
         unsafe { out.* = RawBytes{ ptr: null, len: 0, cap: 0 }; }
@@ -606,13 +608,40 @@ fn Bun__DomFormat__stringToLowerUtf8(s: BunStringHandle, out: *RawBytes!): bool 
         unsafe { out.* = RawBytes{ ptr: null, len: 0, cap: 0 }; }
         return true;
     }
-    let buf = bun.default_allocator.alloc(u8, src.len) catch return false;
+    let list = ByteBuf{};
     let i: usize = 0;
-    while (i < src.len) : (i += 1) {
+    while (i < src.len) {
         const c = src[i];
-        buf[i] = if (c >= 'A' && c <= 'Z') c + 32 else c;
+        if (c < 0x80) {
+            list.push(if (c >= 'A' && c <= 'Z') c + 32 else c);
+            i += 1;
+            continue;
+        }
+        const seq_len = std.unicode.utf8ByteSequenceLength(c) catch {
+            list.push(c);
+            i += 1;
+            continue;
+        };
+        if (i + seq_len > src.len) {
+            list.append(src[i..]);
+            break;
+        }
+        const cp = std.unicode.utf8Decode(src[i .. i + seq_len]) catch {
+            list.push(c);
+            i += 1;
+            continue;
+        };
+        const lower_cp: u21 = @intCast(icu_toLower(@as(u32, cp)));
+        let enc_buf: [4]u8 = undefined;
+        const enc_len = std.unicode.utf8Encode(lower_cp, &enc_buf) catch {
+            list.append(src[i .. i + seq_len]);
+            i += seq_len;
+            continue;
+        };
+        list.append(enc_buf[0..enc_len]);
+        i += seq_len;
     }
-    unsafe { out.* = RawBytes{ ptr: buf.ptr, len: buf.len, cap: buf.len }; }
+    unsafe { out.* = list.takeRaw(); }
     return true;
 }
 

@@ -942,13 +942,13 @@ pub fn SkipTypescript(
                             if (result.* == .m_identifier) {
                                 let dot = List(Ref).initCapacity(p.allocator, 2) catch unreachable;
                                 dot.appendAssumeCapacity(result.m_identifier);
-                                const find_result = p.findSymbol(logger.Loc.Empty, p.lexer.identifier) catch unreachable;
-                                dot.appendAssumeCapacity(find_result.ref);
+                                const ref = p.storeNameInRef(p.lexer.identifier) catch unreachable;
+                                dot.appendAssumeCapacity(ref);
                                 result.* = { m_dot: dot };
                             } else if (result.* == .m_dot) {
                                 if (p.lexer.isIdentifierOrKeyword()) {
-                                    const find_result = p.findSymbol(logger.Loc.Empty, p.lexer.identifier) catch unreachable;
-                                    result.m_dot.append(p.allocator, find_result.ref) catch unreachable;
+                                    const ref = p.storeNameInRef(p.lexer.identifier) catch unreachable;
+                                    result.m_dot.append(p.allocator, ref) catch unreachable;
                                 }
                             }
                         }

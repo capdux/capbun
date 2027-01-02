@@ -243,7 +243,7 @@ pub struct ProxyEnvStorage {
 }
 
 pub struct ProxyEnvSnapshot {
-    entries: [6]([]const u8)? = [null, null, null, null, null, null],
+    entries: [8]([]const u8)? = [null, null, null, null, null, null, null, null],
 
     pub static fn capture(map: *const bun.DotEnv.Map): ProxyEnvSnapshot {
         let snap = ProxyEnvSnapshot{};

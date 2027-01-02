@@ -81,6 +81,7 @@ pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start: usize, comptime __c
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else { return @typeName(__cp_T); } }
 pub const Fs = @import("../resolver/fs.zig");
 pub const database_log = @import("./aot/database_log.zig");
+pub const encoded_file = @import("./encoded_file.zig");
 pub const HTMLScanner = @import("./HTMLScanner.zig");
 pub const NodeFallbackModules = @import("../resolver/node_fallbacks.zig");
 pub const linker = @import("./linker.zig");
@@ -1016,7 +1017,10 @@ return try getEmptyAST(log, transpiler, opts, allocator, source, E.String);
 _ = bun.assert(loader.shouldCopyForBundling());
         const content_hash = ContentHasher.run(source.contents);
         const unique_key: []const u8 = (if ((transpiler.options.dev_server != null)) try std.fmt.allocPrint(allocator, (bun.bake.DevServer.asset_prefix ++ "/{s}{s}"), .{ (&std.fmt.bytesToHex(std.mem.asBytes((&content_hash)), .lower)), std.fs.path.extension(source.path.text) }) else try std.fmt.allocPrint(allocator, "{f}A{d:0>8}", .{ bun.fmt.hexIntLower(unique_key_prefix), source.index.get() }));
-        const root = Expr.init(E.String, .{ .data = unique_key }, .{ .start = 0 });
+        const ignored_suffix = BundleV2.pathIgnoredSuffix((&source.path));
+        const suffix: []const u8 = (if (transpiler.options.compile_to_standalone_html) encoded_file.fragment(ignored_suffix) else (if ((transpiler.options.target == .browser)) ignored_suffix else ""));
+        const url: []const u8 = (if ((suffix.len > 0)) bun.handleOom(std.fmt.allocPrint(allocator, "{s}{s}", .{ unique_key, suffix })) else unique_key);
+        const root = Expr.init(E.String, .{ .data = url }, .{ .start = 0 });
         unique_key_for_additional_file.* = .{ .key = unique_key, .content_hash = content_hash };
         var ast = JSAst.init((try js_parser.newLazyExportAST(allocator, transpiler.options.define, opts, log, root, source, "")).?);
         _ = &ast;
@@ -1184,6 +1188,7 @@ pub fn runWithSourceCode(task: *ParseTask, worker: *ThreadPool.Worker, step: *Re
         opts.package_version = task.package_version;
         opts.features.allow_runtime = (!source.index.isRuntime());
         opts.features.ascii_only = transpiler.options.target.isBun();
+        opts.features.inline_script = transpiler.options.compile_to_standalone_html;
         opts.features.unwrap_commonjs_to_esm = ((output_format == .esm) and FeatureFlags.unwrap_commonjs_to_esm);
         opts.features.top_level_await = ((output_format == .esm) or (output_format == .internal_bake_dev));
         opts.features.auto_import_jsx = (task.jsx.parse and transpiler.options.auto_import_jsx);
@@ -1221,6 +1226,7 @@ else => (switch (use_directive) {
                 opts.lower_import_meta_main_for_node_js = true;
             }
         }
+        opts.import_meta_glob = .expand;
         opts.tree_shaking = (if (source.index.isRuntime()) true else transpiler.options.tree_shaking);
         opts.code_splitting = transpiler.options.code_splitting;
         opts.module_type = task.module_type;

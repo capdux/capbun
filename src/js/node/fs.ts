@@ -51,6 +51,8 @@ class FSWatcher extends EventEmitter {
 
     if (path instanceof URL) {
       path = Bun.fileURLToPath(path);
+    } else if (path != null && typeof path === "object" && require("internal/url").isURLInstance(path)) {
+      path = require("node:url").fileURLToPath(path);
     } else if (typeof path === "string" && path.startsWith("file:")) {
       path = Bun.fileURLToPath(path);
     }

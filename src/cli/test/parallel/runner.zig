@@ -235,14 +235,18 @@ pub fn begin(self: *WorkerLoop) void {
                         _ = &junit;
                         const id: i64 = (if (Environment.isWindows) @intCast(std.os.windows.GetCurrentProcessId()) else @intCast(std.c.getpid()));
                         const path = bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, "{s}/w{d}_{d}.xml", .{ dir, id, idx }, 0));
-                        if ((junit.current_file.len > 0)) {
-                            _ = (blk_catch_2: { break :blk_catch_2 ((junit.endTestSuite()) catch |__ce_2| { _ = &__ce_2;  }); });
+                        if (((junit.contents.items.len == 0) and (self.cmds.pending_path.items.len > 0))) {
+                            _ = (blk_catch_2: { break :blk_catch_2 ((junit.endFile(test_command.junitFileName(self.cmds.pending_path.items))) catch |__ce_2| { _ = &__ce_2;  }); });
+                        } else {
+                            if ((junit.current_file.len > 0)) {
+                                _ = (blk_catch_3: { break :blk_catch_3 ((junit.endTestSuite()) catch |__ce_3| { _ = &__ce_3;  }); });
+                            }
                         }
                         var junit_ok = true;
                         _ = &junit_ok;
-                        _ = (blk_catch_3: { break :blk_catch_3 ((junit.writeToFile(path)) catch |e| { _ = &e; junit_ok = false;
-                        break :blk_catch_3 Output.err(e, "failed to write JUnit fragment to {s}", .{ path }); }); });
-                        if (junit_ok) {
+                        _ = (blk_catch_4: { break :blk_catch_4 ((junit.writeToFile(path)) catch |e| { _ = &e; junit_ok = false;
+                        break :blk_catch_4 Output.err(e, "failed to write JUnit fragment to {s}", .{ path }); }); });
+                        if ((junit_ok and (junit.contents.items.len > 0))) {
                             _ = worker_frame.begin(.junit_file);
                             _ = worker_frame.str(path);
                             _ = self.cmds.send(worker_frame.finish());
@@ -311,7 +315,7 @@ pub fn runAsCoordinator(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine,
         }
         if ((ctx.test_options.reporters.junit or coverage_opts.enabled)) {
             const dir = try std.fmt.allocPrintSentinel(arena_alloc, "{s}/bun-test-worker-{d}", .{ bun.fs.FileSystem.RealFS.getDefaultTempDir(), (if (bun.Environment.isWindows) std.os.windows.GetCurrentProcessId() else std.c.getpid()) }, 0);
-            _ = (blk_catch_4: { break :blk_catch_4 ((bun.FD.cwd().makePath(u8, dir)) catch |e| { _ = &e; _ = Output.err(e, "failed to create worker temp dir {s}", .{ dir });
+            _ = (blk_catch_5: { break :blk_catch_5 ((bun.FD.cwd().makePath(u8, dir)) catch |e| { _ = &e; _ = Output.err(e, "failed to create worker temp dir {s}", .{ dir });
             bun.Global.exit(1); }); });
             tmpdir_guard.dir = dir;
             _ = bun.handleOom(vm.transpiler.env.map.put("BUN_TEST_WORKER_TMP", dir));
@@ -371,7 +375,7 @@ pub fn runAsCoordinator(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine,
         } else {
             if (vm.transpiler.env.get("BUN_TEST_PARALLEL_SCALE_MS")) |s| {
                 _ = &s;
-                scale_up_after_ms = @max((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(i64, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(0)) else cp_cast_int(i64, 0)), (blk_catch_5: { break :blk_catch_5 ((std.fmt.parseInt(i64, s, 10)) catch |__ce_5| { _ = &__ce_5; break :blk_catch_5 default_scale_up_after_ms; }); }));
+                scale_up_after_ms = @max((if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(i64, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(i64, @intFromPtr(0)) else cp_cast_int(i64, 0)), (blk_catch_6: { break :blk_catch_6 ((std.fmt.parseInt(i64, s, 10)) catch |__ce_6| { _ = &__ce_6; break :blk_catch_6 default_scale_up_after_ms; }); }));
             }
         }
         const windows_job = (if (Environment.isWindows) Coordinator.createWindowsKillOnCloseJob() else ({
@@ -404,7 +408,7 @@ pub fn runAsCoordinator(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine,
             _ = &code;
             if (coord.worker_tmpdir) |d| {
                 _ = &d;
-                _ = (blk_catch_6: { break :blk_catch_6 ((bun.FD.cwd().deleteTree(d)) catch |__ce_6| { _ = &__ce_6;  }); });
+                _ = (blk_catch_7: { break :blk_catch_7 ((bun.FD.cwd().deleteTree(d)) catch |__ce_7| { _ = &__ce_7;  }); });
             }
             _ = bun.Global.exit(code);
         }
@@ -427,7 +431,7 @@ pub fn buildWorkerArgv(arena_alloc: std.mem.Allocator, ctx: Command.Context) !@F
         var argv: std.ArrayListUnmanaged(std.meta.Child(@FieldType(Coordinator, "argv"))) = .empty;
         _ = &argv;
         const opts = (&ctx.test_options);
-        _ = try argv.append(arena_alloc, ((blk_catch_7: { break :blk_catch_7 ((bun.selfExePath()) catch |__ce_7| { _ = &__ce_7; return error.SelfExePathFailed; }); })).ptr);
+        _ = try argv.append(arena_alloc, ((blk_catch_8: { break :blk_catch_8 ((bun.selfExePath()) catch |__ce_8| { _ = &__ce_8; return error.SelfExePathFailed; }); })).ptr);
         _ = try argv.append(arena_alloc, "test");
         _ = try argv.append(arena_alloc, "--test-worker");
         _ = try argv.append(arena_alloc, (if (opts.isolate) "--isolate" else "--no-isolate"));
@@ -714,8 +718,8 @@ pub fn runAsWorker(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, ctx:
 pub fn workerFlushAggregates(reporter: *CommandLineReporter, vm: *jsc.VirtualMachine, ctx: Command.Context, worker_tmp: ?[]const u8, cmds: *WorkerCommands) void {
         if (jsc.Jest.Jest.runner) |runner| {
             _ = &runner;
-            _ = (blk_catch_8: { break :blk_catch_8 ((runner.snapshots.writeInlineSnapshots()) catch |__ce_8| { _ = &__ce_8; break :blk_catch_8 false; }); });
-            _ = (blk_catch_9: { break :blk_catch_9 ((runner.snapshots.writeSnapshotFile()) catch |__ce_9| { _ = &__ce_9;  }); });
+            _ = (blk_catch_9: { break :blk_catch_9 ((runner.snapshots.writeInlineSnapshots()) catch |__ce_9| { _ = &__ce_9; break :blk_catch_9 false; }); });
+            _ = (blk_catch_10: { break :blk_catch_10 ((runner.snapshots.writeSnapshotFile()) catch |__ce_10| { _ = &__ce_10;  }); });
         }
         _ = worker_frame.begin(.repeat_bufs);
         _ = worker_frame.str(reporter.failures_to_repeat_buf.items);
@@ -729,8 +733,8 @@ pub fn workerFlushAggregates(reporter: *CommandLineReporter, vm: *jsc.VirtualMac
                 const path = bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, "{s}/cov{d}.lcov", .{ dir, id }, 0));
                 var lcov_ok = true;
                 _ = &lcov_ok;
-                _ = (blk_catch_10: { break :blk_catch_10 ((reporter.writeLcovOnly(vm, (&ctx.test_options.coverage), path)) catch |e| { _ = &e; lcov_ok = false;
-                break :blk_catch_10 Output.err(e, "failed to write coverage fragment to {s}", .{ path }); }); });
+                _ = (blk_catch_11: { break :blk_catch_11 ((reporter.writeLcovOnly(vm, (&ctx.test_options.coverage), path)) catch |e| { _ = &e; lcov_ok = false;
+                break :blk_catch_11 Output.err(e, "failed to write coverage fragment to {s}", .{ path }); }); });
                 if (lcov_ok) {
                     _ = worker_frame.begin(.coverage_file);
                     _ = worker_frame.str(path);

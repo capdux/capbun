@@ -8,6 +8,81 @@ pub fn ParseJSXElement(
         const is_typescript_enabled = P.is_typescript_enabled;
         const only_scan_imports_and_do_not_visit = P.only_scan_imports_and_do_not_visit;
 
+        static fn warnsAboutWeirdCode(p: *P): bool {
+            return !p.options.suppress_warnings_about_weird_code && p.log.warnings < 100;
+        }
+
+        static fn warnAboutDuplicateJSXAttributes(p: *P, props: []G.Property)! {
+            let seen = std.mem.zeroes([16]u64);
+            let may_have_duplicate = false;
+            for (property of props) {
+                if (key := property.key) {
+                    if (key.data == .e_string && key.data.e_string.isUTF8()) {
+                        const name = key.data.e_string.data;
+                        let hash: usize = 0;
+                        for (c of name) {
+                            hash = (hash *% 31) ^ @as(usize, c);
+                        }
+                        const word_idx = (hash / 64) % seen.len;
+                        const bit = @as(u64, 1) << @as(u6, @truncate(hash % 64));
+                        if ((seen[word_idx] & bit) != 0) {
+                            may_have_duplicate = true;
+                            break;
+                        }
+                        seen[word_idx] |= bit;
+                    }
+                }
+            }
+            if (!may_have_duplicate) {
+                return;
+            }
+
+            let keys = bun.StringHashMap(logger.Loc).init(p.allocator);
+            defer keys.deinit();
+            for (property of props) {
+                if (key := property.key) {
+                    if (key.data == .e_string && key.data.e_string.isUTF8()) {
+                        const name = key.data.e_string.data;
+                        const gop = keys.getOrPut(name)?;
+                        if (gop.found_existing) {
+                            const original = gop.value_ptr.*;
+                            gop.value_ptr.* = key.loc;
+                            if (warnsAboutWeirdCode(p)) {
+                                p.log.addRangeWarningFmtWithNote(
+                                    p.source,
+                                    js_lexer.rangeOfIdentifier(p.source, key.loc),
+                                    p.allocator,
+                                    "Duplicate \"{s}\" attribute in JSX element",
+                                    .{ name },
+                                    "The original \"{s}\" attribute is here:",
+                                    .{ name },
+                                    js_lexer.rangeOfIdentifier(p.source, original),
+                                )?;
+                            }
+                        } else {
+                            gop.value_ptr.* = key.loc;
+                        }
+                    }
+                }
+            }
+        }
+
+        static fn warnAboutInvalidJSXText(p: *P)! {
+            const text = p.lexer.raw();
+            if (index := strings.indexOfAny(text, ">}")) {
+                if (index < text.len && warnsAboutWeirdCode(p)) {
+                    const c = text[index];
+                    p.log.addWarningFmt(
+                        p.source,
+                        logger.usize2Loc(p.lexer.start + index),
+                        p.allocator,
+                        "The character \"{c}\" is not valid inside a JSX element. Did you mean to escape it as \"{{'{c}'}}\"?",
+                        .{ c, c },
+                    )?;
+                }
+            }
+        }
+
         static fn parseJSXElement(p: *P, loc: logger.Loc): anyerror!Expr {
             if (!p.stack_check.isSafeToRecurse()) bun.throwStackOverflow()?;
             if (only_scan_imports_and_do_not_visit) {
@@ -147,6 +222,10 @@ pub fn ParseJSXElement(
                     }
                 }
 
+                if (props.items.len > 1 && warnsAboutWeirdCode(p)) {
+                    warnAboutDuplicateJSXAttributes(p, props.items)?;
+                }
+
                 const is_key_after_spread = key_prop_i > -1 && first_spread_prop_i > -1 && key_prop_i > first_spread_prop_i;
                 flags.setPresent(.is_key_after_spread, is_key_after_spread);
                 properties = G.Property.List.moveFromList(&props);
@@ -204,6 +283,7 @@ pub fn ParseJSXElement(
             while (true) {
                 switch (p.lexer.token) {
                     .t_string_literal => {
+                        warnAboutInvalidJSXText(p)?;
                         children.append(p.newExpr(p.lexer.toEString()?, loc))?;
                         p.lexer.nextJSXElementChild()?;
                     },

@@ -1,6 +1,7 @@
 // Source: bun-v1.5.0 src/bundler/ParseTask.rs | Eco: decouple
 import Fs from "../resolver/fs.zig";
 import database_log from "./aot/database_log.cp";
+import encoded_file from "./encoded_file.cp";
 import HTMLScanner from "./HTMLScanner.zig";
 import NodeFallbackModules from "../resolver/node_fallbacks.zig";
 import linker from "./linker.zig";
@@ -894,7 +895,18 @@ fn getAST(
                     "{f}A{d:0>8}",
                     .{ bun.fmt.hexIntLower(unique_key_prefix), source.index.get() },
                 )?;
-            const root = Expr.init(E.String, { data: unique_key }, { start: 0 });
+            const ignored_suffix = BundleV2.pathIgnoredSuffix(&source.path);
+            const suffix: []const u8 = if (transpiler.options.compile_to_standalone_html)
+                encoded_file.fragment(ignored_suffix)
+            else if (transpiler.options.target == .browser)
+                ignored_suffix
+            else
+                "";
+            const url: []const u8 = if (suffix.len > 0)
+                bun.handleOom(std.fmt.allocPrint(allocator, "{s}{s}", [ unique_key, suffix ]))
+            else
+                unique_key;
+            const root = Expr.init(E.String, { data: url }, { start: 0 });
             unique_key_for_additional_file.* = {
                 key: unique_key,
                 content_hash: content_hash,
@@ -1461,6 +1473,7 @@ fn runWithSourceCode(
 
     opts.features.allow_runtime = !source.index.isRuntime();
     opts.features.ascii_only = transpiler.options.target.isBun();
+    opts.features.inline_script = transpiler.options.compile_to_standalone_html;
     opts.features.unwrap_commonjs_to_esm = output_format == .esm && FeatureFlags.unwrap_commonjs_to_esm;
     opts.features.top_level_await = output_format == .esm || output_format == .internal_bake_dev;
     opts.features.auto_import_jsx = task.jsx.parse && transpiler.options.auto_import_jsx;
@@ -1513,6 +1526,8 @@ fn runWithSourceCode(
     } else if (target == .node) {
         opts.lower_import_meta_main_for_node_js = true;
     }
+
+    opts.import_meta_glob = .expand;
 
     opts.tree_shaking = if (source.index.isRuntime()) true else transpiler.options.tree_shaking;
     opts.code_splitting = transpiler.options.code_splitting;

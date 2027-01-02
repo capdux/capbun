@@ -125,6 +125,21 @@ pub const HelpCommandReason = enum {
     pub fn name(__cp_self: @This()) []const u8 { return @tagName(__cp_self); }
 };
 
+pub const AotEventLoopRunner = struct {
+    vm: *bun.jsc.VirtualMachine,
+    
+pub fn run(self: *AotEventLoopRunner) void {
+            const vm = self.vm;
+            while (vm.isEventLoopAlive()) {
+                _ = vm.tick();
+                _ = vm.eventLoop().autoTickActive();
+            }
+            _ = vm.onBeforeExit();
+            _ = vm.global.handleRejectedPromises();
+            _ = vm.onExit();
+    }
+};
+
 pub const ArgsIterator = struct {
     buf: [][:0]const u8,
     i: u32 = 0,
@@ -445,13 +460,10 @@ pub fn start(allocator: std.mem.Allocator, log: *logger.Log) !void {
 
 }), 0);
                             if (ok) {
-                                while (vm.isEventLoopAlive()) {
-                                    _ = vm.tick();
-                                    _ = vm.eventLoop().autoTickActive();
-                                }
-                                _ = vm.onBeforeExit();
-                                _ = vm.global.handleRejectedPromises();
-                                _ = vm.onExit();
+                                var runner = AotEventLoopRunner{ .vm = vm };
+                                _ = &runner;
+                                const callback = bun.jsc.OpaqueWrap(AotEventLoopRunner, AotEventLoopRunner.run);
+                                _ = vm.global.vm().holdAPILock((&runner), callback);
                             }
                             _ = Output.flush();
                             if ((!ok)) {

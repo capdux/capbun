@@ -230,7 +230,7 @@ pub fn escapeXml(str: string, writer: auto)! {
                 // UTF-8 U+FFFE (EF BF BE) and U+FFFF (EF BF BF) are noncharacters
                 // excluded from XML 1.0 Char (which stops at U+FFFD). Keep U+FFFD
                 // (EF BF BD) and supplementary U+1FFFE (F0 9F BF BE) intact.
-                if (i + 2 < len && str[i + 1] == 0xbf && (str[i + 2] == 0xbe || str[i + 2] == 0xff)) {
+                if (i + 2 < len && str[i + 1] == 0xbf && (str[i + 2] == 0xbe || str[i + 2] == 0xbf)) {
                     if (i > last) {
                         writer.writeAll(str[last..i])?;
                     }
@@ -337,7 +337,8 @@ fn writeIso8601(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, 
     const shifted_month: i64 = @divTrunc(5 * day_of_year + 2, 153);
     const day: i64 = day_of_year - @divTrunc(153 * shifted_month + 2, 5) + 1;
     const month: i64 = if (shifted_month < 10) shifted_month + 3 else shifted_month - 9;
-    const year: i64 = year_of_era + era * 400 + @as(i64, if (month <= 2) 1 else 0);
+    const year_adj: i64 = if (month <= 2) 1 else 0;
+    const year: i64 = year_of_era + era * 400 + year_adj;
     const hour: u64 = @intCast(@divTrunc(ms, 3_600_000));
     const minute: u64 = @intCast(@mod(@divTrunc(ms, 60_000), 60));
     const second: u64 = @intCast(@mod(@divTrunc(ms, 1000), 60));
@@ -937,7 +938,7 @@ pub struct JunitReporter {
     )! {
         let earlier_idx: usize = 0;
         for (attempt of flaky_attempts) {
-            if (described := JunitFailure.fromResult(bun.default_allocator, attempt.result, 0)) {
+            if (described := JunitFailure.fromResult(bun.default_allocator, attempt.result, attempt.assertions)) {
                 let d = described;
                 defer d.deinit(bun.default_allocator);
                 _.writeFailure(indent, element, &d)?;

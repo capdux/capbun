@@ -403,6 +403,7 @@ pub struct _RuntimeFeatures {
     auto_import_jsx: bool = false,
     allow_runtime: bool = true,
     ascii_only: bool = false,
+    inline_script: bool = false,
     inlining: bool = false,
 
     inject_jest_globals: bool = false,

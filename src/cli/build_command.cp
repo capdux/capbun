@@ -43,7 +43,7 @@ pub struct BuildCommand {
         const aot_user_define_keys: []const string = if (ctx.args.define != null) ctx.args.define.?.keys else [];
 
         const is_standalone_html_compile = brk: {
-            if (!ctx.bundler_options.compile || ctx.args.target != .browser) break :brk false;
+            if (!ctx.bundler_options.compile || !user_requested_browser_target) break :brk false;
             const eps = ctx.args.entry_points;
             if (eps.len == 0) break :brk false;
             for (ep of eps) {
@@ -552,6 +552,11 @@ pub struct BuildCommand {
                     Global.exit(1);
                     return;
                 }
+                if (ctx.bundler_options.compile_assets.len > 0) {
+                    Output.prettyErrorln("<r><red>error<r><d>:<r> cannot use --compile --target browser with --asset", {});
+                    Global.exit(1);
+                    return;
+                }
 
                 this_transpiler.options.compile_to_standalone_html = true;
                 // This is not a bun executable compile - clear compile flags
@@ -666,11 +671,13 @@ pub struct BuildCommand {
         this_transpiler.options.env.behavior = ctx.bundler_options.env_behavior;
         this_transpiler.options.env.prefix = ctx.bundler_options.env_prefix;
 
-        if (ctx.bundler_options.production) {
-            this_transpiler.env.setNodeEnv("production")?;
-        } else if (ctx.bundler_options.development) {
-            this_transpiler.env.setNodeEnv("development")?;
-        }
+        const requested_node_env: transpiler.RequestedNodeEnv = if (ctx.bundler_options.development)
+            .development
+        else if (ctx.bundler_options.production)
+            .production
+        else
+            .production_by_default;
+        this_transpiler.setNodeEnvOfProcess(requested_node_env)?;
 
         this_transpiler.configureDefines() catch e => {
             if (log.msgs.items.len > 0) {
@@ -683,6 +690,11 @@ pub struct BuildCommand {
         };
         this_transpiler.configureLinker();
 
+        if (this_transpiler.options.react_fast_refresh && this_transpiler.options.production) {
+            Output.errGeneric("--react-fast-refresh requires --development", {});
+            Global.exit(1);
+        }
+
         if (!this_transpiler.options.production && this_transpiler.options.force_node_env == .development) {
             this_transpiler.options.conditions.appendSlice(&.{"development"})?;
         }
@@ -690,8 +702,8 @@ pub struct BuildCommand {
         this_transpiler.resolver.opts = this_transpiler.options;
         this_transpiler.resolver.env_loader = this_transpiler.env;
 
-        // Allow tsconfig.json overriding, but always set it to false if --production is passed.
-        if (ctx.bundler_options.production) {
+        // Whatever tsconfig.json says: React's production build has no `jsxDEV`.
+        if (this_transpiler.buildsForProduction()) {
             this_transpiler.options.jsx.development = false;
             this_transpiler.resolver.opts.jsx.development = false;
         }
@@ -755,7 +767,7 @@ pub struct BuildCommand {
         let minify_duration: u64 = 0;
         let input_code_length: u64 = 0;
 
-        const output_files: []options.OutputFile = brk: {
+        let output_files: []options.OutputFile = brk: {
             if (ctx.bundler_options.transform_only) {
                 this_transpiler.options.import_path_format = .relative;
                 this_transpiler.options.allow_runtime = false;
@@ -785,21 +797,40 @@ pub struct BuildCommand {
                     const abs_mf = ctx.bundler_options.abs_paths_metafile;
                     let cwd_buf: bun.PathBuffer = undefined;
                     const cwd = bun.getcwd(&cwd_buf) catch "";
+
+                    let src_contents_list = std.array_list.Managed([]const u8).init(allocator);
+                    defer src_contents_list.deinit();
+                    for (f of result.output_files) {
+                        const read_bytes: ([]const u8)? = if (f.src_path.text.len > 0)
+                            std.fs.cwd().readFileAlloc(allocator, f.src_path.text, 64 * 1024 * 1024) catch null
+                        else
+                            null;
+                        const contents = read_bytes ?? (if (f.value == .buffer) f.value.buffer.bytes else "");
+                        src_contents_list.append(contents)?;
+                    }
+
                     w.writeAll("{\n  \"inputs\": {")?;
                     let first_in = true;
+                    let fi_in: usize = 0;
                     for (f of result.output_files) {
+                        const contents = src_contents_list.items[fi_in];
+                        fi_in += 1;
                         const in_path = if (abs_mf) f.src_path.text else f.src_path.pretty;
                         if (in_path.len == 0) continue;
                         if (!first_in) w.writeAll(",")?;
                         first_in = false;
+                        const in_bytes = if (contents.len > 0) contents.len else f.size;
                         w.print("\n    {f}: {{\n      \"bytes\": {d},\n      \"imports\": []\n    }}", .{
                             bun.fmt.formatJSONStringUTF8(in_path, .{}),
-                            f.size,
+                            in_bytes,
                         })?;
                     }
                     w.writeAll("\n  },\n  \"outputs\": {")?;
                     let first_out = true;
+                    let fi_out: usize = 0;
                     for (f of result.output_files) {
+                        const contents = src_contents_list.items[fi_out];
+                        fi_out += 1;
                         const in_path = if (abs_mf) f.src_path.text else f.src_path.pretty;
                         const raw_dest = if (f.dest_path.len > 0) f.dest_path else std.fs.path.basename(in_path);
                         const out_path = if (abs_mf && !std.fs.path.isAbsolute(raw_dest)) brk_p: {
@@ -825,12 +856,90 @@ pub struct BuildCommand {
                                 f.size,
                             })?;
                         }
-                        w.writeAll("},\n      \"imports\": [],\n      \"exports\": [")?;
+
+                        // Collect external imports and exports for --no-bundle output
+                        let ext_imp_paths = std.array_list.Managed([]const u8).init(allocator);
+                        defer ext_imp_paths.deinit();
+                        let ext_imp_kinds = std.array_list.Managed([]const u8).init(allocator);
+                        defer ext_imp_kinds.deinit();
+                        let parsed_exports = std.array_list.Managed([]const u8).init(allocator);
+                        defer parsed_exports.deinit();
+
+                        if (f.loader.isJavaScriptLike() && contents.len > 0) {
+                            let parse_log = bun.logger.Log.init(allocator);
+                            defer parse_log.deinit();
+                            const src = bun.logger.Source.initPathString(f.src_path.text, contents);
+                            let jsx_opts = this_transpiler.options.jsx;
+                            jsx_opts.parse = f.loader.isJSX();
+                            let parse_opts = bun.js_parser.Parser.Options.init(jsx_opts, f.loader);
+                            parse_opts.transform_only = true;
+                            parse_opts.features.no_macros = true;
+                            if (parsed_opt := this_transpiler.resolver.caches.js.parse(allocator, parse_opts, this_transpiler.options.define, &parse_log, &src) catch null) {
+                                switch (parsed_opt) {
+                                    .ast => |ast| {
+                                        for (rec of ast.import_records.slice()) {
+                                            const is_ext = !rec.source_index.isValid() &&
+                                                !rec.flags.is_unused &&
+                                                !rec.flags.is_internal &&
+                                                !rec.flags.imports_chunk &&
+                                                !rec.path.is_disabled &&
+                                                rec.kind != .internal;
+                                            if (is_ext) {
+                                                ext_imp_paths.append(rec.path.text)?;
+                                                ext_imp_kinds.append(if (rec.kind == .at_conditional) "import-rule" else rec.kind.label())?;
+                                            }
+                                        }
+                                        for (exp_name of ast.named_exports.keys()) {
+                                            parsed_exports.append(exp_name)?;
+                                        }
+                                    },
+                                    else => {},
+                                }
+                            }
+                        } else if (f.loader.isCSS() && contents.len > 0) {
+                            let css_log = bun.logger.Log.init(allocator);
+                            defer css_log.deinit();
+                            const css_opts = bun.css.ParserOptions.default(allocator, &css_log);
+                            const css_parsed = bun.css.StyleSheet(bun.css.DefaultAtRule).parse(allocator, contents, css_opts, null, bun.bundle_v2.Index.init(0));
+                            switch (css_parsed) {
+                                .result => |pair| {
+                                    const sheet = pair[0];
+                                    for (rule of sheet.rules.v.items) {
+                                        switch (rule) {
+                                            .@"import" => |imp_rule| {
+                                                ext_imp_paths.append(imp_rule.url)?;
+                                                ext_imp_kinds.append("import-rule")?;
+                                            },
+                                            else => {},
+                                        }
+                                    }
+                                },
+                                .err => {},
+                            }
+                        }
+
+                        w.writeAll("},\n      \"imports\": [")?;
+                        let imp_i: usize = 0;
+                        while (imp_i < ext_imp_paths.items.len) : (imp_i += 1) {
+                            if (imp_i > 0) w.writeAll(",")?;
+                            w.print("\n        {{\n          \"path\": {f},\n          \"kind\": {f},\n          \"external\": true\n        }}", .{
+                                bun.fmt.formatJSONStringUTF8(ext_imp_paths.items[imp_i], .{}),
+                                bun.fmt.formatJSONStringUTF8(ext_imp_kinds.items[imp_i], .{}),
+                            })?;
+                        }
+                        if (ext_imp_paths.items.len > 0) {
+                            w.writeAll("\n      ")?;
+                        }
+                        w.writeAll("],\n      \"exports\": [")?;
+                        const final_exports = if (f.exports.names.len > 0) f.exports.names else parsed_exports.items;
                         let first_exp = true;
-                        for (exp of f.exports.names) {
+                        for (exp of final_exports) {
                             if (!first_exp) w.writeAll(",")?;
                             first_exp = false;
-                            w.print("{f}", .{bun.fmt.formatJSONStringUTF8(exp, .{})})?;
+                            w.print("\n        {f}", .{bun.fmt.formatJSONStringUTF8(exp, .{})})?;
+                        }
+                        if (!first_exp) {
+                            w.writeAll("\n      ")?;
                         }
                         w.writeAll("]")?;
                         if (in_path.len > 0) {
@@ -1010,6 +1119,28 @@ pub struct BuildCommand {
                 } else {
                     output_files[0].dest_path = std.fs.path.basename(outfile);
                 }
+            }
+
+            let compile_assets_files = std.array_list.Managed(options.OutputFile).init(bun.default_allocator);
+            defer compile_assets_files.deinit();
+            if (ctx.bundler_options.compile && ctx.bundler_options.compile_assets.len > 0) {
+                bun.handleOom(compile_assets_files.appendSlice(output_files));
+                const effective_outfile = if (outfile.len == 0 || strings.eqlComptime(outfile, ".") || strings.eqlComptime(outfile, "..") || strings.eqlComptime(outfile, "../"))
+                    "index"
+                else
+                    outfile;
+                if (err_msg := collectCompileAssets(
+                    bun.default_allocator,
+                    ctx.bundler_options.compile_assets,
+                    effective_outfile,
+                    &compile_assets_files,
+                )) {
+                    Output.errGeneric("{s}", .{err_msg});
+                    unsafe { bun.default_allocator.free(err_msg); }
+                    exitOrWatch(1, ctx.debug.hot_reload == .watch);
+                    unreachable;
+                }
+                output_files = compile_assets_files.items;
             }
 
             if (!ctx.bundler_options.compile) {
@@ -1933,6 +2064,198 @@ import MetafileBuilder from "../bundler/linker_context/MetafileBuilder.zig";
 import aot_engine from "../aot/engine.cp";
 import aot_compile from "../aot/compile.cp";
 import aot_options from "../aot/options.cp";
+/// Names are stored as valid UTF-8, so two names that differ only in invalid bytes collide.
+pub fn toEmbeddedName(allocator: std.mem.Allocator, name: []const u8): []u8 {
+    if (std.unicode.utf8ValidateSlice(name)) {
+        return bun.handleOom(allocator.dupe(u8, name));
+    }
+    let out = bun.handleOom(std.array_list.Managed(u8).initCapacity(allocator, name.len));
+    let i: usize = 0;
+    while (i < name.len) {
+        const b0 = name[i];
+        if (b0 < 0x80) {
+            bun.handleOom(out.append(b0));
+            i += 1;
+            continue;
+        }
+        const seq_len: usize = std.unicode.utf8ByteSequenceLength(b0) catch 0;
+        const valid = if (seq_len >= 2 && i + seq_len <= name.len)
+            (std.unicode.utf8Decode(name[i .. i + seq_len]) catch null) != null
+        else
+            false;
+        if (valid) {
+            bun.handleOom(out.appendSlice(name[i .. i + seq_len]));
+            i += seq_len;
+        } else {
+            bun.handleOom(out.appendSlice("\xEF\xBF\xBD"));
+            i += 1;
+        }
+    }
+    return bun.handleOom(out.toOwnedSlice());
+}
+
+fn withoutTrailingSep(p: []const u8): []const u8 {
+    let end = p.len;
+    while (end > 0) {
+        const c = p[end - 1];
+        if (c == '/' || (comptime bun.Environment.isWindows && c == '\\')) {
+            end -= 1;
+        } else {
+            break;
+        }
+    }
+    return p[0..end];
+}
+
+fn failAssetRead(allocator: std.mem.Allocator, asset_path: []const u8, e: bun.sys.Error): []u8 {
+    return bun.handleOom(std.fmt.allocPrint(allocator, "failed to read asset {f}: {f}", .{ bun.fmt.quote(asset_path), e }));
+}
+
+fn pushCompileAsset(
+    allocator: std.mem.Allocator,
+    seen: *std.StringHashMap(void),
+    out: *std.array_list.Managed(options.OutputFile),
+    asset: []const u8,
+    raw_dest: []const u8,
+    bytes: []u8,
+): ([]u8)? {
+    const embedded_dest = toEmbeddedName(bun.default_allocator, raw_dest);
+    if (seen.contains(embedded_dest)) {
+        const msg = bun.handleOom(std.fmt.allocPrint(
+            allocator,
+            "asset {f} collides with another embedded file at {f}",
+            .{ bun.fmt.quote(asset), bun.fmt.quote(embedded_dest) },
+        ));
+        unsafe { bun.default_allocator.free(embedded_dest); }
+        unsafe { bun.default_allocator.free(bytes); }
+        return msg;
+    }
+    const unit: void = undefined;
+    bun.handleOom(seen.put(embedded_dest, unit));
+
+    let of = options.OutputFile.zero_value;
+    of.loader = .file;
+    of.input_loader = .file;
+    of.output_kind = .asset;
+    of.dest_path = embedded_dest;
+    of.size = bytes.len;
+    of.size_without_sourcemap = bytes.len;
+    of.value = options.OutputFile.Value{
+        buffer: options.OutputFile.ValueBuffer{
+            allocator: bun.default_allocator,
+            bytes: bytes,
+        },
+    };
+    of.side = .client;
+    bun.handleOom(out.append(of));
+    return null;
+}
+
+pub fn collectCompileAssets(
+    allocator: std.mem.Allocator,
+    assets: []const []const u8,
+    outfile: []const u8,
+    out: *std.array_list.Managed(options.OutputFile),
+): ([]u8)? {
+    const entry_name = std.fs.path.basename(outfile);
+
+    let seen = std.StringHashMap(void).init(allocator);
+    defer seen.deinit();
+    const unit: void = undefined;
+    for (f of out.items) {
+        if (!f.output_kind.isFileInStandaloneMode()) {
+            continue;
+        }
+        bun.handleOom(seen.put(bun.strings.removeLeadingDotSlash(f.dest_path), unit));
+    }
+
+    const cwd = bun.FD.cwd();
+    let empty_skip: [0]bun.OSPathSlice = undefined;
+    for (asset of assets) {
+        const asset_trimmed = withoutTrailingSep(asset);
+        const base = std.fs.path.basename(asset_trimmed);
+        if (base.len == 0 || strings.eqlComptime(base, ".") || strings.eqlComptime(base, "..")) {
+            return failAssetRead(allocator, asset, bun.sys.Error.fromCode(.INVAL, .open));
+        }
+        if (strings.eqlLong(base, entry_name, true)) {
+            return bun.handleOom(std.fmt.allocPrint(
+                allocator,
+                "asset {f} would embed at the same path as the entry point; use a different outfile",
+                .{bun.fmt.quote(asset)},
+            ));
+        }
+        if (std.mem.indexOfScalar(u8, asset_trimmed, 0) != null) {
+            return failAssetRead(allocator, asset, bun.sys.Error.fromCode(.NAMETOOLONG, .open));
+        }
+
+        const asset_z = bun.handleOom(allocator.dupeZ(u8, asset_trimmed));
+        defer unsafe { allocator.free(asset_z); }
+
+        const st = switch (bun.sys.stat(asset_z)) {
+            .result s => s,
+            .err e => return failAssetRead(allocator, asset, e),
+        };
+
+        if (bun.S.ISDIR(st.mode)) {
+            const dir_fd = switch (bun.openDirForIteration(cwd, asset_trimmed)) {
+                .result d => d,
+                .err e => return failAssetRead(allocator, asset, e),
+            };
+            defer dir_fd.close();
+
+            let walker = bun.handleOom(Walker.walk(dir_fd, allocator, empty_skip[0..0], empty_skip[0..0]));
+            defer walker.deinit();
+            walker.resolve_unknown_entry_types = true;
+            while (true) {
+                const entry_opt = switch (walker.next()) {
+                    .result opt => opt,
+                    .err e => return failAssetRead(allocator, asset, e),
+                };
+                if (entry_opt == null) break;
+                const entry = entry_opt.?;
+                if (entry.kind != .file) continue;
+
+                const bytes = switch (bun.sys.File.readFrom(entry.dir, entry.basename, bun.default_allocator)) {
+                    .result b => b,
+                    .err e => return failAssetRead(allocator, asset, e),
+                };
+
+                let rel_buf: bun.PathBuffer = undefined;
+                const rel: []const u8 = if (comptime bun.Environment.isWindows)
+                    bun.path.platformToPosixBuf(u8, bun.strings.fromUTF16Alloc(allocator, entry.path) catch e => bun.handleOom(e), &rel_buf)
+                else
+                    entry.path;
+
+                let dest = bun.handleOom(allocator.alloc(u8, base.len + 1 + rel.len));
+                defer unsafe { allocator.free(dest); }
+                @memcpy(dest[0..base.len], base);
+                dest[base.len] = '/';
+                @memcpy(dest[base.len + 1 ..], rel);
+
+                if (err_msg := pushCompileAsset(allocator, &seen, out, asset, dest, bytes)) {
+                    return err_msg;
+                }
+            }
+        } else if (bun.S.ISREG(st.mode)) {
+            const bytes = switch (bun.sys.File.readFrom(cwd, asset_trimmed, bun.default_allocator)) {
+                .result b => b,
+                .err e => return failAssetRead(allocator, asset, e),
+            };
+            if (err_msg := pushCompileAsset(allocator, &seen, out, asset, base, bytes)) {
+                return err_msg;
+            }
+        } else {
+            return bun.handleOom(std.fmt.allocPrint(
+                allocator,
+                "asset {f} is not a regular file or directory",
+                .{bun.fmt.quote(asset)},
+            ));
+        }
+    }
+    return null;
+}
+
+import Walker from "../sys/walker_skippable.cp";
 import aot_opts_types from "../options_types/aot_options.cp";
 import aot_embed from "../aot/embed.cp";
 import compile_options from "../runtime/cli/compile_options.cp";

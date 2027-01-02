@@ -302,7 +302,7 @@ pub fn restore(self: *ProxyEnvStorage, map: *bun.DotEnv.Map, snapshot: *const Pr
 };
 
 pub const ProxyEnvSnapshot = struct {
-    entries: [6]?[]const u8 = [6]?[]const u8{ null, null, null, null, null, null },
+    entries: [8]?[]const u8 = [8]?[]const u8{ null, null, null, null, null, null, null, null },
     
 pub fn capture(map: *const bun.DotEnv.Map) ProxyEnvSnapshot {
             var snap = ProxyEnvSnapshot{  };

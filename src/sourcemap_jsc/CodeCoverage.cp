@@ -998,6 +998,7 @@ pub struct ByteRangeMapping {
                         found = parsed_mapping.findMapping(.fromZeroBased(line_zb), .fromZeroBased(col_zb));
                     }
                     if (point := found) {
+                        if (point.generated.lines.zeroBased() != line_zb) continue;
                         if (point.original.lines.zeroBased() < 0) continue;
                         const line: u32 = @intCast(point.original.lines.zeroBased());
                         if (line >= line_count) continue;
@@ -1072,6 +1073,7 @@ pub struct ByteRangeMapping {
                         found = parsed_mapping.findMapping(.fromZeroBased(line_zb), .fromZeroBased(col_zb));
                     }
                     if (point := found) {
+                        if (point.generated.lines.zeroBased() != line_zb) continue;
                         if (point.original.lines.zeroBased() < 0) continue;
                         const line: u32 = @intCast(point.original.lines.zeroBased());
                         if (line >= line_count) continue;
@@ -1185,7 +1187,6 @@ pub struct ByteRangeMapping {
         content_hash: u64,
         content_len: usize,
     ): ByteRangeMapping {
-        const vm: *bun.jsc.VirtualMachine = bun.jsc.VirtualMachine.get();
         let source_ids = SourceIDList{};
         bun.handleOom(source_ids.append(bun.default_allocator, source_id));
         let skip_offsets = bun.handleOom(Bitset.initEmpty(bun.default_allocator, source_contents.len));
@@ -1193,7 +1194,7 @@ pub struct ByteRangeMapping {
         let class_starts = bun.handleOom(Bitset.initEmpty(bun.default_allocator, source_contents.len));
         computeSourceMasks(bun.default_allocator, source_contents, &skip_offsets, &all_braces, &class_starts);
         return ByteRangeMapping{
-            line_offset_table: LineOffsetTable.generate(vm.allocator, source_contents, 0),
+            line_offset_table: LineOffsetTable.generate(bun.default_allocator, source_contents, 0),
             source_id: source_id,
             source_url: source_url,
             source_ids: source_ids,

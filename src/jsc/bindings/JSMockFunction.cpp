@@ -90,7 +90,7 @@ static void putToStringTagWithoutTransition(JSC::VM& vm, JSC::JSObject* object, 
     object->putDirectWithoutTransition(vm, vm.propertyNames->toStringTagSymbol, JSC::jsNontrivialString(vm, classInfo->className), JSC::PropertyAttribute::DontEnum | JSC::PropertyAttribute::ReadOnly);
 }
 
-static void* allocatePlainObjectCell(JSC::VM& vm, size_t size)
+void* allocatePlainObjectCell(JSC::VM& vm, size_t size)
 {
     ASSERT(size == sizeof(JSC::JSNonFinalObject));
     return JSC::allocateCell<MockPlainObjectCell>(vm, size);
@@ -329,14 +329,7 @@ static bool isJSFunctionOrCompiledCallee(JSObject* object)
     return object->inherits<JSC::JSFunction>();
 }
 
-JSObject* processEnvOfImportMetaEnvForTests(JSGlobalObject*, JSObject*)
-{
-    return nullptr;
-}
-
-void didStartDynamicImport(Zig::GlobalObject*, JSC::JSPromise*, const String&)
-{
-}
+JSObject* processEnvOfImportMetaEnvForTests(JSGlobalObject*, JSObject*);
 
 // Script never sees what putDirect() stores on a Proxy, or on a node:vm global for a key that the contextified object has.
 static bool isModuleNamespace(JSObject* object)
@@ -3436,6 +3429,9 @@ JSC_DEFINE_HOST_FUNCTION(jsJestSpyOn, (JSC::JSGlobalObject * globalObject, JSC::
     return madeThroughJest(globalObject, spyOn, callframe);
 }
 
+extern "C" void ViUtils__putFunctions(Zig::GlobalObject*, JSC::EncodedJSValue);
+extern "C" void ViUtils__putStubFunctions(Zig::GlobalObject*, JSC::EncodedJSValue);
+
 extern "C" __attribute__((minsize)) void JSMock__putMockFunctionUtilities(Zig::GlobalObject* globalObject, JSC::EncodedJSValue encodedMockFn, JSC::EncodedJSValue encodedJest, JSC::EncodedJSValue encodedVi)
 {
     auto& vm = JSC::getVM(globalObject);
@@ -3457,6 +3453,9 @@ extern "C" __attribute__((minsize)) void JSMock__putMockFunctionUtilities(Zig::G
     vi->putDirectNativeFunction(vm, globalObject, Identifier::fromString(vm, "spyOn"_s), 2, jsVitestSpyOn, ImplementationVisibility::Public, NoIntrinsic, 0);
     jest->putDirectNativeFunction(vm, globalObject, Identifier::fromString(vm, "fn"_s), 1, jsJestFn, ImplementationVisibility::Public, NoIntrinsic, 0);
     jest->putDirectNativeFunction(vm, globalObject, Identifier::fromString(vm, "spyOn"_s), 2, jsJestSpyOn, ImplementationVisibility::Public, NoIntrinsic, 0);
+
+    ViUtils__putFunctions(globalObject, encodedVi);
+    ViUtils__putStubFunctions(globalObject, encodedJest);
 }
 
 #undef CHECK_IS_MOCK_FUNCTION

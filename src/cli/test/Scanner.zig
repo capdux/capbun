@@ -20,7 +20,6 @@ fn is_cp_result(comptime __T: type) bool {
     return @typeInfo(__T) == .@"union" and @hasDecl(__T, "__IS_CP_RESULT");
 }
 fn cp_cast_int(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; if (comptime Src == comptime_int) { if (comptime @typeInfo(Dest).int.signedness == .unsigned and val < 0) return @as(Dest, @truncate(@as(u128, @bitCast(@as(i128, val))))) else return @as(Dest, @truncate(val)); } if (comptime @typeInfo(Src) == .float or @typeInfo(Src) == .comptime_float) return @as(Dest, @intFromFloat(val)); const src_bits = @typeInfo(Src).int.bits; const dest_bits = @typeInfo(Dest).int.bits; if (comptime @typeInfo(Src).int.signedness == @typeInfo(Dest).int.signedness) { if (comptime dest_bits >= src_bits) return @as(Dest, val) else return @truncate(val); } if (comptime @typeInfo(Src).int.signedness == .signed) { const s: i128 = if (comptime 128 >= src_bits) @as(i128, val) else @truncate(val); const u: u128 = @bitCast(s); if (comptime dest_bits >= 128) return @as(Dest, u) else return @truncate(u); } else { const u: u128 = if (comptime 128 >= src_bits) @as(u128, val) else @truncate(val); const s: i128 = @bitCast(u); if (comptime dest_bits >= 128) return @as(Dest, s) else return @truncate(s); } }
-fn cp_cast_float(comptime Dest: type, val: anytype) Dest { const Src = @TypeOf(val); if (comptime Src == Dest) return val; return switch (comptime @typeInfo(Src)) { .int, .comptime_int => @as(Dest, @floatFromInt(val)), .float, .comptime_float => @as(Dest, @floatCast(val)), else => @as(Dest, @floatCast(val)) }; }
 fn cp_str_eql(a: []const u8, b: []const u8) bool { return std.mem.eql(u8, a, b); }
 fn is_string_like(comptime __T: type) bool { if (__T == []const u8 or __T == []u8) return true; if (@typeInfo(__T) == .pointer) { const Child = @typeInfo(__T).pointer.child; if (Child == u8) return true; if (@typeInfo(Child) == .array and @typeInfo(Child).array.child == u8) return true; } return false; }
 fn to_string_slice(v: anytype) []const u8 { const __T = @TypeOf(v); if (comptime (__T == []const u8 or __T == []u8)) { return v; } else { const cp_str_slice: []const u8 = v; return cp_str_slice; } }
@@ -69,9 +68,6 @@ fn cp_eql_raw(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_
 fn cp_eql_val(__cp_a: anytype, __cp_b: anytype) bool { const __T = @TypeOf(__cp_a); const __Tb = @TypeOf(__cp_b); if (comptime __T == __Tb and (@typeInfo(__T) == .@"struct" or @typeInfo(__T) == .@"enum" or @typeInfo(__T) == .@"union") and @hasDecl(__T, "eq")) { return __cp_a.eq(__cp_b); } if (comptime __T == __Tb and @typeInfo(__T) == .pointer and @typeInfo(__T).pointer.size == .one and (@typeInfo(@typeInfo(__T).pointer.child) == .@"struct" or @typeInfo(@typeInfo(__T).pointer.child) == .@"enum" or @typeInfo(@typeInfo(__T).pointer.child) == .@"union") and @hasDecl(@typeInfo(__T).pointer.child, "eq")) { return __cp_a.eq(__cp_b); } return cp_eql_raw(__cp_a, __cp_b); }
 fn cp_iter_slice(__cp_val: anytype) switch (@typeInfo(@TypeOf(__cp_val))) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => @TypeOf(__cp_val), .one => switch (@typeInfo(__cp_p.child)) { .array => []const @typeInfo(__cp_p.child).array.child, .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) __cp_p.child else @TypeOf(__cp_val), else => @TypeOf(__cp_val), }, else => @TypeOf(__cp_val), }, .array => @TypeOf(__cp_val), else => @TypeOf(__cp_val), } { const __T = @TypeOf(__cp_val); switch (@typeInfo(__T)) { .pointer => |__cp_p| switch (__cp_p.size) { .slice => return __cp_val, .one => switch (@typeInfo(__cp_p.child)) { .array => return __cp_val[0..], .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) return __cp_val.* else return __cp_val, else => return __cp_val, }, else => return __cp_val, }, .array => return __cp_val, else => return __cp_val, } }
 fn cp_mut_slice(__cp_ptr: anytype) switch (@typeInfo(@TypeOf(__cp_ptr.*))) { .array => []@typeInfo(@TypeOf(__cp_ptr.*)).array.child, .pointer => |__cp_p| switch (__cp_p.size) { .slice => []if (@typeInfo(__cp_p.child) == .pointer) @typeInfo(__cp_p.child).pointer.child else __cp_p.child, .one => switch (@typeInfo(__cp_p.child)) { .pointer => |__cp_sub_p| if (__cp_sub_p.size == .slice) []__cp_sub_p.child else @compileError("Cannot mutably iterate over non-collection"), else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), }, else => @compileError("Cannot mutably iterate over non-collection"), } { const __ValT = @TypeOf(__cp_ptr.*); switch (@typeInfo(__ValT)) { .array => return __cp_ptr[0..], .pointer => |__cp_p| switch (__cp_p.size) { .slice => return @constCast(__cp_ptr.*), .one => return @constCast(__cp_ptr.*.*), else => unreachable, }, else => unreachable, } }
-fn cp_shl(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) { const __T = @TypeOf(val); if (comptime @typeInfo(__T) == .comptime_int) { if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val << shift; const u_s: usize = @intCast(shift); return @as(i64, val) << @as(u6, @truncate(u_s)); } if (comptime @typeInfo(__T) == .int) { const ST = std.math.Log2Int(__T); const u_s: usize = @intCast(shift); return val << @as(ST, @truncate(u_s)); } return val << shift; }
-fn cp_shr(val: anytype, shift: anytype) if (@typeInfo(@TypeOf(val)) == .comptime_int and @typeInfo(@TypeOf(shift)) != .comptime_int) i64 else @TypeOf(val) { const __T = @TypeOf(val); if (comptime @typeInfo(__T) == .comptime_int) { if (comptime @typeInfo(@TypeOf(shift)) == .comptime_int) return val >> shift; const u_s: usize = @intCast(shift); return @as(i64, val) >> @as(u6, @truncate(u_s)); } if (comptime @typeInfo(__T) == .int) { const ST = std.math.Log2Int(__T); const u_s: usize = @intCast(shift); return val >> @as(ST, @truncate(u_s)); } return val >> shift; }
-
 const Message = struct { __cp_no_message_sentinel: void = {} };
 fn cp_msg_to_val(_: anytype) []const u8 { return ""; }
 pub fn CpUnpackElemType(comptime __cp_T: type, comptime __cp_idx: usize) type { if (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice) return @typeInfo(__cp_T).pointer.child; if (@typeInfo(__cp_T) == .array) return @typeInfo(__cp_T).array.child; return @FieldType(__cp_T, std.fmt.comptimePrint("{d}", .{__cp_idx})); }
@@ -84,46 +80,89 @@ pub fn cp_unpack_slice(__cp_v: anytype, comptime __cp_start: usize, comptime __c
 pub fn cp_string_from(__cp_val: anytype) []const u8 { const __cp_T = @TypeOf(__cp_val); if (comptime __cp_T == []const u8) { return __cp_val; } else if (comptime (__cp_T == [*:0]const u8 or __cp_T == [*:0]u8)) { return std.mem.span(__cp_val); } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .slice and @typeInfo(__cp_T).pointer.child == u8)) { return __cp_val; } else if (comptime (@typeInfo(__cp_T) == .pointer and @typeInfo(__cp_T).pointer.size == .one and @typeInfo(@typeInfo(__cp_T).pointer.child) == .array and @typeInfo(@typeInfo(__cp_T).pointer.child).array.child == u8)) { return __cp_val[0..]; } else if (comptime (@typeInfo(__cp_T) == .@"enum")) { if (comptime @hasDecl(__cp_T, "toString")) { return __cp_val.toString(); } return @tagName(__cp_val); } else if (comptime __cp_T == bool) { return if (__cp_val) "true" else "false"; } else if (comptime (@typeInfo(__cp_T) == .int or __cp_T == comptime_int)) { return std.fmt.allocPrint(std.heap.page_allocator, "{}", .{__cp_val}) catch "0"; } else if (comptime (@typeInfo(__cp_T) == .float or __cp_T == comptime_float)) { return std.fmt.allocPrint(std.heap.page_allocator, "{d}", .{__cp_val}) catch "0.0"; } else { return @typeName(__cp_T); } }
 pub const bun = @import("bun");
 pub const BundleOptionsPkg = @import("../../bundler/options.zig");
+pub const FoundBy = enum {
+    name,
+    listing,
+    pub fn get(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+    pub fn has(__cp_s: []const u8) bool { return std.meta.stringToEnum(@This(), __cp_s) != null; }
+    pub fn fromName(__cp_s: []const u8) ?@This() { return std.meta.stringToEnum(@This(), __cp_s); }
+};
+
 pub const ScanEntry = struct {
     relative_dir: bun.FD,
     dir_path: []const u8,
     name: StringOrTinyString,
 };
 
+pub const ResolvedDir = struct {
+    real_path: []const u8,
+    parent: ?*ResolvedDir,
+};
+
+pub const SymlinkedScanEntryKind = union(enum) {
+    directory: void,
+    symlink: void,
+    symlink_to_ancestor: []const u8,
+    nested_symlink: void,
+};
+
+pub const SymlinkedScanEntry = struct {
+    dir_path: []const u8,
+    dir: *ResolvedDir,
+    kind: SymlinkedScanEntryKind,
+};
+
 pub const Scanner = @This();
 
-exclusion_names: []const []const u8 = (&.{}),
-filter_names: []const []const u8 = (&.{}),
-path_ignore_patterns: []const []const u8 = (&.{}),
+exclusion_names: []const []const u8 = &.{},
+filter_names: []const []const u8 = &.{},
+path_ignore_patterns: []const []const u8 = &.{},
 dirs_to_scan: Fifo,
 test_files: std.ArrayListUnmanaged(bun.PathString),
+first_found_by: FoundByMap = .{},
 fs: *FileSystem,
 open_dir_buf: bun.PathBuffer = undefined,
 scan_dir_buf: bun.PathBuffer = undefined,
+root_path_buf: bun.PathBuffer = undefined,
+root_path_len: usize = 0,
 options: *BundleOptions,
 has_iterated: bool = false,
 search_count: usize = 0,
+symlink_arena: std.heap.ArenaAllocator,
+resolved_root: ?*ResolvedDir = null,
+symlinked_dirs_to_scan: SymlinkQueue = .{},
+current_symlinked_dir: ?*ResolvedDir = null,
+dirs_in_cycles: StringSet = .{},
+scanned_target_keys: StringSet = .{},
 pub const Error = anyerror;
 const PathSlice = []const u8;
 const BundleOptions = BundleOptionsPkg.BundleOptions;
 const Allocator = std.mem.Allocator;
 const Transpiler = bun.Transpiler;
 const FileSystem = bun.fs.FileSystem;
-const jsc = bun.jsc;
-const jest = jsc.Jest;
 const strings = bun.strings;
 const StringOrTinyString = strings.StringOrTinyString;
 const log = bun.Output.scoped(.jest, .hidden);
 const Fifo = bun.LinearFifo(ScanEntry, .Dynamic);
+const EntryList = std.ArrayListUnmanaged(*FileSystem.Entry);
+const SymlinkQueue = std.ArrayListUnmanaged(SymlinkedScanEntry);
+const FoundByMap = std.StringHashMapUnmanaged(FoundBy);
+const StringSet = std.StringHashMapUnmanaged(void);
 pub const test_name_suffixes: [4][]const u8 = .{ ".test", "_test", ".spec", "_spec" };
 
 pub fn init(alloc: Allocator, transpiler: *Transpiler, initial_results_capacity: usize) Allocator.Error!Scanner {
         const results = try std.ArrayListUnmanaged(bun.PathString).initCapacity(alloc, initial_results_capacity);
-        return Scanner{ .dirs_to_scan = Fifo.init(alloc), .options = (&transpiler.options), .fs = transpiler.fs, .test_files = results };
+        return Scanner{ .dirs_to_scan = Fifo.init(alloc), .options = (&transpiler.options), .fs = transpiler.fs, .test_files = results, .symlink_arena = std.heap.ArenaAllocator.init(alloc) };
 }
 
 pub fn deinit(scanner: *Scanner) void {
-        _ = scanner.test_files.deinit(scanner.allocator());
+        const alloc = scanner.allocator();
+        _ = scanner.test_files.deinit(alloc);
+        _ = scanner.first_found_by.deinit(alloc);
+        _ = scanner.symlinked_dirs_to_scan.deinit(alloc);
+        _ = scanner.dirs_in_cycles.deinit(alloc);
+        _ = scanner.scanned_target_keys.deinit(alloc);
+        _ = scanner.symlink_arena.deinit();
         _ = scanner.dirs_to_scan.deinit();
         scanner.* = undefined;
 }
@@ -132,17 +171,364 @@ pub fn takeFoundTestFiles(scanner: *Scanner) Allocator.Error![]bun.PathString {
         return scanner.test_files.toOwnedSlice(scanner.allocator());
 }
 
+pub fn resetSymlinkState(scanner: *Scanner) void {
+        scanner.resolved_root = null;
+        scanner.current_symlinked_dir = null;
+        _ = scanner.symlinked_dirs_to_scan.clearRetainingCapacity();
+        _ = scanner.dirs_in_cycles.clearRetainingCapacity();
+        _ = scanner.scanned_target_keys.clearRetainingCapacity();
+        _ = scanner.symlink_arena.reset(.retain_capacity);
+}
+
+pub fn addTestFile(scanner: *Scanner, path: bun.PathString, by: FoundBy) void {
+        const gop = bun.handleOom(scanner.first_found_by.getOrPut(scanner.allocator(), path.slice()));
+        if ((!gop.found_existing)) {
+            gop.value_ptr.* = by;
+            _ = bun.handleOom(scanner.test_files.append(scanner.allocator(), path));
+        } else {
+            if ((gop.value_ptr.* == by)) {
+                _ = bun.handleOom(scanner.test_files.append(scanner.allocator(), path));
+            }
+        }
+}
+
+pub fn joinDirEntry(dir_path: []const u8, name: []const u8, buf: []u8) ?[]const u8 {
+        if ((dir_path.len == 0)) {
+            return null;
+        }
+        const needs_sep = (dir_path[@as(usize, @intCast((dir_path.len - 1)))] != std.fs.path.sep);
+        const extra: usize = (if (needs_sep) @as(usize, 1) else 0);
+        const total = ((dir_path.len + extra) + name.len);
+        if ((total > buf.len)) {
+            return null;
+        }
+        _ = @memcpy(buf[0..dir_path.len], dir_path);
+        var pos = dir_path.len;
+        _ = &pos;
+        if (needs_sep) {
+            buf[@as(usize, @intCast(pos))] = std.fs.path.sep;
+            pos = (pos + 1);
+        }
+        _ = @memcpy(buf[pos..(pos + name.len)], name);
+        return buf[0..total];
+}
+
+pub fn stripPathPrefix(path: []const u8, prefix: []const u8) ?[]const u8 {
+        if ((prefix.len == 0)) {
+            return path;
+        }
+        var p_len = prefix.len;
+        _ = &p_len;
+        while (((p_len > 1) and (prefix[@as(usize, @intCast((p_len - 1)))] == std.fs.path.sep))) : (p_len = (p_len - 1)) {
+        }
+        const clean = prefix[0..p_len];
+        if ((path.len < clean.len)) {
+            return null;
+        }
+        if ((!strings.startsWith(path, clean))) {
+            return null;
+        }
+        if ((path.len == clean.len)) {
+            return path[path.len..];
+        }
+        if (((clean.len == 1) and (clean[0] == std.fs.path.sep))) {
+            return path[1..];
+        }
+        if ((path[@as(usize, @intCast(clean.len))] == std.fs.path.sep)) {
+            return path[(clean.len + 1)..];
+        }
+        return null;
+}
+
+pub fn childAt(arena: Allocator, parent: *ResolvedDir, real_path: []const u8) *ResolvedDir {
+        const duped = bun.handleOom(arena.dupe(u8, real_path));
+        const node = bun.handleOom(arena.create(ResolvedDir));
+        node.* = ResolvedDir{ .real_path = duped, .parent = parent };
+        return node;
+}
+
+pub fn childNamed(arena: Allocator, parent: *ResolvedDir, name: []const u8) *ResolvedDir {
+        var buf: bun.PathBuffer = undefined;
+        _ = &buf;
+        if (joinDirEntry(parent.real_path, name, (&buf))) |joined| {
+            _ = &joined;
+            return childAt(arena, parent, joined);
+        }
+        return childAt(arena, parent, name);
+}
+
+pub fn isAtOrAboveAncestor(dir: *const ResolvedDir) bool {
+        var cur = dir.parent;
+        _ = &cur;
+        while (cur) |ancestor| {
+            _ = &ancestor;
+            if ((stripPathPrefix(ancestor.real_path, dir.real_path) != null)) {
+                return true;
+            }
+            cur = ancestor.parent;
+        }
+        return false;
+}
+
+pub fn openDirHelper(parent: std.fs.Dir, path_z: [:0]const u8) !std.fs.Dir {
+        if (comptime bun.Environment.isWindows) {
+            return bun.openDirNoRenamingOrDeletingWindows(bun.FD.fromStdDir(parent), path_z);
+        } else {
+            return bun.openDir(parent, path_z);
+        }
+}
+
+pub fn resolveFromRoot(scanner: *Scanner, dir_path: []const u8) *ResolvedDir {
+        const arena = scanner.symlink_arena.allocator();
+        var root: *ResolvedDir = undefined;
+        _ = &root;
+        if (scanner.resolved_root) |existing| {
+            _ = &existing;
+            root = existing;
+        } else {
+            const root_slice = scanner.root_path_buf[0..scanner.root_path_len];
+            var real_slice = root_slice;
+            _ = &real_slice;
+            var path_z_buf: bun.PathBuffer = undefined;
+            _ = &path_z_buf;
+            var real_buf: bun.PathBuffer = undefined;
+            _ = &real_buf;
+            if ((root_slice.len < path_z_buf.len)) {
+                _ = @memcpy(path_z_buf[0..root_slice.len], root_slice);
+                path_z_buf[@as(usize, @intCast(root_slice.len))] = 0;
+                if (((openDirHelper(std.fs.cwd(), path_z_buf[0..root_slice.len :0])) catch null)) |root_dir| {
+                    _ = &root_dir;
+                    var d = root_dir;
+                    _ = &d;
+                    defer {
+                    _ = d.close();
+                    }
+                    if (((bun.getFdPath(bun.FD.fromStdDir(d), (&real_buf))) catch null)) |rp| {
+                        _ = &rp;
+                        real_slice = rp;
+                    }
+                }
+            }
+            const duped = bun.handleOom(arena.dupe(u8, real_slice));
+            const node = bun.handleOom(arena.create(ResolvedDir));
+            node.* = ResolvedDir{ .real_path = duped, .parent = null };
+            scanner.resolved_root = node;
+            root = node;
+        }
+        var cur = root;
+        _ = &cur;
+        const root_slice = scanner.root_path_buf[0..scanner.root_path_len];
+        if (stripPathPrefix(dir_path, root_slice)) |rel| {
+            _ = &rel;
+            var it = std.mem.splitScalar(u8, rel, std.fs.path.sep);
+            _ = &it;
+            while (it.next()) |part| {
+                _ = &part;
+                if (((part.len == 0) or strings.eqlComptime(part, "."))) {
+                    continue;
+                }
+                cur = childNamed(arena, cur, part);
+            }
+        }
+        return cur;
+}
+
+pub fn targetKey(scanner: *Scanner, symlink_path: []const u8, symlink_target: []const u8) []const u8 {
+        const arena = scanner.symlink_arena.allocator();
+        const rel = bun.path.relative(scanner.fs.top_level_dir, symlink_path);
+        var rel_buf: bun.PathBuffer = undefined;
+        _ = &rel_buf;
+        const rel_with_sep = (if (((rel.len + 1) <= rel_buf.len)) blk: {
+        _ = @memcpy(rel_buf[0..rel.len], rel);
+        rel_buf[@as(usize, @intCast(rel.len))] = std.fs.path.sep;
+        break :blk rel_buf[0..(rel.len + 1)];
+} else rel);
+        var key: std.ArrayListUnmanaged(u8) = .{};
+        _ = &key;
+        _ = bun.handleOom(key.appendSlice(arena, symlink_target));
+        for (cp_iter_slice(scanner.filter_names)) |filter_name| {
+            _ = &filter_name;
+            var matched_len: usize = 0;
+            _ = &matched_len;
+            if ((strings.indexOf(rel_with_sep, filter_name) != null)) {
+                matched_len = filter_name.len;
+            } else {
+                if ((filter_name.len > 1)) {
+                    var l: usize = (filter_name.len - 1);
+                    _ = &l;
+                    while ((l >= 1)) : (l = (l - 1)) {
+                        if (strings.endsWith(rel_with_sep, filter_name[0..l])) {
+                            matched_len = l;
+                            break;
+                        }
+                    }
+                }
+            }
+            const bytes = std.mem.toBytes(matched_len);
+            _ = bun.handleOom(key.appendSlice(arena, (&bytes)));
+        }
+        return key.items;
+}
+
+pub fn reentersCycle(scanner: *Scanner, entry: *const SymlinkedScanEntry) bool {
+        if ((!scanner.dirs_in_cycles.contains(entry.dir.real_path))) {
+            return false;
+        }
+        switch (entry.kind) {
+.directory, .symlink => {
+return false;
+},
+.symlink_to_ancestor => |key| {
+return scanner.scanned_target_keys.contains(key);
+},
+.nested_symlink => {
+if (entry.dir.parent) |p| {
+            _ = &p;
+            if (scanner.dirs_in_cycles.contains(p.real_path)) {
+                return true;
+            }
+        }
+        return isAtOrAboveAncestor(entry.dir);
+},
+}
+}
+
+pub fn enqueueSymlinkedDir(scanner: *Scanner, dir_path: []const u8, symlink_target: []const u8) void {
+        const arena = scanner.symlink_arena.allocator();
+        var dir: *ResolvedDir = undefined;
+        _ = &dir;
+        var kind: SymlinkedScanEntryKind = undefined;
+        _ = &kind;
+        if (scanner.current_symlinked_dir) |parent| {
+            _ = &parent;
+            if ((symlink_target.len == 0)) {
+                dir = childNamed(arena, parent, bun.path.basename(dir_path));
+                kind = .directory;
+            } else {
+                dir = childAt(arena, parent, symlink_target);
+                kind = .nested_symlink;
+            }
+            var cur: ?*ResolvedDir = parent;
+            _ = &cur;
+            var cycle_target: ?*ResolvedDir = null;
+            _ = &cycle_target;
+            while (cur) |ancestor| {
+                _ = &ancestor;
+                if (strings.eql(ancestor.real_path, dir.real_path)) {
+                    cycle_target = ancestor;
+                    break;
+                }
+                cur = ancestor.parent;
+            }
+            if (cycle_target) |target| {
+                _ = &target;
+                var mark: ?*ResolvedDir = parent;
+                _ = &mark;
+                while (mark) |m| {
+                    _ = &m;
+                    _ = bun.handleOom(scanner.dirs_in_cycles.put(arena, m.real_path, {}));
+                    if ((m == target)) {
+                        break;
+                    }
+                    mark = m.parent;
+                }
+                return;
+            }
+        } else {
+            const parent = resolveFromRoot(scanner, bun.path.dirname(dir_path, .auto));
+            dir = childAt(arena, parent, symlink_target);
+            if (isAtOrAboveAncestor(dir)) {
+                kind = SymlinkedScanEntryKind{ .symlink_to_ancestor = targetKey(scanner, dir_path, symlink_target) };
+            } else {
+                kind = .symlink;
+            }
+        }
+        for (scanner.symlinked_dirs_to_scan.items) |*existing| {
+            _ = &existing;
+            if (strings.eql((existing.*).dir_path, dir_path)) {
+                (existing.*).dir = dir;
+                (existing.*).kind = kind;
+                return;
+            }
+        }
+        const duped_path = bun.handleOom(arena.dupe(u8, dir_path));
+        _ = bun.handleOom(scanner.symlinked_dirs_to_scan.append(scanner.allocator(), SymlinkedScanEntry{ .dir_path = duped_path, .dir = dir, .kind = kind }));
+}
+
+pub fn popFirstSymlinked(scanner: *Scanner) ?SymlinkedScanEntry {
+        const items = scanner.symlinked_dirs_to_scan.items;
+        if ((items.len == 0)) {
+            return null;
+        }
+        var best_idx: usize = 0;
+        _ = &best_idx;
+        var i: usize = 1;
+        _ = &i;
+        while ((i < items.len)) : (i = (i + 1)) {
+            const a = items[@as(usize, @intCast(i))].dir_path;
+            const b = items[@as(usize, @intCast(best_idx))].dir_path;
+            if (((a.len < b.len) or ((a.len == b.len) and std.mem.lessThan(u8, a, b)))) {
+                best_idx = i;
+            }
+        }
+        return scanner.symlinked_dirs_to_scan.swapRemove(best_idx);
+}
+
+pub fn entryLessThan(ctx: void, a: *FileSystem.Entry, b: *FileSystem.Entry) bool {
+        _ = &ctx;
+        return std.mem.lessThan(u8, a.base_lowercase(), b.base_lowercase());
+}
+
+pub fn iterateCachedEntries(scanner: *Scanner, entries: *FileSystem.RealFS.EntriesOption) void {
+        if ((scanner.has_iterated or (entries.* != .entries))) {
+            return;
+        }
+        var list: EntryList = .{};
+        _ = &list;
+        defer {
+        _ = list.deinit(scanner.allocator());
+        }
+        var iter = entries.entries.data.iterator();
+        _ = &iter;
+        while (iter.next()) |ce| {
+            _ = &ce;
+            _ = bun.handleOom(list.append(scanner.allocator(), ce.value_ptr.*));
+        }
+        const empty_ctx: void = undefined;
+        _ = std.mem.sort(*FileSystem.Entry, list.items, empty_ctx, entryLessThan);
+        const fd = entries.entries.fd;
+        for (list.items) |item| {
+            _ = &item;
+            _ = scanner.next(item, fd);
+        }
+}
+
 pub fn scan(scanner: *Scanner, path_literal: []const u8) !void {
         scanner.has_iterated = false;
+        _ = scanner.resetSymlinkState();
         const parts: [2][]const u8 = [2][]const u8{ scanner.fs.top_level_dir, path_literal };
-        const path = ((scanner.fs.absBufChecked((&parts), (&scanner.scan_dir_buf))) orelse { return error.DoesNotExist; });
-        var root = try scanner.readDirWithName(path, null);
-        _ = &root;
+        var path = ((bun.path.joinAbsStringBufChecked(scanner.fs.top_level_dir, (&scanner.scan_dir_buf), (&parts), .auto)) orelse { return error.DoesNotExist; });
+        _ = &path;
+        if (((path_literal.len > 0) and (path.len > 0))) {
+            const last_lit = path_literal[@as(usize, @intCast((path_literal.len - 1)))];
+            const last_path = path[@as(usize, @intCast((path.len - 1)))];
+            const is_sep = ((last_lit == 47) or (bun.Environment.isWindows and (last_lit == 92)));
+            if (((is_sep and (last_path != std.fs.path.sep)) and (path.len < scanner.scan_dir_buf.len))) {
+                scanner.scan_dir_buf[@as(usize, @intCast(path.len))] = std.fs.path.sep;
+                path = scanner.scan_dir_buf[0..(path.len + 1)];
+            }
+        }
+        if ((path.len > bun.MAX_PATH_BYTES)) {
+            return error.DoesNotExist;
+        }
+        _ = @memcpy(scanner.root_path_buf[0..path.len], path);
+        scanner.root_path_len = path.len;
+        const root = try scanner.readDirWithName(path, null);
         if ((root.* == .err)) {
             if (((root.err.original_err == error.NotDir) or (root.err.original_err == error.ENOTDIR))) {
                 if (scanner.isTestFile(path)) {
                     const rel_path = bun.PathString.init(bun.handleOom(scanner.fs.filename_store.append(PathSlice, path)));
-                    _ = bun.handleOom(scanner.test_files.append(scanner.allocator(), rel_path));
+                    _ = scanner.addTestFile(rel_path, .name);
                 }
             } else {
                 if ((root.err.original_err == error.ENOENT)) {
@@ -151,101 +537,54 @@ pub fn scan(scanner: *Scanner, path_literal: []const u8) !void {
                     _ = log("Scanner.readDirWithName('{s}') -> {s}", .{ path, @errorName(root.err.original_err) });
                 }
             }
-        }
-        if ((!scanner.has_iterated)) {
-            if ((root.* == .entries)) {
-                var iter = root.entries.data.iterator();
-                _ = &iter;
-                const fd = root.entries.fd;
-                while (iter.next()) |entry| {
-                    _ = &entry;
-                    _ = scanner.next(entry.value_ptr.*, fd);
-                }
-            }
-        }
-        var visited_dirs = std.AutoHashMap(u128, void).init(bun.default_allocator);
-        _ = &visited_dirs;
-        defer {
-        _ = visited_dirs.deinit();
-        }
-        if ((!bun.Environment.isWindows)) {
-            if (((root.* == .entries) and (root.entries.fd != bun.invalid_fd))) {
-                switch (bun.sys.fstat(root.entries.fd)) {
-.result => |st| {
-const key: u128 = (cp_shl(@as(u128, @intCast(st.dev)), 64) | @as(u128, @intCast(st.ino)));
-                _ = bun.handleOom(visited_dirs.put(key, {}));
-},
-.err => {
-
-},
-}
-            }
+        } else {
+            _ = iterateCachedEntries(scanner, root);
         }
         while (scanner.dirs_to_scan.readItem()) |entry| {
             _ = &entry;
-            if ((!bun.Environment.isWindows)) {
-                const parts2: [2][]const u8 = [2][]const u8{ entry.dir_path, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).slice() };
-                var path2 = ((scanner.fs.absBufChecked((&parts2), scanner.open_dir_buf[0..(scanner.open_dir_buf.len - 1)])) orelse continue);
-                _ = &path2;
-                scanner.open_dir_buf[@as(usize, @intCast(path2.len))] = 0;
-                const full_pathZ = scanner.open_dir_buf[0..path2.len :0];
-                var child_dir = (blk_catch_0: { break :blk_catch_0 ((bun.openDir(std.fs.cwd(), full_pathZ)) catch |__ce_0| { _ = &__ce_0; continue; }); });
-                _ = &child_dir;
-                defer {
-                _ = child_dir.close();
-                }
-                var is_cycle = false;
-                _ = &is_cycle;
-                switch (bun.sys.fstat(bun.FD.fromNative(child_dir.fd))) {
-.result => |st| {
-const key: u128 = (cp_shl(@as(u128, @intCast(st.dev)), 64) | @as(u128, @intCast(st.ino)));
-                const gop = bun.handleOom(visited_dirs.getOrPut(key));
-                if (gop.found_existing) {
-                    is_cycle = true;
-                }
+            const path2 = ((joinDirEntry(entry.dir_path, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).slice(), scanner.open_dir_buf[0..(scanner.open_dir_buf.len - 1)])) orelse continue);
+            _ = try scanner.scanOpenedDir(path2);
+        }
+        while (popFirstSymlinked(scanner)) |sym| {
+            _ = &sym;
+            if (reentersCycle(scanner, (&sym))) {
+                continue;
+            }
+            switch (sym.kind) {
+.symlink_to_ancestor => |key| {
+_ = bun.handleOom(scanner.scanned_target_keys.put(scanner.symlink_arena.allocator(), key, {}));
 },
-.err => {
+.directory, .symlink, .nested_symlink => {
 
 },
 }
-                if (is_cycle) {
-                    continue;
-                }
-                path2 = (blk_catch_1: { break :blk_catch_1 ((scanner.fs.dirname_store.append(PathSlice, path2)) catch |e| { _ = &e; return e; }); });
-                _ = FileSystem.setMaxFd(child_dir.fd);
-                scanner.has_iterated = false;
-                const child_entries = (blk_catch_2: { break :blk_catch_2 ((scanner.readDirWithName(path2, child_dir)) catch |__ce_2| { _ = &__ce_2; return error.OutOfMemory; }); });
-                if (((!scanner.has_iterated) and (child_entries.* == .entries))) {
-                    var iter = child_entries.entries.data.iterator();
-                    _ = &iter;
-                    const fd = child_entries.entries.fd;
-                    while (iter.next()) |ce| {
-                        _ = &ce;
-                        _ = scanner.next(ce.value_ptr.*, fd);
-                    }
-                }
-            } else {
-                const parts2: [2][]const u8 = [2][]const u8{ entry.dir_path, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name).slice() };
-                const path2 = ((scanner.fs.absBufChecked((&parts2), (&scanner.open_dir_buf))) orelse continue);
-                var child_dir = (blk_catch_3: { break :blk_catch_3 ((bun.openDirNoRenamingOrDeletingWindows(bun.invalid_fd, path2)) catch |__ce_3| { _ = &__ce_3; continue; }); });
-                _ = &child_dir;
-                defer {
-                _ = child_dir.close();
-                }
-                const appended_path = (blk_catch_4: { break :blk_catch_4 ((scanner.fs.dirname_store.append(PathSlice, path2)) catch |e| { _ = &e; return e; }); });
-                scanner.has_iterated = false;
-                const child_entries = (blk_catch_5: { break :blk_catch_5 ((scanner.readDirWithName(appended_path, child_dir)) catch |__ce_5| { _ = &__ce_5; return error.OutOfMemory; }); });
-                if (((!scanner.has_iterated) and (child_entries.* == .entries))) {
-                    var iter = child_entries.entries.data.iterator();
-                    _ = &iter;
-                    const fd = child_entries.entries.fd;
-                    while (iter.next()) |ce| {
-                        _ = &ce;
-                        _ = scanner.next(ce.value_ptr.*, fd);
-                    }
-                }
-            }
+            scanner.current_symlinked_dir = sym.dir;
+            _ = (blk_catch_2: { break :blk_catch_2 ((scanner.scanOpenedDir(sym.dir_path)) catch |e| { _ = &e; scanner.current_symlinked_dir = null;
+            return e; }); });
+            scanner.current_symlinked_dir = null;
         }
+}
+
+pub fn scanOpenedDir(scanner: *Scanner, raw_path: []const u8) !void {
+        if ((raw_path.len >= scanner.open_dir_buf.len)) {
+            return;
+        }
+        var path_z_buf: bun.PathBuffer = undefined;
+        _ = &path_z_buf;
+        _ = @memcpy(path_z_buf[0..raw_path.len], raw_path);
+        path_z_buf[@as(usize, @intCast(raw_path.len))] = 0;
+        var child_dir = (blk_catch_3: { break :blk_catch_3 ((openDirHelper(std.fs.cwd(), path_z_buf[0..raw_path.len :0])) catch |__ce_3| { _ = &__ce_3; return; }); });
+        _ = &child_dir;
+        defer {
+        _ = child_dir.close();
+        }
+        if ((!bun.Environment.isWindows)) {
+            _ = FileSystem.setMaxFd(child_dir.fd);
+        }
+        const appended_path = (blk_catch_4: { break :blk_catch_4 ((scanner.fs.dirname_store.append(PathSlice, raw_path)) catch |e| { _ = &e; return e; }); });
+        scanner.has_iterated = false;
+        const child_entries = (blk_catch_5: { break :blk_catch_5 ((scanner.readDirWithName(appended_path, child_dir)) catch |__ce_5| { _ = &__ce_5; return error.OutOfMemory; }); });
+        _ = iterateCachedEntries(scanner, child_entries);
 }
 
 pub fn readDirWithName(scanner: *Scanner, name: []const u8, handle: ?std.fs.Dir) !*FileSystem.RealFS.EntriesOption {
@@ -331,7 +670,7 @@ pub fn isTestFile(scanner: *Scanner, name: []const u8) bool {
 pub fn next(scanner: *Scanner, entry: *FileSystem.Entry, fd: bun.FD) void {
         const name = entry.base_lowercase();
         scanner.has_iterated = true;
-        switch (entry.kind((&scanner.fs.fs), true)) {
+        switch (entry.kind((&scanner.fs.fs), false)) {
 .missing => {
 return;
 },
@@ -348,14 +687,16 @@ if ((((name.len > 0) and (name[0] == 46)) or strings.eqlComptime(name, "node_mod
                 return;
             }
         }
-        if ((scanner.path_ignore_patterns.len > 0)) {
-            const parts: [2][]const u8 = [2][]const u8{ entry.dir, entry.base() };
-            const dir_path = ((scanner.fs.absBufChecked((&parts), (&scanner.open_dir_buf))) orelse { return; });
-            if (scanner.matchesPathIgnorePattern(dir_path)) {
-                return;
-            }
+        const dir_path = ((joinDirEntry(entry.dir, entry.base(), (&scanner.open_dir_buf))) orelse { return; });
+        if (((scanner.path_ignore_patterns.len > 0) and scanner.matchesPathIgnorePattern(dir_path))) {
+            return;
         }
         scanner.search_count = (scanner.search_count + 1);
+        const symlink_target = entry.symlink((&scanner.fs.fs), false);
+        if (((symlink_target.len > 0) or (scanner.current_symlinked_dir != null))) {
+            _ = enqueueSymlinkedDir(scanner, dir_path, symlink_target);
+            return;
+        }
         _ = ((scanner.dirs_to_scan.writeItem(ScanEntry{ .relative_dir = fd, .name = entry.base_, .dir_path = entry.dir })) catch unreachable);
 },
 .file => {
@@ -366,8 +707,7 @@ if ((!entry.abs_path.isEmpty())) {
         if ((!scanner.couldBeTestFile(name, true))) {
             return;
         }
-        const parts: [2][]const u8 = [2][]const u8{ entry.dir, entry.base() };
-        const path = ((scanner.fs.absBufChecked((&parts), (&scanner.open_dir_buf))) orelse { return; });
+        const path = ((joinDirEntry(entry.dir, entry.base(), (&scanner.open_dir_buf))) orelse { return; });
         if ((!scanner.doesAbsolutePathMatchFilter(path))) {
             const rel_path = bun.path.relative(scanner.fs.top_level_dir, path);
             if ((!scanner.doesPathMatchFilter(rel_path))) {
@@ -377,8 +717,8 @@ if ((!entry.abs_path.isEmpty())) {
         if (scanner.matchesPathIgnorePattern(path)) {
             return;
         }
-        entry.abs_path = bun.PathString.init(((scanner.fs.filename_store.append(@TypeOf(path), path)) catch unreachable));
-        _ = ((scanner.test_files.append(scanner.allocator(), entry.abs_path)) catch unreachable);
+        entry.abs_path = bun.PathString.init(((scanner.fs.filename_store.append(PathSlice, path)) catch unreachable));
+        _ = scanner.addTestFile(entry.abs_path, .listing);
 },
 }
 }

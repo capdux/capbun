@@ -3267,7 +3267,7 @@ struct RadixInteger {
         const scale = std.math.pow(f64, 2.0, @as(f64, @floatFromInt(exp)));
         return @as(f64, @floatFromInt(_.leading | @intFromBool(_.is_inexact))) * scale;
     }
-};
+}
 
 pub fn isLatin1Identifier(comptime Buffer: type, name: Buffer): bool {
     if (name.len == 0) return false;
@@ -3352,6 +3352,7 @@ pub enum PragmaArg {
     }
 
     static fn scan(kind: PragmaArg, offset_: usize, pragma: string, text_: string, allow_newline: bool): js_ast.Span? {
+        * = allow_newline;
         let text = text_[pragma.len..];
         let iter = strings.CodepointIterator.init(text);
 
@@ -3381,7 +3382,7 @@ pub enum PragmaArg {
         }
 
         let i = @as(usize, 0);
-        while (!isWhitespace(cursor.c) && (!allow_newline || !isNewline(cursor.c))) {
+        while (!isWhitespace(cursor.c) && !isNewline(cursor.c)) {
             i += cursor.width;
             if (i >= text.len) {
                 break;

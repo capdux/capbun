@@ -158,6 +158,38 @@ pub fn toHaveReturnedWith(client: *Expect, globalThis: *JSGlobalObject, callfram
     }
 }
 
+struct SettledCallsFormatter {
+    globalThis: *JSGlobalObject,
+    settled: JSValue,
+    calls_count: u32,
+    formatter: *jsc.ConsoleObject.Formatter,
+
+    fn format(writer: *std.Io.Writer): std.Io.Writer.Error!void {
+        let i: u32 = 0;
+        while (i < _.calls_count) : (i += 1) {
+            if (i > 0) writer.writeAll("\n")?;
+            writer.print("           {d: >4}: ", .{ i + 1 })?;
+            const result = _.settled.getIndex(_.globalThis, i) catch e => return bun.deprecated.jsErrorToWriteError(e);
+            if (result.isObject()) {
+                const result_type = (result.get(_.globalThis, "type") catch e => return bun.deprecated.jsErrorToWriteError(e)) ?? .js_undefined;
+                if (result_type.isString()) {
+                    const type_str = DerefGuard<bun.String>{ val: result_type.toBunString(_.globalThis) catch e => return bun.deprecated.jsErrorToWriteError(e) };
+                    if (type_str.val.eqlComptime("fulfilled")) {
+                        const result_value = (result.get(_.globalThis, "value") catch e => return bun.deprecated.jsErrorToWriteError(e)) ?? .js_undefined;
+                        writer.print("{f}", .{ result_value.toFmt(_.formatter) })?;
+                        continue;
+                    } else if (type_str.val.eqlComptime("rejected")) {
+                        const result_value = (result.get(_.globalThis, "value") catch e => return bun.deprecated.jsErrorToWriteError(e)) ?? .js_undefined;
+                        writer.print("function call rejected with: {f}", .{ result_value.toFmt(_.formatter) })?;
+                        continue;
+                    }
+                }
+            }
+            writer.writeAll("<pending call>")?;
+        }
+    }
+}
+
 pub fn toHaveResolvedWith(client: *Expect, globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
     jsc.markBinding(@src());
     const thisValue = callframe.this();
@@ -175,6 +207,8 @@ pub fn toHaveResolvedWith(client: *Expect, globalThis: *JSGlobalObject, callfram
     const settled = if (mock_obj.isObject()) ((mock_obj.get(globalThis, "settledResults")?) ?? .js_undefined) else .js_undefined;
     const calls_count: u32 = if (settled.jsType().isArray()) @truncate(settled.getLength(globalThis)?) else 0;
     let pass = false;
+    let resolved_count: u32 = 0;
+    let last_value = JSValue.js_undefined;
     let i: u32 = 0;
     while (i < calls_count) : (i += 1) {
         const result = settled.getDirectIndex(globalThis, i);
@@ -184,7 +218,9 @@ pub fn toHaveResolvedWith(client: *Expect, globalThis: *JSGlobalObject, callfram
                 const type_str = DerefGuard<bun.String>{ val: result_type.toBunString(globalThis)? };
                 if (type_str.val.eqlComptime("fulfilled")) {
                     const result_value = (result.get(globalThis, "value")?) ?? .js_undefined;
-                    if (result_value.jestDeepEquals(expected, globalThis)?) {
+                    resolved_count += 1;
+                    last_value = result_value;
+                    if (!pass && (result_value.jestDeepEquals(expected, globalThis)?)) {
                         pass = true;
                         break;
                     }
@@ -199,7 +235,43 @@ pub fn toHaveResolvedWith(client: *Expect, globalThis: *JSGlobalObject, callfram
         return client.throw(globalThis, not_sig, "\n\nExpected mock function not to have resolved with: <green>{f}<r>\n", .{ expected.toFmt(&formatter.val) });
     }
     const sig = comptime getSignature("toHaveResolvedWith", "<green>expected<r>", false);
-    return client.throw(globalThis, sig, "\n\nExpected mock function to have resolved with: <green>{f}<r>\n", .{ expected.toFmt(&formatter.val) });
+    if (calls_count == 0) {
+        return client.throw(globalThis, sig, "\n\nExpected: <green>{f}<r>\nBut it was not called.", .{ expected.toFmt(&formatter.val) });
+    }
+    if (calls_count == 1 && resolved_count == 1) {
+        if (expected.isString() && last_value.isString()) {
+            const diff_format = DiffFormatter{
+                expected: expected,
+                received: last_value,
+                globalThis: globalThis,
+                not: false,
+            };
+            return client.throw(globalThis, sig, "\n\n{f}\n", .{ diff_format });
+        }
+        return client.throw(globalThis, sig, "\n\nExpected: <green>{f}<r>\nReceived: <red>{f}<r>", .{ expected.toFmt(&formatter.val), last_value.toFmt(&formatter.val) });
+    }
+    const list_formatter = SettledCallsFormatter{
+        globalThis: globalThis,
+        settled: settled,
+        calls_count: calls_count,
+        formatter: &formatter.val,
+    };
+    const fmt =
+        "    <green>Expected<r>: {f}\n" ++
+        "    <red>Received<r>:\n" ++
+        "{f}\n\n" ++
+        "    Number of resolved calls: {d}\n" ++
+        "    Number of calls:          {d}";
+    switch (Output.enable_ansi_colors_stderr) {
+        inline else => |colors| {
+            return client.throw(globalThis, sig, Output.prettyFmt("\n\n" ++ fmt ++ "\n", colors), .{
+                expected.toFmt(&formatter.val),
+                list_formatter,
+                resolved_count,
+                calls_count,
+            });
+        },
+    }
 }
 
 pub fn toHaveLastResolvedWith(client: *Expect, globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
@@ -219,6 +291,9 @@ pub fn toHaveLastResolvedWith(client: *Expect, globalThis: *JSGlobalObject, call
     const settled = if (mock_obj.isObject()) ((mock_obj.get(globalThis, "settledResults")?) ?? .js_undefined) else .js_undefined;
     const calls_count: u32 = if (settled.jsType().isArray()) @truncate(settled.getLength(globalThis)?) else 0;
     let pass = false;
+    let is_fulfilled = false;
+    let is_rejected = false;
+    let outcome_value = JSValue.js_undefined;
     if (calls_count > 0) {
         const result = settled.getDirectIndex(globalThis, calls_count - 1);
         if (result.isObject()) {
@@ -226,8 +301,12 @@ pub fn toHaveLastResolvedWith(client: *Expect, globalThis: *JSGlobalObject, call
             if (result_type.isString()) {
                 const type_str = DerefGuard<bun.String>{ val: result_type.toBunString(globalThis)? };
                 if (type_str.val.eqlComptime("fulfilled")) {
-                    const result_value = (result.get(globalThis, "value")?) ?? .js_undefined;
-                    pass = result_value.jestDeepEquals(expected, globalThis)?;
+                    is_fulfilled = true;
+                    outcome_value = (result.get(globalThis, "value")?) ?? .js_undefined;
+                    pass = outcome_value.jestDeepEquals(expected, globalThis)?;
+                } else if (type_str.val.eqlComptime("rejected")) {
+                    is_rejected = true;
+                    outcome_value = (result.get(globalThis, "value")?) ?? .js_undefined;
                 }
             }
         }
@@ -236,10 +315,28 @@ pub fn toHaveLastResolvedWith(client: *Expect, globalThis: *JSGlobalObject, call
     let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
     if (client.flags.not) {
         const not_sig = comptime getSignature("toHaveLastResolvedWith", "<green>expected<r>", true);
-        return client.throw(globalThis, not_sig, "\n\nExpected mock function not to have last resolved with: <green>{f}<r>\n", .{ expected.toFmt(&formatter.val) });
+        return client.throw(globalThis, not_sig, "\n\nThe last call was expected not to resolve with: <green>{f}<r>\nBut it did.\n", .{ expected.toFmt(&formatter.val) });
     }
     const sig = comptime getSignature("toHaveLastResolvedWith", "<green>expected<r>", false);
-    return client.throw(globalThis, sig, "\n\nExpected mock function to have last resolved with: <green>{f}<r>\n", .{ expected.toFmt(&formatter.val) });
+    if (calls_count == 0) {
+        return client.throw(globalThis, sig, "\n\nThe mock function was not called.", .{});
+    }
+    if (is_rejected) {
+        return client.throw(globalThis, sig, "\n\nThe last call rejected with: <red>{f}<r>\n", .{ outcome_value.toFmt(&formatter.val) });
+    }
+    if (!is_fulfilled) {
+        return client.throw(globalThis, sig, "\n\nThe last call has not settled.\n", .{});
+    }
+    if (expected.isString() && outcome_value.isString()) {
+        const diff_format = DiffFormatter{
+            expected: expected,
+            received: outcome_value,
+            globalThis: globalThis,
+            not: false,
+        };
+        return client.throw(globalThis, sig, "\n\nThe last call:\n{f}\n", .{ diff_format });
+    }
+    return client.throw(globalThis, sig, "\n\nThe last call:\nExpected: <green>{f}<r>\nReceived: <red>{f}<r>", .{ expected.toFmt(&formatter.val), outcome_value.toFmt(&formatter.val) });
 }
 
 pub fn toHaveResolved(client: *Expect, globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
@@ -279,15 +376,15 @@ pub fn toHaveResolved(client: *Expect, globalThis: *JSGlobalObject, callframe: *
     const pass = fulfilled_count >= 1;
     if (pass != client.flags.not) return JSValue.js_undefined;
 
-    const msg: [:0]const u8 = "\n\nExpected number of fulfilled resolves: {s}<green>1<r>\n" ++
-        "Received number of fulfilled resolves: <red>{d}<r>\n" ++
-        "Received number of settled calls:      <red>{d}<r>\n";
+    const msg: [:0]const u8 = "\n\nExpected number of resolved calls: {s}<green>1<r>\n" ++
+        "Received number of resolved calls: {s}<red>{d}<r>\n" ++
+        "Received number of calls:          {s}<red>{d}<r>\n";
     if (client.flags.not) {
         const not_sig = comptime getSignature("toHaveResolved", "<green>expected<r>", true);
-        return client.throw(globalThis, not_sig, msg, .{ "< ", fulfilled_count, calls_count });
+        return client.throw(globalThis, not_sig, msg, .{ "< ", "  ", fulfilled_count, "  ", calls_count });
     }
     const sig = comptime getSignature("toHaveResolved", "<green>expected<r>", false);
-    return client.throw(globalThis, sig, msg, .{ ">= ", fulfilled_count, calls_count });
+    return client.throw(globalThis, sig, msg, .{ ">= ", "   ", fulfilled_count, "   ", calls_count });
 }
 
 pub fn toHaveResolvedTimes(client: *Expect, globalThis: *JSGlobalObject, callframe: *CallFrame): bun.JSError!JSValue {
@@ -328,9 +425,9 @@ pub fn toHaveResolvedTimes(client: *Expect, globalThis: *JSGlobalObject, callfra
     const pass = fulfilled_count == expected_count;
     if (pass != client.flags.not) return JSValue.js_undefined;
 
-    const msg: [:0]const u8 = "\n\nExpected number of fulfilled resolves: {s}<green>{d}<r>\n" ++
-        "Received number of fulfilled resolves: <red>{d}<r>\n" ++
-        "Received number of settled calls:      <red>{d}<r>\n";
+    const msg: [:0]const u8 = "\n\nExpected number of resolved calls: {s}<green>{d}<r>\n" ++
+        "Received number of resolved calls:    <red>{d}<r>\n" ++
+        "Received number of calls:             <red>{d}<r>\n";
     if (client.flags.not) {
         const not_sig = comptime getSignature("toHaveResolvedTimes", "<green>expected<r>", true);
         return client.throw(globalThis, not_sig, msg, .{ "!= ", expected_count, fulfilled_count, calls_count });
@@ -370,6 +467,9 @@ pub fn toHaveNthResolvedWith(client: *Expect, globalThis: *JSGlobalObject, callf
     const index: u32 = @intCast(n - 1);
 
     let pass = false;
+    let is_fulfilled = false;
+    let is_rejected = false;
+    let outcome_value = JSValue.js_undefined;
     if (index < calls_count) {
         const result = settled.getDirectIndex(globalThis, index);
         if (result.isObject()) {
@@ -378,8 +478,12 @@ pub fn toHaveNthResolvedWith(client: *Expect, globalThis: *JSGlobalObject, callf
                 let type_str = result_type.toBunString(globalThis)?;
                 defer type_str.deref();
                 if (type_str.eqlComptime("fulfilled")) {
-                    const result_value = (result.get(globalThis, "value")?) ?? .js_undefined;
-                    pass = result_value.jestDeepEquals(expected, globalThis)?;
+                    is_fulfilled = true;
+                    outcome_value = (result.get(globalThis, "value")?) ?? .js_undefined;
+                    pass = outcome_value.jestDeepEquals(expected, globalThis)?;
+                } else if (type_str.eqlComptime("rejected")) {
+                    is_rejected = true;
+                    outcome_value = (result.get(globalThis, "value")?) ?? .js_undefined;
                 }
             }
         }
@@ -390,10 +494,28 @@ pub fn toHaveNthResolvedWith(client: *Expect, globalThis: *JSGlobalObject, callf
     let formatter = DeinitGuard<jsc.ConsoleObject.Formatter>{ val: jsc.ConsoleObject.Formatter{ globalThis: globalThis, quote_strings: true, dom_printer: dom_format.printInMessageForConsole } };
     if (client.flags.not) {
         const not_sig = comptime getSignature("toHaveNthResolvedWith", "<green>n<r>, <green>expected<r>", true);
-        return client.throw(globalThis, not_sig, "\n\nExpected mock function not to have resolved on call {d}: <green>{f}<r>\n", .{ n, expected.toFmt(&formatter.val) });
+        return client.throw(globalThis, not_sig, "\n\nCall {d} was expected not to resolve with: <green>{f}<r>\nBut it did.\n", .{ n, expected.toFmt(&formatter.val) });
     }
     const sig = comptime getSignature("toHaveNthResolvedWith", "<green>n<r>, <green>expected<r>", false);
-    return client.throw(globalThis, sig, "\n\nExpected mock function to have resolved on call {d}: <green>{f}<r>\n", .{ n, expected.toFmt(&formatter.val) });
+    if (index >= calls_count) {
+        return client.throw(globalThis, sig, "\n\nThe mock function was called {d} times, but call {d} was requested.\n", .{ calls_count, n });
+    }
+    if (is_rejected) {
+        return client.throw(globalThis, sig, "\n\nCall {d} rejected with: <red>{f}<r>\n", .{ n, outcome_value.toFmt(&formatter.val) });
+    }
+    if (!is_fulfilled) {
+        return client.throw(globalThis, sig, "\n\nCall {d} has not settled.\n", .{ n });
+    }
+    if (expected.isString() && outcome_value.isString()) {
+        const diff_format = DiffFormatter{
+            expected: expected,
+            received: outcome_value,
+            globalThis: globalThis,
+            not: false,
+        };
+        return client.throw(globalThis, sig, "\n\nCall {d}:\n{f}\n", .{ n, diff_format });
+    }
+    return client.throw(globalThis, sig, "\n\nCall {d}:\nExpected: <green>{f}<r>\nReceived: <red>{f}<r>", .{ n, expected.toFmt(&formatter.val), outcome_value.toFmt(&formatter.val) });
 }
 
 import diff_format_mod from "../diff_format.zig";

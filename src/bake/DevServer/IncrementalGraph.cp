@@ -479,10 +479,12 @@ pub fn IncrementalGraph(comptime side: bake.Side): type {
                     }
                 },
                 .css_child => {
-                    if (css == .unref_css || css == .keep_css_root) {
+                    if (css == .unref_css) {
                         _.owner().assets.unrefByPath(key);
+                        file.content = .unknown;
+                    } else if (css == .ignore_css) {
+                        file.content = .unknown;
                     }
-                    file.content = .unknown;
                 },
                 .unknown => {},
             }
@@ -1196,6 +1198,9 @@ pub fn IncrementalGraph(comptime side: bake.Side): type {
             }
             file.failed = false;
             _.bundled_files.values()[index.get()] = file.pack();
+            if (_.stale_files.bit_length > index.get()) {
+                _.stale_files.set(index.get());
+            }
             const adapter: SerializedFailure.ArrayHashAdapter = .{};
             if (kv := dev.bundling_failures.fetchSwapRemoveAdapted(fail_owner, adapter)) {
                 dev.incremental_result.failures_removed.append(dev.allocator(), kv.key)?;
@@ -1352,9 +1357,20 @@ pub fn IncrementalGraph(comptime side: bake.Side): type {
                     }
                 },
                 .client => {
+                    if (goal == .find_errors && file.failed) {
+                        const adapter: SerializedFailure.ArrayHashAdapter = .{};
+                        const fail = _.owner().bundling_failures.getKeyAdapted(
+                            SerializedFailure.Owner{ .client = file_index },
+                            adapter,
+                        ) ??
+                            @panic("Failed to get bundling failure");
+                        gts.failures.append(_.allocator(), fail)?;
+                        return;
+                    }
+
                     switch (file.content) {
                         .css_child => {
-                            bun.assertf(false, "only CSS roots should be found by tracing", {});
+                            bun.assertf(goal == .find_errors, "only CSS roots should be found by tracing", {});
                         },
                         .css_root id => {
                             if (goal == .find_css) {
@@ -1375,17 +1391,6 @@ pub fn IncrementalGraph(comptime side: bake.Side): type {
                         _.current_chunk_parts.append(_.allocator(), file_index)?;
                         // TODO: will `file.jsCode` ever return null here?
                         _.current_chunk_len += if (code := file.jsCode()) code.len else 0;
-                    }
-
-                    if (goal == .find_errors && file.failed) {
-                        const adapter: SerializedFailure.ArrayHashAdapter = .{};
-                        const fail = _.owner().bundling_failures.getKeyAdapted(
-                            SerializedFailure.Owner{ .client = file_index },
-                            adapter,
-                        ) ??
-                            @panic("Failed to get bundling failure");
-                        gts.failures.append(_.allocator(), fail)?;
-                        return;
                     }
                 },
             }
@@ -1489,6 +1494,7 @@ pub fn IncrementalGraph(comptime side: bake.Side): type {
                 _.first_dep.append(dev_alloc, .none)?;
                 _.first_import.append(dev_alloc, .none)?;
                 _.ensureStaleBitCapacity(true)?;
+                _.stale_files.set(gop.index);
             }
             return .{ .index = .init(@intCast(gop.index)), .key = gop.key_ptr.* };
         }

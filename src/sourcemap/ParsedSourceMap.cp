@@ -191,7 +191,7 @@ export @root struct ParsedSourceMap {
         }
     }
 
-    pub fn objectBraces(): []const SourceMap.InternalSourceMap.ObjectBrace {
+    pub fn objectBraces(): []align(1) const SourceMap.InternalSourceMap.ObjectBrace {
         if (ism := _.internal) {
             return ism.objectBraces();
         }

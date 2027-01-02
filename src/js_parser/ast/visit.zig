@@ -325,7 +325,12 @@ pub fn visitArgs(p: *P, args: []G.Arg, opts: VisitArgsOpts) void {
                 _ = p.visitBinding((arg.*).binding, duplicate_args_check_ptr);
                 if ((arg.*).default) |default| {
                     _ = &default;
+                    const prev_dcn = p.decorator_class_name;
+                    if ((((((arg.*).binding.data == .b_identifier) and (default.data == .e_class)) and (default.data.e_class.class_name == null)) and default.data.e_class.should_lower_standard_decorators)) {
+                        p.decorator_class_name = p.loadNameFromRef((arg.*).binding.data.b_identifier.ref);
+                    }
                     (arg.*).default = p.visitExpr(default);
+                    p.decorator_class_name = prev_dcn;
                 }
             }
     }
@@ -816,7 +821,19 @@ pub fn visitClass(p: *P, name_scope_loc: logger.Loc, cls: *G.Class, default_name
                             (property.*).value = p.maybeKeepExprSymbolName(p.visitExpr(val), name, was_anon);
                             p.decorator_class_name = prev_dcn;
                         } else {
-                            (property.*).value = p.visitExpr(val);
+                            if ((((is_private and (val.data == .e_class)) and (val.data.e_class.class_name == null)) and val.data.e_class.should_lower_standard_decorators)) {
+                                const prev_dcn = p.decorator_class_name;
+                                if ((property.*).key) |key| {
+                                    _ = &key;
+                                    if ((key.data == .e_private_identifier)) {
+                                        p.decorator_class_name = p.loadNameFromRef(key.data.e_private_identifier.ref);
+                                    }
+                                }
+                                (property.*).value = p.visitExpr(val);
+                                p.decorator_class_name = prev_dcn;
+                            } else {
+                                (property.*).value = p.visitExpr(val);
+                            }
                         }
                         if (comptime is_typescript_enabled) {
                             if ((((constructor_function_ != null) and ((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value) != null)) and ((if (@typeInfo(@TypeOf((property.*))) == .@"enum") @intFromEnum((property.*)) else (property.*).value).?.data == .e_function))) {
@@ -836,7 +853,19 @@ pub fn visitClass(p: *P, name_scope_loc: logger.Loc, cls: *G.Class, default_name
                             (property.*).initializer = p.maybeKeepExprSymbolName(p.visitExpr(val), name, was_anon);
                             p.decorator_class_name = prev_dcn2;
                         } else {
-                            (property.*).initializer = p.visitExpr(val);
+                            if ((((is_private and (val.data == .e_class)) and (val.data.e_class.class_name == null)) and val.data.e_class.should_lower_standard_decorators)) {
+                                const prev_dcn2 = p.decorator_class_name;
+                                if ((property.*).key) |key| {
+                                    _ = &key;
+                                    if ((key.data == .e_private_identifier)) {
+                                        p.decorator_class_name = p.loadNameFromRef(key.data.e_private_identifier.ref);
+                                    }
+                                }
+                                (property.*).initializer = p.visitExpr(val);
+                                p.decorator_class_name = prev_dcn2;
+                            } else {
+                                (property.*).initializer = p.visitExpr(val);
+                            }
                         }
                     }
                 }
@@ -1565,8 +1594,9 @@ else => {
 }
                 _ = ((output.append(stmt)) catch unreachable);
             }
-            _ = stmts.deinit();
-            stmts.* = output;
+            _ = @memcpy(stmts.items[0..output.items.len], output.items);
+            stmts.items.len = output.items.len;
+            _ = output.deinit();
     }
     const P = js_parser.NewParser_(parser_feature__typescript, parser_feature__jsx, parser_feature__scan_only);
     const allow_macros = P.allow_macros;

@@ -5,6 +5,7 @@ import visitBinaryExpression_mod from "./visitBinaryExpression.zig";
 import maybe_mod from "./maybe.zig";
 import symbols_mod from "./symbols.zig";
 import lowerDecorators_mod from "./lowerDecorators.zig";
+import hoist_test_mocks_mod from "../lower/hoist_test_mocks.zig";
 import defines_mod from "../../bundler/defines.zig";
 pub struct DeinitGuard<T> {
     ptr: *T!?,
@@ -548,6 +549,16 @@ pub fn NewParser_(
         pub const lowerStandardDecoratorsStmt = lowerDecorators_zig.lowerStandardDecoratorsStmt;
         pub const lowerStandardDecoratorsExpr = lowerDecorators_zig.lowerStandardDecoratorsExpr;
 
+        const hoistTestMocks_zig = hoist_test_mocks_mod.HoistTestMocks(parser_feature__typescript, parser_feature__jsx, parser_feature__scan_only);
+        pub const usesTestApi = hoistTestMocks_zig.usesTestApi;
+        pub const importsVitest = hoistTestMocks_zig.importsVitest;
+        pub const planMockHoisting = hoistTestMocks_zig.planMockHoisting;
+        pub const planImport = hoistTestMocks_zig.planImport;
+        pub const appendHoistedMocks = hoistTestMocks_zig.appendHoistedMocks;
+        pub const lowerImportToDynamic = hoistTestMocks_zig.lowerImportToDynamic;
+        pub const keepFrameForReturnedCall = hoistTestMocks_zig.keepFrameForReturnedCall;
+        pub const visitImportInMockPath = hoistTestMocks_zig.visitImportInMockPath;
+
         @"macro": MacroState = undefined,
         allocator: Allocator,
         options: Parser.Options,
@@ -561,6 +572,9 @@ pub fn NewParser_(
         has_top_level_return: bool = false,
         latest_return_had_semicolon: bool = false,
         has_import_meta: bool = false,
+        import_meta_glob_use: u8 = 0,
+        import_meta_glob_imports: List(Stmt) = {},
+        import_meta_glob_eager_calls: List(u32) = {},
         has_es_module_syntax: bool = false,
         top_level_await_keyword: logger.Range = logger.Range.None,
         fn_or_arrow_data_parse: FnOrArrowDataParse = FnOrArrowDataParse{},
@@ -713,6 +727,8 @@ pub fn NewParser_(
         server_components_wrap_ref: Ref = Ref.None,
 
         jest: Jest = {},
+        imported_mock_apis: std.AutoHashMapUnmanaged(Ref, hoist_test_mocks_mod.MockApi) = {},
+        has_hoisted_mock_stmt: bool = false,
 
         // Imports (both ES6 and CommonJS) are tracked at the top level
         import_records: ImportRecordList,
@@ -2729,6 +2745,13 @@ pub fn NewParser_(
         }
 
         static fn hoistSymbols(p: *P, scope: *js_ast.Scope) {
+            // The directive of a function also makes strict what its parameters hold, such as a function in a decorator.
+            if (scope.kind == .function_args && scope.strict_mode == .explicit_strict_mode) {
+                for (child of scope.children.slice()) {
+                    child.recursiveSetStrictMode(.explicit_strict_mode);
+                }
+            }
+
             if (!scope.kindStopsHoisting()) {
                 let iter = scope.members.iterator();
                 const allocator = p.allocator;
@@ -3469,6 +3492,16 @@ pub fn NewParser_(
                 p.validateAndSetImportType(&path, &stmt)?;
             }
 
+            if (hoist_test_mocks_mod.isTestModule(path.text)) {
+                for (item of stmt.items) {
+                    if (api := hoist_test_mocks_mod.MockApi.fromExportName(item.alias)) {
+                        if (item_ref := item.name.ref) {
+                            p.imported_mock_apis.put(p.allocator, item_ref, api)?;
+                        }
+                    }
+                }
+            }
+
             // Track the items for this namespace
             p.import_items_for_namespace.put(p.allocator, stmt.namespace_ref, item_refs)?;
             return p.s(stmt, loc);
@@ -3726,7 +3759,7 @@ pub fn NewParser_(
             const can_be_transformed = feature == StrictModeFeature.for_in_var_init;
             const text = switch (feature) {
                 .with_statement => "With statements",
-                .delete_bare_name => "\"delete\" of a bare identifier",
+                .delete_bare_name => "Delete of a bare identifier",
                 .for_in_var_init => "Variable initializers within for-in loops",
                 .eval_or_arguments => std.fmt.allocPrint(p.allocator, "Declarations with the name \"{s}\"", .{detail})?,
                 .reserved_word => std.fmt.allocPrint(p.allocator, "\"{s}\" is a reserved word and", .{detail})?,
@@ -3755,6 +3788,9 @@ pub fn NewParser_(
                     .implicit_strict_mode_class => {
                         why = "All code inside a class is implicitly in strict mode";
                         where = p.enclosing_class_keyword;
+                    },
+                    .explicit_strict_mode => {
+                        why = "Strict mode is triggered by a \"use strict\" directive";
                     },
                     else => {},
                 }
@@ -5539,6 +5575,312 @@ pub fn NewParser_(
             stmts.append(closure) catch unreachable;
         }
 
+        static fn countSuperCallsInExpr(expr: Expr): usize {
+            let count: usize = 0;
+            switch (expr.data) {
+                .e_call e_call => {
+                    if (e_call.target.data == .e_super) {
+                        count += 1;
+                    } else {
+                        count += countSuperCallsInExpr(e_call.target);
+                    }
+                    let i: usize = 0;
+                    while (i < e_call.args.len) : (i += 1) {
+                        count += countSuperCallsInExpr(e_call.args.ptr[i]);
+                    }
+                },
+                .e_new e_new => {
+                    count += countSuperCallsInExpr(e_new.target);
+                    let i: usize = 0;
+                    while (i < e_new.args.len) : (i += 1) {
+                        count += countSuperCallsInExpr(e_new.args.ptr[i]);
+                    }
+                },
+                .e_binary e_bin => {
+                    count += countSuperCallsInExpr(e_bin.left);
+                    count += countSuperCallsInExpr(e_bin.right);
+                },
+                .e_unary e_un => {
+                    count += countSuperCallsInExpr(e_un.value);
+                },
+                .e_if e_if => {
+                    count += countSuperCallsInExpr(e_if.test_);
+                    count += countSuperCallsInExpr(e_if.yes);
+                    count += countSuperCallsInExpr(e_if.no);
+                },
+                .e_dot e_dot => {
+                    count += countSuperCallsInExpr(e_dot.target);
+                },
+                .e_index e_idx => {
+                    count += countSuperCallsInExpr(e_idx.target);
+                    count += countSuperCallsInExpr(e_idx.index);
+                },
+                .e_array e_arr => {
+                    let i: usize = 0;
+                    while (i < e_arr.items.len) : (i += 1) {
+                        count += countSuperCallsInExpr(e_arr.items.ptr[i]);
+                    }
+                },
+                .e_object e_obj => {
+                    let i: usize = 0;
+                    while (i < e_obj.properties.len) : (i += 1) {
+                        const prop = e_obj.properties.ptr[i];
+                        if (k := prop.key) count += countSuperCallsInExpr(k);
+                        if (v := prop.value) count += countSuperCallsInExpr(v);
+                        if (init_v := prop.initializer) count += countSuperCallsInExpr(init_v);
+                    }
+                },
+                .e_spread e_sp => {
+                    count += countSuperCallsInExpr(e_sp.value);
+                },
+                .e_await e_aw => {
+                    count += countSuperCallsInExpr(e_aw.value);
+                },
+                .e_yield e_yd => {
+                    if (v := e_yd.value) count += countSuperCallsInExpr(v);
+                },
+                .e_template e_tpl => {
+                    if (tag := e_tpl.tag) count += countSuperCallsInExpr(tag);
+                    let i: usize = 0;
+                    while (i < e_tpl.parts.len) : (i += 1) {
+                        count += countSuperCallsInExpr(e_tpl.parts[i].value);
+                    }
+                },
+                .e_arrow e_arrow => {
+                    count += countSuperCallsInStmts(e_arrow.body.stmts);
+                },
+                else => {},
+            }
+            return count;
+        }
+
+        static fn countSuperCallsInStmt(stmt: Stmt): usize {
+            let count: usize = 0;
+            switch (stmt.data) {
+                .s_block s_blk => count += countSuperCallsInStmts(s_blk.stmts),
+                .s_expr s_ex => count += countSuperCallsInExpr(s_ex.value),
+                .s_if s_if => {
+                    count += countSuperCallsInExpr(s_if.test_);
+                    count += countSuperCallsInStmt(s_if.yes);
+                    if (no_s := s_if.no) count += countSuperCallsInStmt(no_s);
+                },
+                .s_for s_for => {
+                    if (init_s := s_for.init) count += countSuperCallsInStmt(init_s);
+                    if (t := s_for.test_) count += countSuperCallsInExpr(t);
+                    if (u := s_for.update) count += countSuperCallsInExpr(u);
+                    count += countSuperCallsInStmt(s_for.body);
+                },
+                .s_for_in s_fi => {
+                    count += countSuperCallsInStmt(s_fi.init);
+                    count += countSuperCallsInExpr(s_fi.value);
+                    count += countSuperCallsInStmt(s_fi.body);
+                },
+                .s_for_of s_fo => {
+                    count += countSuperCallsInStmt(s_fo.init);
+                    count += countSuperCallsInExpr(s_fo.value);
+                    count += countSuperCallsInStmt(s_fo.body);
+                },
+                .s_while s_w => {
+                    count += countSuperCallsInExpr(s_w.test_);
+                    count += countSuperCallsInStmt(s_w.body);
+                },
+                .s_do_while s_dw => {
+                    count += countSuperCallsInStmt(s_dw.body);
+                    count += countSuperCallsInExpr(s_dw.test_);
+                },
+                .s_with s_wi => {
+                    count += countSuperCallsInExpr(s_wi.value);
+                    count += countSuperCallsInStmt(s_wi.body);
+                },
+                .s_label s_lb => count += countSuperCallsInStmt(s_lb.stmt),
+                .s_return s_ret => {
+                    if (v := s_ret.value) count += countSuperCallsInExpr(v);
+                },
+                .s_throw s_th => count += countSuperCallsInExpr(s_th.value),
+                .s_local s_loc => {
+                    let i: usize = 0;
+                    while (i < s_loc.decls.len) : (i += 1) {
+                        if (v := s_loc.decls.ptr[i].value) count += countSuperCallsInExpr(v);
+                    }
+                },
+                .s_try s_try => {
+                    count += countSuperCallsInStmts(s_try.body);
+                    if (c := s_try.catch_) count += countSuperCallsInStmts(c.body);
+                    if (f := s_try.finally) count += countSuperCallsInStmts(f.stmts);
+                },
+                .s_switch s_sw => {
+                    count += countSuperCallsInExpr(s_sw.test_);
+                    let i: usize = 0;
+                    while (i < s_sw.cases.len) : (i += 1) {
+                        if (v := s_sw.cases[i].value) count += countSuperCallsInExpr(v);
+                        count += countSuperCallsInStmts(s_sw.cases[i].body);
+                    }
+                },
+                else => {},
+            }
+            return count;
+        }
+
+        static fn countSuperCallsInStmts(stmts: []const Stmt): usize {
+            let count: usize = 0;
+            let i: usize = 0;
+            while (i < stmts.len) : (i += 1) {
+                count += countSuperCallsInStmt(stmts[i]);
+            }
+            return count;
+        }
+
+        static fn replaceSuperCallsInExpr(expr: *Expr, super_ref: Ref, p: *P) {
+            switch (expr.data) {
+                .e_call e_call => {
+                    if (e_call.target.data == .e_super) {
+                        p.recordUsage(super_ref);
+                        e_call.target = Expr.initIdentifier(super_ref, e_call.target.loc);
+                    } else {
+                        replaceSuperCallsInExpr(&e_call.target, super_ref, p);
+                    }
+                    let i: usize = 0;
+                    while (i < e_call.args.len) : (i += 1) {
+                        replaceSuperCallsInExpr(&e_call.args.ptr[i], super_ref, p);
+                    }
+                },
+                .e_new e_new => {
+                    replaceSuperCallsInExpr(&e_new.target, super_ref, p);
+                    let i: usize = 0;
+                    while (i < e_new.args.len) : (i += 1) {
+                        replaceSuperCallsInExpr(&e_new.args.ptr[i], super_ref, p);
+                    }
+                },
+                .e_binary e_bin => {
+                    replaceSuperCallsInExpr(&e_bin.left, super_ref, p);
+                    replaceSuperCallsInExpr(&e_bin.right, super_ref, p);
+                },
+                .e_unary e_un => {
+                    replaceSuperCallsInExpr(&e_un.value, super_ref, p);
+                },
+                .e_if e_if => {
+                    replaceSuperCallsInExpr(&e_if.test_, super_ref, p);
+                    replaceSuperCallsInExpr(&e_if.yes, super_ref, p);
+                    replaceSuperCallsInExpr(&e_if.no, super_ref, p);
+                },
+                .e_dot e_dot => {
+                    replaceSuperCallsInExpr(&e_dot.target, super_ref, p);
+                },
+                .e_index e_idx => {
+                    replaceSuperCallsInExpr(&e_idx.target, super_ref, p);
+                    replaceSuperCallsInExpr(&e_idx.index, super_ref, p);
+                },
+                .e_array e_arr => {
+                    let i: usize = 0;
+                    while (i < e_arr.items.len) : (i += 1) {
+                        replaceSuperCallsInExpr(&e_arr.items.ptr[i], super_ref, p);
+                    }
+                },
+                .e_object e_obj => {
+                    let i: usize = 0;
+                    while (i < e_obj.properties.len) : (i += 1) {
+                        const prop = &e_obj.properties.ptr[i];
+                        if (prop.key != null) replaceSuperCallsInExpr(&prop.key.?, super_ref, p);
+                        if (prop.value != null) replaceSuperCallsInExpr(&prop.value.?, super_ref, p);
+                        if (prop.initializer != null) replaceSuperCallsInExpr(&prop.initializer.?, super_ref, p);
+                    }
+                },
+                .e_spread e_sp => {
+                    replaceSuperCallsInExpr(&e_sp.value, super_ref, p);
+                },
+                .e_await e_aw => {
+                    replaceSuperCallsInExpr(&e_aw.value, super_ref, p);
+                },
+                .e_yield e_yd => {
+                    if (e_yd.value != null) replaceSuperCallsInExpr(&e_yd.value.?, super_ref, p);
+                },
+                .e_template e_tpl => {
+                    if (e_tpl.tag != null) replaceSuperCallsInExpr(&e_tpl.tag.?, super_ref, p);
+                    let i: usize = 0;
+                    while (i < e_tpl.parts.len) : (i += 1) {
+                        replaceSuperCallsInExpr(&e_tpl.parts[i].value, super_ref, p);
+                    }
+                },
+                .e_arrow e_arrow => {
+                    replaceSuperCallsInStmts(e_arrow.body.stmts, super_ref, p);
+                },
+                else => {},
+            }
+        }
+
+        static fn replaceSuperCallsInStmt(stmt: *Stmt, super_ref: Ref, p: *P) {
+            switch (stmt.data) {
+                .s_block s_blk => replaceSuperCallsInStmts(s_blk.stmts, super_ref, p),
+                .s_expr s_ex => replaceSuperCallsInExpr(&s_ex.value, super_ref, p),
+                .s_if s_if => {
+                    replaceSuperCallsInExpr(&s_if.test_, super_ref, p);
+                    replaceSuperCallsInStmt(&s_if.yes, super_ref, p);
+                    if (s_if.no != null) replaceSuperCallsInStmt(&s_if.no.?, super_ref, p);
+                },
+                .s_for s_for => {
+                    if (s_for.init != null) replaceSuperCallsInStmt(&s_for.init.?, super_ref, p);
+                    if (s_for.test_ != null) replaceSuperCallsInExpr(&s_for.test_.?, super_ref, p);
+                    if (s_for.update != null) replaceSuperCallsInExpr(&s_for.update.?, super_ref, p);
+                    replaceSuperCallsInStmt(&s_for.body, super_ref, p);
+                },
+                .s_for_in s_fi => {
+                    replaceSuperCallsInStmt(&s_fi.init, super_ref, p);
+                    replaceSuperCallsInExpr(&s_fi.value, super_ref, p);
+                    replaceSuperCallsInStmt(&s_fi.body, super_ref, p);
+                },
+                .s_for_of s_fo => {
+                    replaceSuperCallsInStmt(&s_fo.init, super_ref, p);
+                    replaceSuperCallsInExpr(&s_fo.value, super_ref, p);
+                    replaceSuperCallsInStmt(&s_fo.body, super_ref, p);
+                },
+                .s_while s_w => {
+                    replaceSuperCallsInExpr(&s_w.test_, super_ref, p);
+                    replaceSuperCallsInStmt(&s_w.body, super_ref, p);
+                },
+                .s_do_while s_dw => {
+                    replaceSuperCallsInStmt(&s_dw.body, super_ref, p);
+                    replaceSuperCallsInExpr(&s_dw.test_, super_ref, p);
+                },
+                .s_with s_wi => {
+                    replaceSuperCallsInExpr(&s_wi.value, super_ref, p);
+                    replaceSuperCallsInStmt(&s_wi.body, super_ref, p);
+                },
+                .s_label s_lb => replaceSuperCallsInStmt(&s_lb.stmt, super_ref, p),
+                .s_return s_ret => {
+                    if (s_ret.value != null) replaceSuperCallsInExpr(&s_ret.value.?, super_ref, p);
+                },
+                .s_throw s_th => replaceSuperCallsInExpr(&s_th.value, super_ref, p),
+                .s_local s_loc => {
+                    let i: usize = 0;
+                    while (i < s_loc.decls.len) : (i += 1) {
+                        const decl = &s_loc.decls.ptr[i];
+                        if (decl.value != null) replaceSuperCallsInExpr(&decl.value.?, super_ref, p);
+                    }
+                },
+                .s_try s_try => {
+                    replaceSuperCallsInStmts(s_try.body, super_ref, p);
+                    if (s_try.catch_ != null) replaceSuperCallsInStmts(s_try.catch_.?.body, super_ref, p);
+                    if (s_try.finally != null) replaceSuperCallsInStmts(s_try.finally.?.stmts, super_ref, p);
+                },
+                .s_switch s_sw => {
+                    replaceSuperCallsInExpr(&s_sw.test_, super_ref, p);
+                    let i: usize = 0;
+                    while (i < s_sw.cases.len) : (i += 1) {
+                        if (s_sw.cases[i].value != null) replaceSuperCallsInExpr(&s_sw.cases[i].value.?, super_ref, p);
+                        replaceSuperCallsInStmts(s_sw.cases[i].body, super_ref, p);
+                    }
+                },
+                else => {},
+            }
+        }
+
+        static fn replaceSuperCallsInStmts(stmts: []Stmt, super_ref: Ref, p: *P) {
+            let i: usize = 0;
+            while (i < stmts.len) : (i += 1) {
+                replaceSuperCallsInStmt(&stmts[i], super_ref, p);
+            }
+        }
+
         static fn lowerClass(
             p: *P,
             stmtorexpr: js_ast.StmtOrExpr,
@@ -5606,8 +5948,9 @@ pub fn NewParser_(
 
                         // TODO: prop.kind == .declare and prop.value == null
 
+                        const is_moved_field = prop.kind != .class_static_block && prop.kind != .auto_accessor && !prop.flags.contains(.is_method) && prop.key != null && prop.key.?.data != .e_private_identifier && prop.ts_decorators.len > 0;
                         let hoisted_key_ref: Ref? = null;
-                        if (prop.ts_decorators.len > 0 && prop.flags.contains(.is_computed)) {
+                        if ((prop.ts_decorators.len > 0 || prop.kind == .auto_accessor) && prop.flags.contains(.is_computed)) {
                             const orig_key = prop.key.?;
                             const is_simple_const = switch (orig_key.data) {
                                 .e_string, .e_number, .e_big_int, .e_boolean, .e_null, .e_undefined => true,
@@ -5620,8 +5963,11 @@ pub fn NewParser_(
                                 p.recordDeclaredSymbol(key_ref) catch unreachable;
                                 bun.handleOom(p.current_scope.generated.append(p.allocator, key_ref));
                                 let key_decls = ListManaged(G.Decl).initCapacity(p.allocator, 1) catch unreachable;
-                                key_decls.appendAssumeCapacity(G.Decl{ binding: p.b(B.Identifier{ @"ref": key_ref }, orig_key.loc) });
-                                key_var_stmts.append(p.s(S.Local{ kind: .k_var, decls: Decl.List.moveFromList(&key_decls) }, orig_key.loc)) catch unreachable;
+                                key_decls.appendAssumeCapacity(G.Decl{
+                                    binding: p.b(B.Identifier{ @"ref": key_ref }, orig_key.loc),
+                                    value: if (is_moved_field) orig_key else null,
+                                });
+                                key_var_stmts.append(p.s(S.Local{ kind: .k_let, decls: Decl.List.moveFromList(&key_decls) }, orig_key.loc)) catch unreachable;
                                 hoisted_key_ref = key_ref;
                             }
                         }
@@ -5634,9 +5980,7 @@ pub fn NewParser_(
                                 descriptor_key = p.newExpr(E.Identifier{ @"ref": key_ref }, loc);
                             }
 
-                            // TODO: when we have the `accessor` modifier, add `and !prop.flags.contains(.has_accessor_modifier)` to
-                            // the if statement.
-                            const descriptor_kind: Expr = if (!prop.flags.contains(.is_method))
+                            const descriptor_kind: Expr = if (!prop.flags.contains(.is_method) && prop.kind != .auto_accessor)
                                 p.newExpr(std.mem.zeroes(E.Undefined), loc)
                             else
                                 p.newExpr(std.mem.zeroes(E.Null), loc);
@@ -5755,17 +6099,9 @@ pub fn NewParser_(
                             }
                         }
 
-                        if (prop.kind != .class_static_block && !prop.flags.contains(.is_method) && prop.key.?.data != .e_private_identifier && prop.ts_decorators.len > 0) {
+                        if (is_moved_field) {
                             // remove decorated fields without initializers to avoid assigning undefined.
                             if (prop.kind == .declare || prop.kind == .abstract || prop.initializer == null) {
-                                if (key_ref := hoisted_key_ref) {
-                                    const orig_key = prop.key.?;
-                                    p.recordUsage(key_ref);
-                                    static_members.append(Stmt.assign(
-                                        p.newExpr(E.Identifier{ @"ref": key_ref }, orig_key.loc),
-                                        orig_key,
-                                    )) catch unreachable;
-                                }
                                 continue;
                             }
                             const initializer = prop.initializer.?;
@@ -5787,11 +6123,6 @@ pub fn NewParser_(
                                 }, prop_key.loc);
                             } else if (key_ref := hoisted_key_ref) {
                                 p.recordUsage(key_ref);
-                                p.recordUsage(key_ref);
-                                static_members.append(Stmt.assign(
-                                    p.newExpr(E.Identifier{ @"ref": key_ref }, prop_key.loc),
-                                    prop_key,
-                                )) catch unreachable;
                                 target = p.newExpr(E.Index{
                                     target: target,
                                     index: p.newExpr(E.Identifier{ @"ref": key_ref }, prop_key.loc),
@@ -5809,6 +6140,111 @@ pub fn NewParser_(
                             } else {
                                 instance_members.append(Stmt.assign(target, initializer)) catch unreachable;
                             }
+                            continue;
+                        }
+
+                        if (prop.kind == .auto_accessor) {
+                            if (prop.key != null && prop.key.?.data == .e_private_identifier) {
+                                prop.kind = .normal;
+                                prop.ts_decorators = {};
+                                class_properties.append(prop) catch unreachable;
+                                continue;
+                            }
+                            const acc_loc = if (k := prop.key) k.loc else stmt.loc;
+                            const is_static_acc = prop.flags.contains(.is_static);
+                            const priv_kind: Symbol.Kind = if (is_static_acc) .private_static_field else .private_field;
+                            const priv_name = std.fmt.allocPrint(p.allocator, "#_acc{d}", .{class_properties.items.len}) catch unreachable;
+                            const priv_ref = p.newSymbol(priv_kind, priv_name) catch unreachable;
+                            p.recordDeclaredSymbol(priv_ref) catch unreachable;
+
+                            class_properties.append(G.Property{
+                                key: p.newExpr(E.PrivateIdentifier{ @"ref": priv_ref }, acc_loc),
+                                initializer: prop.initializer,
+                                kind: .normal,
+                                flags: if (is_static_acc) Flags.Property.init({ is_static: true }) else Flags.Property.init({}),
+                            }) catch unreachable;
+
+                            let getter_key = prop.key.?;
+                            let setter_key = prop.key.?;
+                            if (key_ref := hoisted_key_ref) {
+                                const orig_key = prop.key.?;
+                                let captured_key = orig_key;
+                                if (refl_res := p.findSymbol(orig_key.loc, "Reflect") catch null) {
+                                    if (p.symbols.items[refl_res.ref.innerIndex()].kind == .unbound) {
+                                        let hprops = bun.handleOom(p.allocator.alloc(G.Property, 1));
+                                        hprops[0] = {
+                                            key: orig_key,
+                                            value: p.newExpr(E.Number{ value: 0 }, orig_key.loc),
+                                            flags: Flags.Property.init({ is_computed: true }),
+                                        };
+                                        const holder = p.newExpr(E.Object{ properties: G.Property.List.fromOwnedSlice(hprops) }, orig_key.loc);
+                                        let hargs = bun.handleOom(p.allocator.alloc(Expr, 1));
+                                        hargs[0] = holder;
+                                        const own_keys = p.newExpr(E.Call{
+                                            target: p.newExpr(E.Dot{
+                                                target: p.newExpr(E.Identifier{ @"ref": refl_res.ref }, orig_key.loc),
+                                                name: "ownKeys",
+                                                name_loc: orig_key.loc,
+                                            }, orig_key.loc),
+                                            args: ExprNodeList.fromOwnedSlice(hargs),
+                                        }, orig_key.loc);
+                                        captured_key = p.newExpr(E.Index{ target: own_keys, index: p.newExpr(E.Number{ value: 0 }, orig_key.loc) }, orig_key.loc);
+                                    }
+                                }
+                                p.recordUsage(key_ref);
+                                getter_key = p.newExpr(E.Binary{
+                                    op: .bin_assign,
+                                    left: p.newExpr(E.Identifier{ @"ref": key_ref }, orig_key.loc),
+                                    right: captured_key,
+                                }, orig_key.loc);
+                                p.recordUsage(key_ref);
+                                setter_key = p.newExpr(E.Identifier{ @"ref": key_ref }, orig_key.loc);
+                            }
+
+                            p.recordUsage(priv_ref);
+                            let get_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
+                            get_stmts[0] = p.s(S.Return{
+                                value: p.newExpr(E.Index{
+                                    target: p.newExpr(E.This{}, acc_loc),
+                                    index: p.newExpr(E.PrivateIdentifier{ @"ref": priv_ref }, acc_loc),
+                                }, acc_loc),
+                            }, acc_loc);
+                            let acc_flags = prop.flags;
+                            acc_flags.insert(.is_method);
+                            class_properties.append(G.Property{
+                                key: getter_key,
+                                value: p.newExpr(E.Function{ func: G.Fn{
+                                    body: { loc: acc_loc, stmts: get_stmts },
+                                } }, acc_loc),
+                                kind: .get,
+                                flags: acc_flags,
+                            }) catch unreachable;
+
+                            const val_ref = p.newSymbol(.other, "_val") catch unreachable;
+                            bun.handleOom(p.current_scope.generated.append(p.allocator, val_ref));
+                            p.recordUsage(priv_ref);
+                            p.recordUsage(val_ref);
+                            let set_args = bun.handleOom(p.allocator.alloc(G.Arg, 1));
+                            set_args[0] = { binding: p.b(B.Identifier{ @"ref": val_ref }, acc_loc) };
+                            let set_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1));
+                            set_stmts[0] = p.s(S.SExpr{
+                                value: Expr.assign(
+                                    p.newExpr(E.Index{
+                                        target: p.newExpr(E.This{}, acc_loc),
+                                        index: p.newExpr(E.PrivateIdentifier{ @"ref": priv_ref }, acc_loc),
+                                    }, acc_loc),
+                                    p.newExpr(E.Identifier{ @"ref": val_ref }, acc_loc),
+                                ),
+                            }, acc_loc);
+                            class_properties.append(G.Property{
+                                key: setter_key,
+                                value: p.newExpr(E.Function{ func: G.Fn{
+                                    args: set_args,
+                                    body: { loc: acc_loc, stmts: set_stmts },
+                                } }, acc_loc),
+                                kind: .set,
+                                flags: acc_flags,
+                            }) catch unreachable;
                             continue;
                         }
 
@@ -5860,23 +6296,75 @@ pub fn NewParser_(
                             cls.properties = properties.items;
                         } else {
                             let constructor_stmts = ListManaged(Stmt).fromOwnedSlice(p.allocator, constructor_function.?.func.body.stmts);
-                            // statements coming from cls body inserted after super call or beginning of constructor.
+                            const super_call_count = countSuperCallsInStmts(constructor_stmts.items);
                             let super_index: usize? = null;
-                            let index: usize = 0;
-                            while (index < constructor_stmts.items.len) : (index += 1) {
-                                const item = constructor_stmts.items[index];
-                                if (item.data != .s_expr || item.data.s_expr.value.data != .e_call || item.data.s_expr.value.data.e_call.target.data != .e_super) continue;
-                                super_index = index;
-                                break;
+                            if (super_call_count == 1) {
+                                let index: usize = 0;
+                                while (index < constructor_stmts.items.len) : (index += 1) {
+                                    const item = constructor_stmts.items[index];
+                                    if (item.data != .s_expr || item.data.s_expr.value.data != .e_call || item.data.s_expr.value.data.e_call.target.data != .e_super) continue;
+                                    super_index = index;
+                                    break;
+                                }
                             }
 
-                            let i: usize = 0;
-                            if (j := super_index) {
-                                i = j + 1;
-                            } else {
+                            if (super_call_count == 0) {
+                                let i: usize = 0;
                                 while (i < constructor_stmts.items.len && constructor_stmts.items[i].data == .s_directive) : (i += 1) {}
+                                constructor_stmts.insertSlice(i, instance_members.items) catch unreachable;
+                            } else if (j := super_index) {
+                                constructor_stmts.insertSlice(j + 1, instance_members.items) catch unreachable;
+                            } else {
+                                const ctor_loc = constructor_function.?.func.body.loc;
+                                const super_ref = p.newSymbol(.other, "__super") catch unreachable;
+                                p.recordDeclaredSymbol(super_ref) catch unreachable;
+                                bun.handleOom(p.current_scope.generated.append(p.allocator, super_ref));
+
+                                const args_ref = p.newSymbol(.other, "__args") catch unreachable;
+                                p.recordDeclaredSymbol(args_ref) catch unreachable;
+                                bun.handleOom(p.current_scope.generated.append(p.allocator, args_ref));
+                                p.recordUsage(args_ref);
+
+                                replaceSuperCallsInStmts(constructor_stmts.items, super_ref, p);
+
+                                let shim_stmts = ListManaged(Stmt).initCapacity(p.allocator, instance_members.items.len + 2) catch unreachable;
+                                const super_target = p.newExpr(std.mem.zeroes(E.Super), ctor_loc);
+                                const spread_args = p.newExpr(E.Spread{ value: Expr.initIdentifier(args_ref, ctor_loc) }, ctor_loc);
+                                const super_call_args = bun.handleOom(ExprNodeList.initOne(p.allocator, spread_args));
+                                shim_stmts.appendAssumeCapacity(p.s(S.SExpr{
+                                    value: p.newExpr(E.Call{ target: super_target, args: super_call_args }, ctor_loc),
+                                }, ctor_loc));
+                                shim_stmts.appendSliceAssumeCapacity(instance_members.items);
+                                shim_stmts.appendAssumeCapacity(p.s(S.Return{
+                                    value: p.newExpr(std.mem.zeroes(E.This), ctor_loc),
+                                }, ctor_loc));
+
+                                let shim_args = bun.handleOom(p.allocator.alloc(G.Arg, 1));
+                                shim_args[0] = G.Arg{ binding: p.b(B.Identifier{ @"ref": args_ref }, ctor_loc) };
+
+                                const shim_arrow = p.newExpr(E.Arrow{
+                                    args: shim_args,
+                                    has_rest_arg: true,
+                                    body: {
+                                        loc: ctor_loc,
+                                        stmts: shim_stmts.items,
+                                    },
+                                }, ctor_loc);
+
+                                let shim_decls = ListManaged(G.Decl).initCapacity(p.allocator, 1) catch unreachable;
+                                shim_decls.appendAssumeCapacity(G.Decl{
+                                    binding: p.b(B.Identifier{ @"ref": super_ref }, ctor_loc),
+                                    value: shim_arrow,
+                                });
+                                const shim_local = p.s(S.Local{
+                                    kind: .k_var,
+                                    decls: Decl.List.moveFromList(&shim_decls),
+                                }, ctor_loc);
+
+                                let i: usize = 0;
+                                while (i < constructor_stmts.items.len && constructor_stmts.items[i].data == .s_directive) : (i += 1) {}
+                                constructor_stmts.insert(i, shim_local) catch unreachable;
                             }
-                            constructor_stmts.insertSlice(i, instance_members.items) catch unreachable;
 
                             constructor_function.?.func.body.stmts = constructor_stmts.items;
                         }
@@ -6656,6 +7144,277 @@ pub fn NewParser_(
         }
 
 
+        static fn isImportMetaGlobTarget(unused_p: *P, target: Expr): bool {
+            if (dot := target.data.@"as"(.e_dot)) {
+                return dot.target.data == .e_import_meta && strings.eqlComptime(dot.name, "glob");
+            }
+            return false;
+        }
+
+        static fn isObjectKeysTarget(p: *P, target: Expr): bool {
+            if (dot := target.data.@"as"(.e_dot)) {
+                if (!strings.eqlComptime(dot.name, "keys")) return false;
+                if (ident := dot.target.data.@"as"(.e_identifier)) {
+                    const sym = p.symbols.items[ident.@"ref".innerIndex()];
+                    return sym.kind == .unbound && strings.eqlComptime(sym.original_name, "Object");
+                }
+            }
+            return false;
+        }
+
+        static fn imgIsPathSep(ch: u8): bool { return ch == '/' || ch == '\\'; }
+
+        static fn imgPathDirname(path: []const u8): []const u8 {
+            if (path.len == 0) return "/";
+            let end = path.len;
+            while (end > 1 && imgIsPathSep(path[end - 1])) : (end -= 1) {}
+            let i = end;
+            while (i > 0) {
+                i -= 1;
+                if (imgIsPathSep(path[i])) return if (i == 0) path[0..1] else path[0..i];
+            }
+            return ".";
+        }
+
+        static fn imgNormalizeAbs(allocator: Allocator, base_dir: []const u8, rel: []const u8): []const u8 {
+            let joined = List(u8){};
+            defer joined.deinit(allocator);
+            if (rel.len > 0 && imgIsPathSep(rel[0])) {
+                joined.appendSlice(allocator, rel) catch unreachable;
+            } else {
+                joined.appendSlice(allocator, base_dir) catch unreachable;
+                if (base_dir.len > 0 && !imgIsPathSep(base_dir[base_dir.len - 1])) joined.append(allocator, '/') catch unreachable;
+                joined.appendSlice(allocator, rel) catch unreachable;
+            }
+            let segs = List([]const u8){};
+            defer segs.deinit(allocator);
+            const raw = joined.items;
+            let i: usize = 0;
+            while (i < raw.len) {
+                while (i < raw.len && imgIsPathSep(raw[i])) : (i += 1) {}
+                const start = i;
+                while (i < raw.len && !imgIsPathSep(raw[i])) : (i += 1) {}
+                if (i == start) break;
+                const seg = raw[start..i];
+                if (strings.eqlComptime(seg, ".")) continue;
+                if (strings.eqlComptime(seg, "..")) { if (segs.items.len > 0) segs.items.len -= 1; continue; }
+                segs.append(allocator, seg) catch unreachable;
+            }
+            let out = List(u8){};
+            out.append(allocator, '/') catch unreachable;
+            let idx: usize = 0;
+            for (seg of segs.items) {
+                if (idx > 0) out.append(allocator, '/') catch unreachable;
+                out.appendSlice(allocator, seg) catch unreachable;
+                idx += 1;
+            }
+            return out.toOwnedSlice(allocator) catch unreachable;
+        }
+
+        static fn imgRelativeSpecifier(allocator: Allocator, from_dir: []const u8, to_file: []const u8): []const u8 {
+            const from_norm = imgNormalizeAbs(allocator, from_dir, "");
+            const to_norm = imgNormalizeAbs(allocator, to_file, "");
+            let fsegs = List([]const u8){};
+            defer fsegs.deinit(allocator);
+            let tsegs = List([]const u8){};
+            defer tsegs.deinit(allocator);
+            let i: usize = 0;
+            while (i < from_norm.len) {
+                while (i < from_norm.len && from_norm[i] == '/') : (i += 1) {}
+                const start = i;
+                while (i < from_norm.len && from_norm[i] != '/') : (i += 1) {}
+                if (i > start) fsegs.append(allocator, from_norm[start..i]) catch unreachable;
+            }
+            i = 0;
+            while (i < to_norm.len) {
+                while (i < to_norm.len && to_norm[i] == '/') : (i += 1) {}
+                const start = i;
+                while (i < to_norm.len && to_norm[i] != '/') : (i += 1) {}
+                if (i > start) tsegs.append(allocator, to_norm[start..i]) catch unreachable;
+            }
+            let common: usize = 0;
+            while (common < fsegs.items.len && common < tsegs.items.len && bun.strings.eql(fsegs.items[common], tsegs.items[common])) : (common += 1) {}
+            let out = List(u8){};
+            const ups = fsegs.items.len - common;
+            if (ups == 0) {
+                out.appendSlice(allocator, "./") catch unreachable;
+            } else {
+                let u: usize = 0;
+                while (u < ups) : (u += 1) { if (u > 0) out.append(allocator, '/') catch unreachable; out.appendSlice(allocator, "..") catch unreachable; }
+                if (common < tsegs.items.len) out.append(allocator, '/') catch unreachable;
+            }
+            let j = common;
+            while (j < tsegs.items.len) : (j += 1) { if (j > common) out.append(allocator, '/') catch unreachable; out.appendSlice(allocator, tsegs.items[j]) catch unreachable; }
+            return out.toOwnedSlice(allocator) catch unreachable;
+        }
+
+        static fn imgHasSegmentPrefix(path: []const u8, ch: u8): bool {
+            let i: usize = 0;
+            while (i < path.len) : (i += 1) {
+                if ((i == 0 || path[i - 1] == '/') && path[i] == ch) return true;
+            }
+            return false;
+        }
+
+        static fn imgHasNodeModules(path: []const u8): bool { return bun.strings.indexOf(path, "/node_modules/") != null; }
+
+        static fn imgStringFromExpr(p: *P, e: Expr): ([]const u8)? {
+            if (str := e.data.@"as"(.e_string)) return str.slice(p.allocator);
+            if (tpl := e.data.@"as"(.e_template)) { if (tpl.parts.len == 0) return tpl.head.slice(p.allocator); }
+            return null;
+        }
+
+        static fn imgBoolFromExpr(e: Expr): bool? {
+            if (bv := e.data.@"as"(.e_boolean)) return bv.value;
+            if (u := e.data.@"as"(.e_unary)) { if (u.op == .un_not) { if (n := u.value.data.@"as"(.e_number)) return n.value == 0; } }
+            return null;
+        }
+
+        static fn imgGlobMatch(pat: []const u8, txt: []const u8): bool {
+            let pi: usize = 0; let ti: usize = 0; let star_pi: usize? = null; let star_ti: usize = 0;
+            while (ti < txt.len) {
+                if (pi < pat.len && (pat[pi] == '?' || pat[pi] == txt[ti])) { pi += 1; ti += 1; }
+                else if (pi < pat.len && pat[pi] == '*') { star_pi = pi; star_ti = ti; pi += 1; }
+                else if (sp := star_pi) { pi = sp + 1; star_ti += 1; ti = star_ti; }
+                else return false;
+            }
+            while (pi < pat.len && pat[pi] == '*') : (pi += 1) {}
+            return pi == pat.len;
+        }
+
+        static fn imgLessThan(unused_ctx: void, lhs: []const u8, rhs: []const u8): bool { return std.mem.order(u8, lhs, rhs) == .lt; }
+
+        static fn maybeReplaceImportMetaGlobCall(p: *P, e_: *E.Call, loc: logger.Loc, only_keys: bool): Expr? {
+            if (!p.isImportMetaGlobTarget(e_.target)) return null;
+            if (p.is_control_flow_dead) return p.newExpr(E.Object{ is_single_line: true }, loc);
+            if (e_.args.len == 0 || e_.args.len > 2) return null;
+
+            const new_use: u8 = if (only_keys) 1 else 2;
+            if (new_use > p.import_meta_glob_use) p.import_meta_glob_use = new_use;
+
+            let positives = List([]const u8){}; defer positives.deinit(p.allocator);
+            let negatives = List([]const u8){}; defer negatives.deinit(p.allocator);
+            const arg0 = e_.args.slice()[0];
+            if (raw0 := p.imgStringFromExpr(arg0)) {
+                if (raw0.len > 0 && raw0[0] == '!') negatives.append(p.allocator, raw0[1..]) catch unreachable
+                else positives.append(p.allocator, raw0) catch unreachable;
+            } else if (arr := arg0.data.@"as"(.e_array)) {
+                for (item of arr.items.slice()) {
+                    if (item.data == .e_missing) continue;
+                    const raw_i = p.imgStringFromExpr(item) ?? return null;
+                    if (raw_i.len > 0 && raw_i[0] == '!') negatives.append(p.allocator, raw_i[1..]) catch unreachable
+                    else positives.append(p.allocator, raw_i) catch unreachable;
+                }
+            } else return null;
+
+            let eager = false; let exhaustive = false; let import_name: []const u8 = "";
+            let base_opt: ([]const u8)? = null; let query_suffix: []const u8 = "";
+            if (e_.args.len == 2) {
+                const obj = e_.args.slice()[1].data.@"as"(.e_object) ?? return null;
+                for (prop of obj.properties.slice()) {
+                    if (prop.kind != .normal) return null;
+                    const k = p.imgStringFromExpr(prop.key) ?? return null;
+                    const v = prop.value orelse return null;
+                    if (strings.eqlComptime(k, "eager")) { eager = imgBoolFromExpr(v) ?? return null; }
+                    else if (strings.eqlComptime(k, "exhaustive")) { exhaustive = imgBoolFromExpr(v) ?? return null; }
+                    else if (strings.eqlComptime(k, "import")) { import_name = p.imgStringFromExpr(v) ?? return null; }
+                    else if (strings.eqlComptime(k, "base")) { base_opt = p.imgStringFromExpr(v) ?? return null; }
+                    else if (strings.eqlComptime(k, "query")) {
+                        if (qs := p.imgStringFromExpr(v)) {
+                            query_suffix = if (qs.len > 0 && qs[0] != '?') bun.handleOom(std.fmt.allocPrint(p.allocator, "?{s}", .{qs})) else qs;
+                        }
+                    } else if (strings.eqlComptime(k, "caseSensitive")) { * = imgBoolFromExpr(v) ?? return null; }
+                }
+            }
+            if (positives.items.len == 0) return p.newExpr(E.Object{ is_single_line: true }, loc);
+
+            const source_dir = imgPathDirname(p.source.path.text);
+            const key_base_dir = if (bv := base_opt) (if (bv.len > 0) imgNormalizeAbs(p.allocator, source_dir, bv) else source_dir) else source_dir;
+            let matched = List([]const u8){}; defer matched.deinit(p.allocator);
+            let walk_arena = std.heap.ArenaAllocator.init(p.allocator); defer walk_arena.deinit();
+
+            for (raw_pat of positives.items) {
+                if (raw_pat.len == 0) continue;
+                const walk_root = if (raw_pat[0] == '/') "/" else source_dir;
+                const walker_pat = if (raw_pat[0] == '/') raw_pat[1..] else raw_pat;
+                const allow_dot = exhaustive || imgHasSegmentPrefix(walker_pat, '.');
+                const allow_nm = exhaustive || bun.strings.indexOf(walker_pat, "node_modules") != null;
+                let walker = bun.glob.BunGlobWalker{};
+                const init_res = walker.initWithCwd(&walk_arena, walker_pat, walk_root, allow_dot, false, false, false, true) catch continue;
+                if (init_res == .err) continue;
+                const walk_res = walker.walk() catch continue;
+                if (walk_res == .err) continue;
+                for (entry_key of walker.matchedPaths.keys()) {
+                    const rel_match = entry_key.toUTF8(p.allocator).slice();
+                    const abs_match = imgNormalizeAbs(p.allocator, walk_root, rel_match);
+                    if (!allow_nm && imgHasNodeModules(abs_match)) continue;
+                    let excluded = false;
+                    for (neg of negatives.items) {
+                        const neg_abs = imgNormalizeAbs(p.allocator, source_dir, neg);
+                        if (imgGlobMatch(neg_abs, abs_match) || imgGlobMatch(neg, rel_match)) { excluded = true; break; }
+                    }
+                    if (!excluded) matched.append(p.allocator, abs_match) catch unreachable;
+                }
+            }
+
+            if (matched.items.len > 1) {
+                const empty_sort_ctx: void = undefined;
+                std.mem.sort([]const u8, matched.items, empty_sort_ctx, imgLessThan);
+                let out_len: usize = 1; let si: usize = 1;
+                while (si < matched.items.len) : (si += 1) {
+                    if (!bun.strings.eql(matched.items[si], matched.items[out_len - 1])) { matched.items[out_len] = matched.items[si]; out_len += 1; }
+                }
+                matched.items.len = out_len;
+            }
+
+            let props = bun.handleOom(p.allocator.alloc(G.Property, matched.items.len));
+            let pi: usize = 0;
+            for (abs_path of matched.items) {
+                const key_expr = p.newExpr(E.String{ data: imgRelativeSpecifier(p.allocator, key_base_dir, abs_path) }, loc);
+                let val_expr: Expr = undefined;
+                if (only_keys) {
+                    val_expr = p.newExpr(E.Number{ value: 0 }, loc);
+                } else {
+                    const base_spec = imgRelativeSpecifier(p.allocator, source_dir, abs_path);
+                    const spec = if (query_suffix.len > 0) bun.handleOom(std.fmt.allocPrint(p.allocator, "{s}{s}", .{ base_spec, query_suffix })) else base_spec;
+                    if (eager) {
+                        const record_idx = p.addImportRecord(.stmt, loc, spec);
+                        const sym_ref = bun.handleOom(p.newSymbol(.import, bun.handleOom(std.fmt.allocPrint(p.allocator, "__glob_{d}_{d}", .{ record_idx, pi }))));
+                        const use_ns = import_name.len == 0 || strings.eqlComptime(import_name, "*");
+                        let imp_stmt: Stmt = undefined;
+                        if (use_ns) {
+                            imp_stmt = p.s(S.Import{ namespace_ref: sym_ref, items: [], import_record_index: record_idx, is_single_line: true }, loc);
+                        } else {
+                            let citems = bun.handleOom(p.allocator.alloc(js_ast.ClauseItem, 1));
+                            citems[0] = js_ast.ClauseItem{ alias: import_name, alias_loc: loc, name: js_ast.LocRef{ loc: loc, @"ref": sym_ref } };
+                            imp_stmt = p.s(S.Import{ namespace_ref: Ref.None, items: citems, import_record_index: record_idx, is_single_line: true }, loc);
+                        }
+                        p.import_meta_glob_imports.append(p.allocator, imp_stmt) catch unreachable;
+                        p.import_meta_glob_eager_calls.append(p.allocator, record_idx) catch unreachable;
+                        p.recordUsage(sym_ref);
+                        val_expr = p.newExpr(E.ImportIdentifier{ @"ref": sym_ref, was_originally_identifier: true }, loc);
+                    } else {
+                        const record_idx = p.addImportRecord(.dynamic, loc, spec);
+                        p.import_records_for_current_part.append(p.allocator, record_idx) catch unreachable;
+                        let imp_call = p.newExpr(E.Import{ expr: p.newExpr(E.String{ data: spec }, loc), import_record_index: record_idx }, loc);
+                        if (import_name.len > 0 && !strings.eqlComptime(import_name, "*")) {
+                            const m_ref = bun.handleOom(p.newSymbol(.other, "m"));
+                            const access = p.newExpr(E.Index{ target: p.newExpr(E.Identifier{ @"ref": m_ref }, loc), index: p.newExpr(E.String{ data: import_name }, loc) }, loc);
+                            let r_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1)); r_stmts[0] = p.s(S.Return{ value: access }, loc);
+                            let m_args = bun.handleOom(p.allocator.alloc(G.Arg, 1)); m_args[0] = G.Arg{ binding: p.b(B.Identifier{ @"ref": m_ref }, loc) };
+                            let then_args = bun.handleOom(p.allocator.alloc(Expr, 1)); then_args[0] = p.newExpr(E.Arrow{ args: m_args, body: { loc: loc, stmts: r_stmts }, is_single_line: true }, loc);
+                            imp_call = p.newExpr(E.Call{ target: p.newExpr(E.Dot{ target: imp_call, name: "then", name_loc: loc }, loc), args: ExprNodeList.fromOwnedSlice(then_args) }, loc);
+                        }
+                        let a_stmts = bun.handleOom(p.allocator.alloc(Stmt, 1)); a_stmts[0] = p.s(S.Return{ value: imp_call }, loc);
+                        val_expr = p.newExpr(E.Arrow{ args: [], body: { loc: loc, stmts: a_stmts }, is_single_line: true }, loc);
+                    }
+                }
+                props[pi] = G.Property{ key: key_expr, value: val_expr, flags: Flags.Property.init({}) };
+                pi += 1;
+            }
+            return p.newExpr(E.Object{ properties: G.Property.List.fromOwnedSlice(props), is_single_line: false }, loc);
+        }
+
         static fn handleReactRefreshRegister(p: *P, stmts: *ListManaged(Stmt), original_name: []const u8, sym_ref: Ref, export_kind: ReactRefreshExportKind)! {
             bun.assert(p.options.features.react_fast_refresh);
             bun.assert(p.current_scope == p.module_scope);
@@ -6891,8 +7650,10 @@ pub fn NewParser_(
             exports_kind: js_ast.ExportsKind,
             wrap_mode: WrapMode,
             hashbang: []const u8,
+            directives_: []const Stmt,
         ): js_ast.Ast! {
             const allocator = p.allocator;
+            let directives = directives_;
 
             if (p.module_scope.contains_direct_eval && (wrap_mode != .none || !p.options.bundle || exports_kind == .cjs)) {
                 let iter = p.module_scope.members.iterator();
@@ -7015,6 +7776,36 @@ pub fn NewParser_(
                 }
             }
 
+            // Finalize `import.meta.glob()` before wrap_mode determination.
+            if (p.import_meta_glob_imports.items.len > 0) {
+                const glob_stmts = p.import_meta_glob_imports.toOwnedSlice(allocator) catch unreachable;
+                let glob_records = List(u32){};
+                let glob_decls = List(js_ast.DeclaredSymbol){};
+                for (gs of glob_stmts) {
+                    if (gs.data == .s_import) {
+                        const imp = gs.data.s_import;
+                        glob_records.append(allocator, imp.import_record_index) catch unreachable;
+                        if (imp.namespace_ref.isValid()) {
+                            glob_decls.append(allocator, js_ast.DeclaredSymbol{ @"ref": imp.namespace_ref, is_top_level: true }) catch unreachable;
+                        }
+                        for (item of imp.items) {
+                            if (item_ref := item.name.@"ref") {
+                                glob_decls.append(allocator, js_ast.DeclaredSymbol{ @"ref": item_ref, is_top_level: true }) catch unreachable;
+                            }
+                        }
+                    }
+                }
+                parts.insert(0, js_ast.Part{
+                    stmts: glob_stmts,
+                    declared_symbols: js_ast.DeclaredSymbol.List.fromOwnedSlice(glob_decls.toOwnedSlice(allocator) catch unreachable),
+                    import_record_indices: bun.BabyList(u32).fromOwnedSlice(glob_records.toOwnedSlice(allocator) catch unreachable),
+                }) catch unreachable;
+                p.has_es_module_syntax = true;
+            }
+            if (p.import_meta_glob_eager_calls.items.len > 0) {
+                p.import_meta_glob_eager_calls.clearRetainingCapacity();
+            }
+
             if (wrap_mode == .bun_commonjs && !p.options.features.remove_cjs_module_wrapper) {
                 // This transforms the user's code into.
                 //
@@ -7036,30 +7827,22 @@ pub fn NewParser_(
                     args[5] = Arg{ binding: p.b(B.Identifier{ ref: p.import_meta_ref }, logger.Loc.Empty) };
                 }
 
-                let total_stmts_count: usize = 0;
+                // The prologue of the file is the prologue of the wrapper function.
+                let total_stmts_count: usize = directives.len;
                 for (part of parts.items) {
                     total_stmts_count += part.stmts.len;
                 }
 
-                const preserve_strict_mode = p.module_scope.strict_mode == .explicit_strict_mode &&
-                    !(parts.items.len > 0 &&
-                        parts.items[0].stmts.len > 0 &&
-                        parts.items[0].stmts[0].data == .s_directive &&
-                        strings.eqlComptime(parts.items[0].stmts[0].data.s_directive.value, "use strict"));
-
-                total_stmts_count += @as(usize, i32(@intFromBool(preserve_strict_mode)));
-
                 const stmts_to_copy = bun.handleOom(allocator.alloc(Stmt, total_stmts_count));
                 {
                     let remaining_stmts = stmts_to_copy;
-                    if (preserve_strict_mode) {
-                        remaining_stmts[0] = p.s(
-                            S.Directive{
-                                value: "use strict",
-                            },
-                            p.module_scope_directive_loc,
-                        );
-                        remaining_stmts = remaining_stmts[1..];
+                    if (directives.len > 0) {
+                        let d_i: usize = 0;
+                        while (d_i < directives.len) : (d_i += 1) {
+                            remaining_stmts[d_i] = directives[d_i];
+                        }
+                        remaining_stmts = remaining_stmts[directives.len..];
+                        directives = directives[0..0];
                     }
 
                     for (part of parts.items) {
@@ -7174,6 +7957,7 @@ pub fn NewParser_(
                 top_level_symbols_to_parts: top_level_symbols_to_parts,
                 char_freq: p.computeCharacterFrequency(),
                 directive: if (p.module_scope.strict_mode == .explicit_strict_mode) "use strict" else null,
+                directives: directives,
 
                 // Assign slots to symbols in nested scopes. This is some precomputation for
                 // the symbol renaming pass that will happen later in the linker. It's done

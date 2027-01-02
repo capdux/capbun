@@ -96,7 +96,7 @@ describe.concurrent.skipIf(!systemCC || !!unsupported)("compile/aot/load/native-
         "-shared",
         ...(isWindows ? [] : ["-fPIC"]),
         ...(process.platform === "darwin" ? ["-undefined", "dynamic_lookup"] : []),
-        "-I" + resolve(import.meta.dir, "../../../src/runtime/napi"),
+        "-I" + resolve(import.meta.dir, "../../../src/napi"),
         "-I" + resolve(import.meta.dir, "../../../packages"),
         "plugin.c",
         "-o",

@@ -44,44 +44,21 @@ pub struct WsStreamEngine {
         max_payload: u32,
         auto_pong: bool,
         skip_utf8_validation: bool,
-        has_deflate: bool,
-        deflate_params: deflate_mod.Params,
         owner: jsc.Strong,
         handlers: jsc.Strong,
     ): WsStreamEngine {
-        let comp: deflate_mod.Compressor? = null;
-        let decomp: deflate_mod.Decompressor? = null;
-        let deflate_enabled = false;
-        if (has_deflate) {
-            const comp_wb_raw = if (is_server) deflate_params.server_max_window_bits else deflate_params.client_max_window_bits;
-            const decomp_wb_raw = if (is_server) deflate_params.client_max_window_bits else deflate_params.server_max_window_bits;
-            const comp_nct = if (is_server) deflate_params.server_no_context_takeover != 0 else deflate_params.client_no_context_takeover != 0;
-            const decomp_nct = if (is_server) deflate_params.client_no_context_takeover != 0 else deflate_params.server_no_context_takeover != 0;
-
-            const comp_wb = std.math.clamp(comp_wb_raw, deflate_mod.MIN_RAW_DEFLATE_WINDOW_BITS, 15);
-            const decomp_wb = std.math.clamp(decomp_wb_raw, 8, 15);
-            const mem_level: u8 = if (comp_wb > 8) comp_wb - 7 else 1;
-            comp = deflate_mod.Compressor.init(comp_wb, mem_level, comp_nct);
-            if (inf := deflate_mod.RawInflater.init(decomp_wb)) {
-                decomp = deflate_mod.Decompressor{
-                    inflater: move inf,
-                    no_context_takeover: decomp_nct,
-                };
-                deflate_enabled = true;
-            }
-        }
         return WsStreamEngine{
             state: .Open,
             is_server: is_server,
             auto_pong: auto_pong,
             skip_utf8_validation: skip_utf8_validation,
-            has_deflate: deflate_enabled,
+            has_deflate: false,
             sent_close: false,
             max_payload: max_payload,
             buffered_amount: 0,
-            reader: reader_mod.Reader.init(allocator, deflate_enabled, is_server),
-            compressor: move comp,
-            decompressor: move decomp,
+            reader: reader_mod.Reader.init(allocator, false, is_server),
+            compressor: null,
+            decompressor: null,
             deflate_buf: deflate_mod.ByteBuf.init(),
             inflate_buf: deflate_mod.ByteBuf.init(),
             scratch_in: reader_mod.ByteBuf.init(allocator),
@@ -89,6 +66,80 @@ pub struct WsStreamEngine {
             owner: owner,
             handlers: handlers,
         };
+    }
+
+    /// Initializes zlib streams in place on the heap-pinned `WsStreamEngine` so `z_stream.state->strm == &stream`.
+    fn initDeflate(*_, deflate_params: deflate_mod.Params) {
+        const comp_wb_raw = if (_.is_server) deflate_params.server_max_window_bits else deflate_params.client_max_window_bits;
+        const decomp_wb_raw = if (_.is_server) deflate_params.client_max_window_bits else deflate_params.server_max_window_bits;
+        const comp_nct = if (_.is_server) deflate_params.server_no_context_takeover != 0 else deflate_params.client_no_context_takeover != 0;
+        const decomp_nct = if (_.is_server) deflate_params.client_no_context_takeover != 0 else deflate_params.server_no_context_takeover != 0;
+
+        const comp_wb = std.math.clamp(comp_wb_raw, deflate_mod.MIN_RAW_DEFLATE_WINDOW_BITS, 15);
+        // Raw inflate in zlib-ng requires windowBits in [9, 15]; 9-bit window reads 8-bit peer streams without error.
+        const decomp_wb = std.math.clamp(decomp_wb_raw, deflate_mod.MIN_RAW_DEFLATE_WINDOW_BITS, 15);
+        const mem_level: u8 = if (comp_wb > 8) comp_wb - 7 else 1;
+
+        _.compressor = deflate_mod.Compressor{
+            deflater: deflate_mod.RawDeflater{
+                stream: std.mem.zeroes(bun.zlib.z_stream),
+                initialized: false,
+            },
+            no_context_takeover: comp_nct,
+        };
+        let comp_ok = false;
+        if (_.compressor != null) {
+            if (_.compressor.?.deflater != null) {
+                const rc = unsafe {
+                    bun.zlib.deflateInit2_(
+                        &_.compressor.?.deflater.?.stream,
+                        -1,
+                        8,
+                        -@as(c_int, comp_wb),
+                        @as(c_int, mem_level),
+                        0,
+                        bun.zlib.zlibVersion(),
+                        @sizeOf(bun.zlib.z_stream),
+                    )
+                };
+                if (rc == .Ok) {
+                    _.compressor.?.deflater.?.initialized = true;
+                    comp_ok = true;
+                }
+            }
+        }
+        if (!comp_ok) {
+            _.compressor = null;
+        }
+
+        _.decompressor = deflate_mod.Decompressor{
+            inflater: deflate_mod.RawInflater{
+                stream: std.mem.zeroes(bun.zlib.z_stream),
+                initialized: false,
+            },
+            no_context_takeover: decomp_nct,
+        };
+        let decomp_ok = false;
+        if (_.decompressor != null) {
+            const rc = unsafe {
+                bun.zlib.inflateInit2_(
+                    &_.decompressor.?.inflater.stream,
+                    -@as(c_int, decomp_wb),
+                    bun.zlib.zlibVersion(),
+                    @sizeOf(bun.zlib.z_stream),
+                )
+            };
+            if (rc == .Ok) {
+                _.decompressor.?.inflater.initialized = true;
+                decomp_ok = true;
+            }
+        }
+        if (decomp_ok) {
+            _.has_deflate = true;
+            _.reader.enableCompression();
+        } else {
+            _.decompressor = null;
+        }
     }
 
     fn ownerValue(*_): jsc.JSValue {
@@ -320,8 +371,8 @@ pub struct WsStreamEngine {
                                     _.handleFailure(globalThis, reader_mod.Failure{ Text: undefined })?;
                                     failed = true;
                                 } else {
-                                    const js_str = bun.String.createUTF8ForJS(globalThis, payload)?;
-                                    const args: [3]jsc.JSValue = [ _.ownerValue(), js_str, jsc.JSValue.false ];
+                                    const js_buf = createBufferCopy(globalThis, payload)?;
+                                    const args: [3]jsc.JSValue = [ _.ownerValue(), js_buf, jsc.JSValue.false ];
                                     * = _.invokeHandler(globalThis, "message", args[0..3])?;
                                 }
                             } else {
@@ -524,11 +575,12 @@ pub fn createWebSocketOverStream(
         max_payload,
         auto_pong,
         skip_utf8,
-        has_deflate,
-        deflate_params,
         jsc.Strong.create(owner_val, globalThis),
         jsc.Strong.create(handlers_val, globalThis),
     ));
+    if (has_deflate) {
+        unsafe { engine_ptr.initDeflate(deflate_params); }
+    }
 
     const id = registerEngine(engine_ptr) ?? {
         unsafe {
@@ -630,6 +682,11 @@ pub fn sendFrame(
     let ok = false;
     if (data_val.isEmptyOrUndefinedOrNull()) {
         ok = unsafe { engine.encodeAndWriteFrame(globalThis, opcode, "", fin, compress)? };
+    } else if (blob := data_val.@"as"(jsc.WebCore.Blob)) {
+        if (blob.needsToReadFile()) {
+            return globalThis.throwInvalidArguments("Sending a file-backed Blob is not supported", .{});
+        }
+        ok = unsafe { engine.encodeAndWriteFrame(globalThis, opcode, blob.sharedView(), fin, compress)? };
     } else if (ab := data_val.asArrayBuffer(globalThis)) {
         ok = unsafe { engine.encodeAndWriteFrame(globalThis, opcode, ab.slice(), fin, compress)? };
     } else {

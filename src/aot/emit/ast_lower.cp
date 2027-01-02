@@ -7620,7 +7620,7 @@ pub const LoweredModule = struct {
                         return;
                     }
                     const src_obj = if (is_rel && !_.runs_tests)
-                        _.addDepAndEmitCall(re_spec, true)?
+                        _.addDepAndEmitCall(re_spec, false)?
                     else if (is_rel)
                         _.emitAwait(_.emitImportDynamic(_.emitString(re_spec)?, _.emitImportAttrOptions(re_imp_type)?)?)?
                     else
@@ -7803,7 +7803,7 @@ pub const LoweredModule = struct {
                     const mod_obj = if (_.runs_tests)
                         _.emitAwait(_.emitImportDynamic(_.emitString(spec)?, _.emitImportAttrOptions(imp_type)?)?)?
                     else
-                        _.addDepAndEmitCall(spec, true)?;
+                        _.addDepAndEmitCall(spec, false)?;
                     let ns_key = std.array_list.Managed(u8).init(_.allocator);
                     defer ns_key.deinit();
                     ns_key.appendSlice("__bun_aot_imp_")?;

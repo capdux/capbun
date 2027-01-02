@@ -216,7 +216,12 @@ pub fn Visit(
 
                 p.visitBinding(arg.binding, duplicate_args_check_ptr);
                 if (default := arg.default) {
+                    const prev_dcn = p.decorator_class_name;
+                    if (arg.binding.data == .b_identifier && default.data == .e_class && default.data.e_class.class_name == null && default.data.e_class.should_lower_standard_decorators) {
+                        p.decorator_class_name = p.loadNameFromRef(arg.binding.data.b_identifier.ref);
+                    }
                     arg.default = p.visitExpr(default);
+                    p.decorator_class_name = prev_dcn;
                 }
             }
         }
@@ -746,6 +751,15 @@ pub fn Visit(
                             }
                             property.value = p.maybeKeepExprSymbolName(p.visitExpr(val), name, was_anon);
                             p.decorator_class_name = prev_dcn;
+                        } else if (is_private && val.data == .e_class && val.data.e_class.class_name == null && val.data.e_class.should_lower_standard_decorators) {
+                            const prev_dcn = p.decorator_class_name;
+                            if (key := property.key) {
+                                if (key.data == .e_private_identifier) {
+                                    p.decorator_class_name = p.loadNameFromRef(key.data.e_private_identifier.ref);
+                                }
+                            }
+                            property.value = p.visitExpr(val);
+                            p.decorator_class_name = prev_dcn;
                         } else {
                             property.value = p.visitExpr(val);
                         }
@@ -766,6 +780,15 @@ pub fn Visit(
                                 p.decorator_class_name = name;
                             }
                             property.initializer = p.maybeKeepExprSymbolName(p.visitExpr(val), name, was_anon);
+                            p.decorator_class_name = prev_dcn2;
+                        } else if (is_private && val.data == .e_class && val.data.e_class.class_name == null && val.data.e_class.should_lower_standard_decorators) {
+                            const prev_dcn2 = p.decorator_class_name;
+                            if (key := property.key) {
+                                if (key.data == .e_private_identifier) {
+                                    p.decorator_class_name = p.loadNameFromRef(key.data.e_private_identifier.ref);
+                                }
+                            }
+                            property.initializer = p.visitExpr(val);
                             p.decorator_class_name = prev_dcn2;
                         } else {
                             property.initializer = p.visitExpr(val);
@@ -1696,8 +1719,9 @@ pub fn Visit(
                 output.append(stmt) catch unreachable;
             }
 
-            stmts.deinit();
-            stmts.* = output;
+            @memcpy(stmts.items[0..output.items.len], output.items);
+            stmts.items.len = output.items.len;
+            output.deinit();
         }
     };
 }

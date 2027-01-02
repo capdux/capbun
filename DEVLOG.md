@@ -3941,3 +3941,10 @@
 - `Scanner.cp` 移除 3 处残留 `bun.assert(fd != bun.invalid_fd)`，彻底解除临时目录子进程 `bun test` 在 `bun-debug` 下的 `reached unreachable code` 崩溃（`mock-hoist` 立即从 0→89 pass、`mock-fn` 842→851 pass）。
 - `BunBuiltinNames.h` 补齐 `macro(detail)` 解除全部 `ws/` 套件加载期 `SIGABRT`，`ws-server-compat-handshake` 即刻升至 164p/15f。
 - `src/aot/compile.cp` 修复 `scanRelativeImports` 跨注释误判 `.import`，解除 `test/aot/servers/` 全部 6 套件同源 `layout=4294967295` 内部错。
+
+## 2027-01-02 Wave 4+5 关键技术总结
+- **`ExpectDeferred.cpp` & `expect_deferred.cp`**：3 个 host 函数补 `extern "C"`；`Settled.of` 在 `.rejected` 分支补 `any_p.setHandled(vm)` 彻底闭环 `mock-fn.test.js` (854/0)。
+- **`dom_format.cp` / `expect.cp` / `diff_format.cp` / `jest.cp` / `bindings.cpp`**：接入 ICU `u_tolower`、`ConsoleObject.Formatter.dom_printer`、无副作用 `asymmetricMatchMethod` 与 `throwPrettyOrPropagate`，闭环 `dom-nodes.test.ts` (79/0)。
+- **`ImportMetaEnv.cpp` & `ViUtils.cpp`**：1:1 移植并接线 `vi.stubEnv`/`stubGlobal`/`unstubAllEnvs`/`unstubAllGlobals`，`import-meta-env.test.ts` 从 `0p/211f` 跃升至 `203p/8f`。
+- **`InternalSourceMap.cp` / `ParsedSourceMap.cp` / `CodeCoverage.cp`**：去 `@alignCast` 改为 `[]align(1)` 并加同行校验；上报并立即闭环 `cpc` 缺陷 `task-bun-20270102-ref-receiver-const-ptr`。
+- **`import.meta.glob()` Phase 1**：完成 `Parser.cp`/`P.cp`/`ParseTask.cp`/`visitExpr.cp` 接线（膨胀率 ≤ 1.193x，0 违例）。

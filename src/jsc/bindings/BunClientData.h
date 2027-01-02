@@ -35,6 +35,13 @@ class GlobalObject;
 namespace Bun {
 class StrongRootBlock;
 struct StrongRootBlockNode;
+
+struct IsolatedSource {
+    // A Zig::SourceProvider.
+    RefPtr<JSC::SourceProvider> provider;
+    // See IsolatedModuleCache::didUnloadModule().
+    bool isModuleUnloaded { false };
+};
 }
 
 namespace WebCore {
@@ -140,7 +147,7 @@ public:
     // downcasts on lookup. Values hold strong refs by design: this map is the
     // only owner once the previous global is GC'd, so a weak map would empty
     // after every swap.
-    WTF::HashMap<WTF::String, RefPtr<JSC::SourceProvider>> isolationSourceProviderCache;
+    WTF::HashMap<WTF::String, Bun::IsolatedSource> isolationSourceProviderCache;
 
     void reconcileWeakReferencesAtGCEnd(JSC::VM&, JSC::CollectionScope);
 

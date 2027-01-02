@@ -3812,6 +3812,16 @@ pub const NodeFS = struct {
     vm: ?*jsc.VirtualMachine = null,
     
 pub fn access(self: *NodeFS, args: Arguments.Access, _: Flavor) Maybe(Return.Access) {
+            if (bun.StandaloneModuleGraph.get()) |graph| {
+                _ = &graph;
+                const p = args.path.slice();
+                if (((graph.find(p) != null) or graph.findDir(p))) {
+                    if (((args.mode.asInt() & bun.sys.W_OK) != 0)) {
+                        return .{ .err = Syscall.Error.fromCode(.ACCES, .access).withPath(p) };
+                    }
+                    return .{ .result = .{} };
+                }
+            }
             const path: bun.OSPathSliceZ = (if ((args.path.slice().len == 0)) (comptime bun.OSPathLiteral("")) else args.path.osPathKernel32((&self.sync_error_buf)));
             return (switch (Syscall.access(path, args.mode.asInt())) {
 .err => |e| .{ .err = e.withPath(args.path.slice()) },
@@ -4290,7 +4300,7 @@ pub fn exists(self: *NodeFS, args: Arguments.Exists, _: Flavor) Maybe(Return.Exi
             const path: PathLike = args.path.?;
             if (bun.StandaloneModuleGraph.get()) |graph| {
                 _ = &graph;
-                if ((graph.find(path.slice()) != null)) {
+                if (((graph.find(path.slice()) != null) or graph.findDir(path.slice()))) {
                     return .{ .result = true };
                 }
             }
@@ -4498,6 +4508,14 @@ pub fn link(self: *NodeFS, args: Arguments.Link, _: Flavor) Maybe(Return.Link) {
     }
     
 pub fn lstat(self: *NodeFS, args: Arguments.Lstat, _: Flavor) Maybe(Return.Lstat) {
+            const lstat_path = args.path.sliceZ((&self.sync_error_buf));
+            if (bun.StandaloneModuleGraph.get()) |graph| {
+                _ = &graph;
+                if (graph.stat(lstat_path)) |result| {
+                    _ = &result;
+                    return .{ .result = .{ .stats = .init((&Syscall.PosixStat.init((&result))), args.big_int) } };
+                }
+            }
             if ((Environment.isLinux and Syscall.supports_statx_on_linux.load(.monotonic))) {
                 return (switch (Syscall.lstatx((blk_u_51: {
                 break :blk_u_51 @constCast(args.path.sliceZ((&self.sync_error_buf)).ptr);
@@ -5152,6 +5170,64 @@ const utf8_path = bun.strings.fromWPath(re_encoding_buffer.?, utf16_name);
     }
     
 pub fn readdirWithEntriesRecursiveAsync(buf: *bun.PathBuffer, args: Arguments.Readdir, async_task: *AsyncReaddirRecursiveTask, basename: [:0]const u8, comptime ExpectedType: type, entries: *std.array_list.Managed(ExpectedType), comptime is_root: bool) Maybe(void) {
+            if (comptime is_root) {
+                if (bun.StandaloneModuleGraph.isBunStandaloneFilePath(basename)) {
+                    if (bun.StandaloneModuleGraph.get()) |graph| {
+                        _ = &graph;
+                        if (((graph.readdir(bun.default_allocator, basename, true)) catch null)) |v_entries| {
+                            _ = &v_entries;
+                            defer {
+                            {
+                                _ = bun.default_allocator.free(v_entries);
+                            }
+                            }
+                            var clean_root: []const u8 = basename;
+                            _ = &clean_root;
+                            while (((clean_root.len > 1) and ((clean_root[@as(usize, @intCast((clean_root.len - 1)))] == 47) or (clean_root[@as(usize, @intCast((clean_root.len - 1)))] == 92)))) {
+                                clean_root = clean_root[0..(clean_root.len - 1)];
+                            }
+                            var dirent_path: bun.String = (if ((ExpectedType == jsc.Node.Dirent)) jsc.WebCore.encoding.toBunString(basename, args.encoding) else bun.String.dead);
+                            _ = &dirent_path;
+                            defer {
+                            if ((ExpectedType == jsc.Node.Dirent)) {
+                                _ = dirent_path.deref();
+                            }
+                            }
+                            for (cp_iter_slice(v_entries)) |ve| {
+                                _ = &ve;
+                                if ((ExpectedType == jsc.Node.Dirent)) {
+                                    if (std.mem.lastIndexOfScalar(u8, (if (@typeInfo(@TypeOf(ve)) == .@"enum" or @typeInfo(@TypeOf(ve)) == .@"union") @tagName(ve) else if (@typeInfo(@TypeOf(ve)) == .pointer and @typeInfo(@TypeOf(ve)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"union")) @tagName(ve.*) else ve.name), 47)) |last_slash| {
+                                        _ = &last_slash;
+                                        const sub_parent = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{s}{s}{s}", .{ clean_root, std.fs.path.sep_str, (if (@typeInfo(@TypeOf(ve)) == .@"enum" or @typeInfo(@TypeOf(ve)) == .@"union") @tagName(ve) else if (@typeInfo(@TypeOf(ve)) == .pointer and @typeInfo(@TypeOf(ve)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"union")) @tagName(ve.*) else ve.name)[0..last_slash] }));
+                                        defer {
+                                        {
+                                            _ = bun.default_allocator.free(sub_parent);
+                                        }
+                                        }
+                                        _ = (blk_catch_13: { break :blk_catch_13 ((entries.append(.{ .name = jsc.WebCore.encoding.toBunString((if (@typeInfo(@TypeOf(ve)) == .@"enum" or @typeInfo(@TypeOf(ve)) == .@"union") @tagName(ve) else if (@typeInfo(@TypeOf(ve)) == .pointer and @typeInfo(@TypeOf(ve)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"union")) @tagName(ve.*) else ve.name)[(last_slash + 1)..], args.encoding), .path = jsc.WebCore.encoding.toBunString(sub_parent, args.encoding), .kind = (if (ve.is_dir) .directory else .file) })) catch |e| { _ = &e; break :blk_catch_13 bun.handleOom(e); }); });
+                                    } else {
+                                        _ = dirent_path.ref();
+                                        _ = (blk_catch_14: { break :blk_catch_14 ((entries.append(.{ .name = jsc.WebCore.encoding.toBunString((if (@typeInfo(@TypeOf(ve)) == .@"enum" or @typeInfo(@TypeOf(ve)) == .@"union") @tagName(ve) else if (@typeInfo(@TypeOf(ve)) == .pointer and @typeInfo(@TypeOf(ve)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"union")) @tagName(ve.*) else ve.name), args.encoding), .path = dirent_path, .kind = (if (ve.is_dir) .directory else .file) })) catch |e| { _ = &e; break :blk_catch_14 bun.handleOom(e); }); });
+                                    }
+                                } else {
+                                    if ((ExpectedType == Buffer)) {
+                                        _ = bun.handleOom(entries.append(bun.handleOom(Buffer.fromString((if (@typeInfo(@TypeOf(ve)) == .@"enum" or @typeInfo(@TypeOf(ve)) == .@"union") @tagName(ve) else if (@typeInfo(@TypeOf(ve)) == .pointer and @typeInfo(@TypeOf(ve)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"union")) @tagName(ve.*) else ve.name), bun.default_allocator))));
+                                    } else {
+                                        if ((ExpectedType == bun.String)) {
+                                            _ = bun.handleOom(entries.append(jsc.WebCore.encoding.toBunString((if (@typeInfo(@TypeOf(ve)) == .@"enum" or @typeInfo(@TypeOf(ve)) == .@"union") @tagName(ve) else if (@typeInfo(@TypeOf(ve)) == .pointer and @typeInfo(@TypeOf(ve)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"union")) @tagName(ve.*) else ve.name), args.encoding)));
+                                        }
+                                    }
+                                }
+                            }
+                            return .success;
+                        }
+                        if ((graph.find(basename) != null)) {
+                            return .{ .err = Syscall.Error.fromCode(.NOTDIR, .scandir).withPath(args.path.slice()) };
+                        }
+                        return .{ .err = Syscall.Error.fromCode(.NOENT, .scandir).withPath(args.path.slice()) };
+                    }
+                }
+            }
             const root_basename = async_task.root_path.slice();
             const flags = (bun.O.DIRECTORY | bun.O.RDONLY);
             const atfd = (if (comptime is_root) bun.FD.cwd() else async_task.root_fd);
@@ -5189,8 +5265,8 @@ else => {
             _ = &entry;
             var dirent_path_prev: bun.String = bun.String.empty;
             _ = &dirent_path_prev;
-            var _dirent_prev_guard = BunStringPtrGuard{ .str = (blk_u_62: {
-            break :blk_u_62 (&dirent_path_prev);
+            var _dirent_prev_guard = BunStringPtrGuard{ .str = (blk_u_63: {
+            break :blk_u_63 (&dirent_path_prev);
 
 }) };
             _ = &_dirent_prev_guard;
@@ -5218,8 +5294,8 @@ else => {
                 const utf8_name = (if (@typeInfo(@TypeOf(current)) == .@"enum" or @typeInfo(@TypeOf(current)) == .@"union") @tagName(current) else if (@typeInfo(@TypeOf(current)) == .pointer and @typeInfo(@TypeOf(current)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"union")) @tagName(current.*) else current.name).slice();
                 const name_to_copy: [:0]const u8 = brk: {
                 if ((async_task.root_path.sliceAssumeZ().ptr == basename.ptr)) {
-                    break :brk (blk_u_63: {
-                    break :blk_u_63 @ptrCast(utf8_name);
+                    break :brk (blk_u_64: {
+                    break :blk_u_64 @ptrCast(utf8_name);
 
 });
                 }
@@ -5230,18 +5306,18 @@ else => {
                 _ = &effective_kind;
                 _ = enqueue: {
                 break :enqueue (switch (current.kind) {
-.sym_link, .directory => blk_sw_arm_64: {
+.sym_link, .directory => blk_sw_arm_65: {
 if (((((if (@typeInfo(@TypeOf(current)) == .@"enum" or @typeInfo(@TypeOf(current)) == .@"union") @tagName(current) else if (@typeInfo(@TypeOf(current)) == .pointer and @typeInfo(@TypeOf(current)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"union")) @tagName(current.*) else current.name).len + 1) + name_to_copy.len) > bun.MAX_PATH_BYTES)) {
                     break :enqueue;
                 }
-                break :blk_sw_arm_64 async_task.enqueue(name_to_copy);
+                break :blk_sw_arm_65 async_task.enqueue(name_to_copy);
 },
-.unknown => blk_sw_arm_65: {
+.unknown => blk_sw_arm_66: {
 if (((((if (@typeInfo(@TypeOf(current)) == .@"enum" or @typeInfo(@TypeOf(current)) == .@"union") @tagName(current) else if (@typeInfo(@TypeOf(current)) == .pointer and @typeInfo(@TypeOf(current)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"union")) @tagName(current.*) else current.name).len + 1) + name_to_copy.len) > bun.MAX_PATH_BYTES)) {
                     break :enqueue;
                 }
                 const stat_result = bun.sys.lstatat(fd, (if (@typeInfo(@TypeOf(current)) == .@"enum" or @typeInfo(@TypeOf(current)) == .@"union") @tagName(current) else if (@typeInfo(@TypeOf(current)) == .pointer and @typeInfo(@TypeOf(current)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"union")) @tagName(current.*) else current.name).sliceAssumeZ());
-                break :blk_sw_arm_65 (switch (stat_result) {
+                break :blk_sw_arm_66 (switch (stat_result) {
 .result => |st| {
 const real_kind = bun.sys.kindFromMode(@intCast(st.mode));
                 effective_kind = real_kind;
@@ -5267,7 +5343,7 @@ else => {
                         dirent_path_prev = bun.String.cloneUTF8(path_u8);
                     }
                     _ = dirent_path_prev.ref();
-                    _ = (blk_catch_12: { break :blk_catch_12 ((entries.append(.{ .name = bun.String.cloneUTF8(utf8_name), .path = dirent_path_prev, .kind = effective_kind })) catch |e| { _ = &e; break :blk_catch_12 bun.handleOom(e); }); });
+                    _ = (blk_catch_15: { break :blk_catch_15 ((entries.append(.{ .name = bun.String.cloneUTF8(utf8_name), .path = dirent_path_prev, .kind = effective_kind })) catch |e| { _ = &e; break :blk_catch_15 bun.handleOom(e); }); });
                 } else {
                     if ((ExpectedType == Buffer)) {
                         _ = bun.handleOom(entries.append(bun.handleOom(Buffer.fromString(name_to_copy, bun.default_allocator))));
@@ -5291,8 +5367,8 @@ pub fn readdirWithEntriesRecursiveSync(buf: *bun.PathBuffer, args: Arguments.Rea
             var basename_stack = std.heap.stackFallback((8192 * 2), bun.default_allocator);
             _ = &basename_stack;
             const basename_allocator = basename_stack.get();
-            var _stack_guard = ReaddirSyncStackGuard{ .stack = (blk_u_66: {
-            break :blk_u_66 (&stack);
+            var _stack_guard = ReaddirSyncStackGuard{ .stack = (blk_u_67: {
+            break :blk_u_67 (&stack);
 
 }), .allocator = basename_allocator };
             _ = &_stack_guard;
@@ -5313,11 +5389,11 @@ pub fn readdirWithEntriesRecursiveSync(buf: *bun.PathBuffer, args: Arguments.Rea
                 defer if (!___basename_guard_moved) { ___basename_guard_moved = true; cp_drop(_basename_guard); };
                 const flags = (bun.O.DIRECTORY | bun.O.RDONLY);
                 const fd = (switch (Syscall.openat((if ((root_fd == bun.invalid_fd)) bun.FD.cwd() else root_fd), basename, flags, 0)) {
-.err => |e| blk_sw_arm_67: {
+.err => |e| blk_sw_arm_68: {
 if ((root_fd == bun.invalid_fd)) {
                     return .{ .err = e.withPath(args.path.slice()) };
                 }
-                break :blk_sw_arm_67 (switch (e.getErrno()) {
+                break :blk_sw_arm_68 (switch (e.getErrno()) {
 .NOENT, .NOTDIR, .PERM => continue,
 else => {
 return .{ .err = e };
@@ -5341,8 +5417,8 @@ return .{ .err = e };
                 _ = &entry;
                 var dirent_path_prev: bun.String = bun.String.dead;
                 _ = &dirent_path_prev;
-                var _dirent_prev_guard = BunStringPtrGuard{ .str = (blk_u_68: {
-                break :blk_u_68 (&dirent_path_prev);
+                var _dirent_prev_guard = BunStringPtrGuard{ .str = (blk_u_69: {
+                break :blk_u_69 (&dirent_path_prev);
 
 }) };
                 _ = &_dirent_prev_guard;
@@ -5377,29 +5453,29 @@ else => {
                     _ = &effective_kind;
                     _ = enqueue: {
                     break :enqueue (switch (current.kind) {
-.sym_link, .directory => blk_sw_arm_69: {
+.sym_link, .directory => blk_sw_arm_70: {
 if (((((if (@typeInfo(@TypeOf(current)) == .@"enum" or @typeInfo(@TypeOf(current)) == .@"union") @tagName(current) else if (@typeInfo(@TypeOf(current)) == .pointer and @typeInfo(@TypeOf(current)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"union")) @tagName(current.*) else current.name).len + 1) + name_to_copy.len) > bun.MAX_PATH_BYTES)) {
                         break :enqueue;
                     }
-                    break :blk_sw_arm_69 (blk_catch_15: { break :blk_catch_15 ((stack.writeItem((blk_catch_14: { break :blk_catch_14 (((blk_u_70: {
-                    break :blk_u_70 basename_allocator.dupeZ(u8, name_to_copy);
+                    break :blk_sw_arm_70 (blk_catch_18: { break :blk_catch_18 ((stack.writeItem((blk_catch_17: { break :blk_catch_17 (((blk_u_71: {
+                    break :blk_u_71 basename_allocator.dupeZ(u8, name_to_copy);
 
-})) catch |__ce_14| { _ = &__ce_14; break :enqueue; }); }))) catch |__ce_15| { _ = &__ce_15; break :enqueue; }); });
+})) catch |__ce_17| { _ = &__ce_17; break :enqueue; }); }))) catch |__ce_18| { _ = &__ce_18; break :enqueue; }); });
 },
-.unknown => blk_sw_arm_71: {
+.unknown => blk_sw_arm_72: {
 if (((((if (@typeInfo(@TypeOf(current)) == .@"enum" or @typeInfo(@TypeOf(current)) == .@"union") @tagName(current) else if (@typeInfo(@TypeOf(current)) == .pointer and @typeInfo(@TypeOf(current)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"union")) @tagName(current.*) else current.name).len + 1) + name_to_copy.len) > bun.MAX_PATH_BYTES)) {
                         break :enqueue;
                     }
                     const stat_result = bun.sys.lstatat(fd, (if (@typeInfo(@TypeOf(current)) == .@"enum" or @typeInfo(@TypeOf(current)) == .@"union") @tagName(current) else if (@typeInfo(@TypeOf(current)) == .pointer and @typeInfo(@TypeOf(current)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(current)).pointer.child) == .@"union")) @tagName(current.*) else current.name).sliceAssumeZ());
-                    break :blk_sw_arm_71 (switch (stat_result) {
+                    break :blk_sw_arm_72 (switch (stat_result) {
 .result => |st| {
 const real_kind = bun.sys.kindFromMode(@intCast(st.mode));
                     effective_kind = real_kind;
                     if (((real_kind == .directory) or (real_kind == .sym_link))) {
-                        _ = (blk_catch_17: { break :blk_catch_17 ((stack.writeItem((blk_catch_16: { break :blk_catch_16 (((blk_u_72: {
-                        break :blk_u_72 basename_allocator.dupeZ(u8, name_to_copy);
+                        _ = (blk_catch_20: { break :blk_catch_20 ((stack.writeItem((blk_catch_19: { break :blk_catch_19 (((blk_u_73: {
+                        break :blk_u_73 basename_allocator.dupeZ(u8, name_to_copy);
 
-})) catch |__ce_16| { _ = &__ce_16; break :enqueue; }); }))) catch |__ce_17| { _ = &__ce_17; break :enqueue; }); });
+})) catch |__ce_19| { _ = &__ce_19; break :enqueue; }); }))) catch |__ce_20| { _ = &__ce_20; break :enqueue; }); });
                     }
 },
 .err => {
@@ -5420,7 +5496,7 @@ else => {
                             dirent_path_prev = jsc.WebCore.encoding.toBunString(strings.withoutNTPrefix(std.@"meta".Child(@TypeOf(path_u8)), path_u8), args.encoding);
                         }
                         _ = dirent_path_prev.ref();
-                        _ = (blk_catch_18: { break :blk_catch_18 ((entries.append(.{ .name = jsc.WebCore.encoding.toBunString(utf8_name, args.encoding), .path = dirent_path_prev, .kind = effective_kind })) catch |e| { _ = &e; break :blk_catch_18 bun.handleOom(e); }); });
+                        _ = (blk_catch_21: { break :blk_catch_21 ((entries.append(.{ .name = jsc.WebCore.encoding.toBunString(utf8_name, args.encoding), .path = dirent_path_prev, .kind = effective_kind })) catch |e| { _ = &e; break :blk_catch_21 bun.handleOom(e); }); });
                     } else {
                         if ((ExpectedType == Buffer)) {
                             _ = bun.handleOom(entries.append(bun.handleOom(Buffer.fromString(strings.withoutNTPrefix(std.@"meta".Child(@TypeOf(name_to_copy)), name_to_copy), bun.default_allocator))));
@@ -5463,6 +5539,11 @@ pub fn readdirInner(buf: *bun.PathBuffer, args: Arguments.Readdir, comptime Expe
                             _ = bun.default_allocator.free(v_entries);
                         }
                         }
+                        var clean_root: []const u8 = path;
+                        _ = &clean_root;
+                        while (((clean_root.len > 1) and ((clean_root[@as(usize, @intCast((clean_root.len - 1)))] == 47) or (clean_root[@as(usize, @intCast((clean_root.len - 1)))] == 92)))) {
+                            clean_root = clean_root[0..(clean_root.len - 1)];
+                        }
                         var entries = std.array_list.Managed(ExpectedType).init(bun.default_allocator);
                         _ = &entries;
                         var dirent_path: bun.String = (if ((ExpectedType == jsc.Node.Dirent)) jsc.WebCore.encoding.toBunString(path, args.encoding) else bun.String.dead);
@@ -5475,8 +5556,21 @@ pub fn readdirInner(buf: *bun.PathBuffer, args: Arguments.Readdir, comptime Expe
                         for (cp_iter_slice(v_entries)) |ve| {
                             _ = &ve;
                             if ((ExpectedType == jsc.Node.Dirent)) {
+                                if (recursive) {
+                                    if (std.mem.lastIndexOfScalar(u8, (if (@typeInfo(@TypeOf(ve)) == .@"enum" or @typeInfo(@TypeOf(ve)) == .@"union") @tagName(ve) else if (@typeInfo(@TypeOf(ve)) == .pointer and @typeInfo(@TypeOf(ve)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"union")) @tagName(ve.*) else ve.name), 47)) |last_slash| {
+                                        _ = &last_slash;
+                                        const sub_parent = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{s}{s}{s}", .{ clean_root, std.fs.path.sep_str, (if (@typeInfo(@TypeOf(ve)) == .@"enum" or @typeInfo(@TypeOf(ve)) == .@"union") @tagName(ve) else if (@typeInfo(@TypeOf(ve)) == .pointer and @typeInfo(@TypeOf(ve)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"union")) @tagName(ve.*) else ve.name)[0..last_slash] }));
+                                        defer {
+                                        {
+                                            _ = bun.default_allocator.free(sub_parent);
+                                        }
+                                        }
+                                        _ = (blk_catch_23: { break :blk_catch_23 ((entries.append(.{ .name = jsc.WebCore.encoding.toBunString((if (@typeInfo(@TypeOf(ve)) == .@"enum" or @typeInfo(@TypeOf(ve)) == .@"union") @tagName(ve) else if (@typeInfo(@TypeOf(ve)) == .pointer and @typeInfo(@TypeOf(ve)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"union")) @tagName(ve.*) else ve.name)[(last_slash + 1)..], args.encoding), .path = jsc.WebCore.encoding.toBunString(sub_parent, args.encoding), .kind = (if (ve.is_dir) .directory else .file) })) catch |e| { _ = &e; break :blk_catch_23 bun.handleOom(e); }); });
+                                        continue;
+                                    }
+                                }
                                 _ = dirent_path.ref();
-                                _ = (blk_catch_20: { break :blk_catch_20 ((entries.append(.{ .name = jsc.WebCore.encoding.toBunString((if (@typeInfo(@TypeOf(ve)) == .@"enum" or @typeInfo(@TypeOf(ve)) == .@"union") @tagName(ve) else if (@typeInfo(@TypeOf(ve)) == .pointer and @typeInfo(@TypeOf(ve)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"union")) @tagName(ve.*) else ve.name), args.encoding), .path = dirent_path, .kind = (if (ve.is_dir) .directory else .file) })) catch |e| { _ = &e; break :blk_catch_20 bun.handleOom(e); }); });
+                                _ = (blk_catch_24: { break :blk_catch_24 ((entries.append(.{ .name = jsc.WebCore.encoding.toBunString((if (@typeInfo(@TypeOf(ve)) == .@"enum" or @typeInfo(@TypeOf(ve)) == .@"union") @tagName(ve) else if (@typeInfo(@TypeOf(ve)) == .pointer and @typeInfo(@TypeOf(ve)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"union")) @tagName(ve.*) else ve.name), args.encoding), .path = dirent_path, .kind = (if (ve.is_dir) .directory else .file) })) catch |e| { _ = &e; break :blk_catch_24 bun.handleOom(e); }); });
                             } else {
                                 if ((ExpectedType == Buffer)) {
                                     _ = bun.handleOom(entries.append(bun.handleOom(Buffer.fromString((if (@typeInfo(@TypeOf(ve)) == .@"enum" or @typeInfo(@TypeOf(ve)) == .@"union") @tagName(ve) else if (@typeInfo(@TypeOf(ve)) == .pointer and @typeInfo(@TypeOf(ve)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(ve)).pointer.child) == .@"union")) @tagName(ve.*) else ve.name), bun.default_allocator))));
@@ -5489,6 +5583,10 @@ pub fn readdirInner(buf: *bun.PathBuffer, args: Arguments.Readdir, comptime Expe
                         }
                         return .{ .result = @unionInit(Return.Readdir, file_type, entries.items) };
                     }
+                    if ((graph.find(path) != null)) {
+                        return .{ .err = Syscall.Error.fromCode(.NOTDIR, .scandir).withPath(args.path.slice()) };
+                    }
+                    return .{ .err = Syscall.Error.fromCode(.NOENT, .scandir).withPath(args.path.slice()) };
                 }
             }
             if (comptime (recursive and (flavor == .sync))) {
@@ -5560,8 +5658,8 @@ if ((str.tag == .Dead)) {
             return .{ .result = .{ .string = .{ .underlying = str } } };
 },
 .string => brk: {
-            const str = bun.SliceWithUnderlyingString.transcodeFromOwnedSlice((blk_u_75: {
-            break :blk_u_75 @constCast(ret.result.string);
+            const str = bun.SliceWithUnderlyingString.transcodeFromOwnedSlice((blk_u_76: {
+            break :blk_u_76 @constCast(ret.result.string);
 
 }), args.encoding);
             if (((str.underlying.tag == .Dead) and (str.utf8.len == 0))) {
@@ -5586,8 +5684,8 @@ pub fn readFileWithOptions(self: *NodeFS, args: Arguments.ReadFile, comptime fla
                     _ = &file;
                     const bytes_out: []const u8 = (if (((file.encoding == .utf16) and (file.contents.len >= 2))) brk_utf8: {
                     const u16_len = (file.contents.len / 2);
-                    const u16_buf = bun.handleOom((blk_u_76: {
-                    break :blk_u_76 bun.default_allocator.alloc(u16, u16_len);
+                    const u16_buf = bun.handleOom((blk_u_77: {
+                    break :blk_u_77 bun.default_allocator.alloc(u16, u16_len);
 
 }));
                     defer {
@@ -5606,23 +5704,26 @@ pub fn readFileWithOptions(self: *NodeFS, args: Arguments.ReadFile, comptime fla
                     }
                     }
                     if ((args.encoding == .buffer)) {
-                        return .{ .result = .{ .buffer = Buffer.fromBytes(bun.handleOom((blk_u_77: {
-                        break :blk_u_77 bun.default_allocator.dupe(u8, bytes_out);
+                        return .{ .result = .{ .buffer = Buffer.fromBytes(bun.handleOom((blk_u_78: {
+                        break :blk_u_78 bun.default_allocator.dupe(u8, bytes_out);
 
 })), bun.default_allocator, .Uint8Array) } };
                     } else {
                         if (comptime (string_type == .default)) {
-                            return .{ .result = .{ .string = bun.handleOom((blk_u_78: {
-                            break :blk_u_78 bun.default_allocator.dupe(u8, bytes_out);
+                            return .{ .result = .{ .string = bun.handleOom((blk_u_79: {
+                            break :blk_u_79 bun.default_allocator.dupe(u8, bytes_out);
 
 })) } };
                         } else {
-                            return .{ .result = .{ .null_terminated = bun.handleOom((blk_u_79: {
-                            break :blk_u_79 bun.default_allocator.dupeZ(u8, bytes_out);
+                            return .{ .result = .{ .null_terminated = bun.handleOom((blk_u_80: {
+                            break :blk_u_80 bun.default_allocator.dupeZ(u8, bytes_out);
 
 })) } };
                         }
                     }
+                }
+                if (graph.findDir(path)) {
+                    return .{ .err = Syscall.Error.fromCode(.ISDIR, .read).withPath(args.path.path.slice()) };
                 }
             }
             break :brk (switch (bun.sys.open(path, (args.flag.asInt() | bun.O.NOCTTY), default_permission)) {
@@ -5634,7 +5735,7 @@ return .{ .err = e.withPath(args.path.path.slice()) };
 },
 .fd => |fd| fd,
 });
-            const fd = (blk_catch_21: { break :blk_catch_21 ((fd_maybe_windows.makeLibUVOwned()) catch |__ce_21| { _ = &__ce_21; if ((args.path == .path)) {
+            const fd = (blk_catch_25: { break :blk_catch_25 ((fd_maybe_windows.makeLibUVOwned()) catch |__ce_25| { _ = &__ce_25; if ((args.path == .path)) {
                 _ = fd_maybe_windows.close();
             }
             return .{ .e = .{ .errno = @intFromEnum(posix.E.MFILE), .syscall = .open } }; }); });
@@ -5691,7 +5792,7 @@ if ((amt == 0)) {
 if (comptime ((flavor == .sync) and (string_type == .default))) {
                     if (self.vm) |vm| {
                         _ = &vm;
-                        const array_buffer = (blk_catch_22: { break :blk_catch_22 ((jsc.ArrayBuffer.createBuffer(vm.global, temporary_read_buffer)) catch |__ce_22| { _ = &__ce_22; break :blk_catch_22 .zero; }); });
+                        const array_buffer = (blk_catch_26: { break :blk_catch_26 ((jsc.ArrayBuffer.createBuffer(vm.global, temporary_read_buffer)) catch |__ce_26| { _ = &__ce_26; break :blk_catch_26 .zero; }); });
                         _ = array_buffer.ensureStillAlive();
                         const ab_opt = array_buffer.asArrayBuffer(vm.global);
                         if ((ab_opt == null)) {
@@ -5701,19 +5802,19 @@ if (comptime ((flavor == .sync) and (string_type == .default))) {
                         return .{ .result = .{ .buffer = jsc.MarkedArrayBuffer{ .buffer = ab } } };
                     }
                 }
-                return .{ .result = .{ .buffer = Buffer.fromBytes((blk_catch_23: { break :blk_catch_23 (((blk_u_80: {
-                break :blk_u_80 bun.default_allocator.dupe(u8, temporary_read_buffer);
+                return .{ .result = .{ .buffer = Buffer.fromBytes((blk_catch_27: { break :blk_catch_27 (((blk_u_81: {
+                break :blk_u_81 bun.default_allocator.dupe(u8, temporary_read_buffer);
 
-})) catch |__ce_23| { _ = &__ce_23; return .{ .err = Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) }; }); }), bun.default_allocator, .Uint8Array) } };
+})) catch |__ce_27| { _ = &__ce_27; return .{ .err = Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) }; }); }), bun.default_allocator, .Uint8Array) } };
 },
 else => {
 if (comptime (string_type == .default)) {
                     return .{ .result = .{ .transcoded_string = jsc.WebCore.encoding.toBunString(temporary_read_buffer, args.encoding) } };
                 } else {
-                    return .{ .result = .{ .null_terminated = (blk_catch_24: { break :blk_catch_24 (((blk_u_81: {
-                    break :blk_u_81 bun.default_allocator.dupeZ(u8, temporary_read_buffer);
+                    return .{ .result = .{ .null_terminated = (blk_catch_28: { break :blk_catch_28 (((blk_u_82: {
+                    break :blk_u_82 bun.default_allocator.dupeZ(u8, temporary_read_buffer);
 
-})) catch |__ce_24| { _ = &__ce_24; return .{ .err = Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) }; }); }) } };
+})) catch |__ce_28| { _ = &__ce_28; return .{ .err = Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) }; }); }) } };
                 }
 },
 }
@@ -5740,16 +5841,16 @@ return .{ .err = e };
             }
             var buf = std.array_list.Managed(u8).init(bun.default_allocator);
             _ = &buf;
-            var _buf_guard = ByteArrayListGuard{ .list = (blk_u_82: {
-            break :blk_u_82 (&buf);
+            var _buf_guard = ByteArrayListGuard{ .list = (blk_u_83: {
+            break :blk_u_83 (&buf);
 
 }) };
             _ = &_buf_guard;
             var ___buf_guard_moved = false; _ = &___buf_guard_moved;
             defer if (!___buf_guard_moved) { ___buf_guard_moved = true; cp_drop(_buf_guard); };
-            _ = (blk_catch_25: { break :blk_catch_25 ((buf.ensureTotalCapacityPrecise(@min((@max(temporary_read_buffer_before_stat_call.len, size) + 16), max_size, (((1024 * 1024) * 1024) * 8)))) catch |__ce_25| { _ = &__ce_25; return .{ .err = Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) }; }); });
+            _ = (blk_catch_29: { break :blk_catch_29 ((buf.ensureTotalCapacityPrecise(@min((@max(temporary_read_buffer_before_stat_call.len, size) + 16), max_size, (((1024 * 1024) * 1024) * 8)))) catch |__ce_29| { _ = &__ce_29; return .{ .err = Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) }; }); });
             if ((temporary_read_buffer_before_stat_call.len > 0)) {
-                _ = (blk_catch_26: { break :blk_catch_26 ((buf.appendSlice(temporary_read_buffer_before_stat_call)) catch |__ce_26| { _ = &__ce_26; return .{ .err = Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) }; }); });
+                _ = (blk_catch_30: { break :blk_catch_30 ((buf.appendSlice(temporary_read_buffer_before_stat_call)) catch |__ce_30| { _ = &__ce_30; return .{ .err = Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) }; }); });
             }
             _ = buf.expandToCapacity();
             while ((total < size)) {
@@ -5774,7 +5875,7 @@ total = (total + amt);
                     const min_cap = (total + grow);
                     const grown = ((buf.capacity +| (buf.capacity / 2)) +| 64);
                     const new_cap = (if (has_max_size) @min(std.mem.alignForward(usize, @max(min_cap, grown), 8), max_size) else std.mem.alignForward(usize, @max(min_cap, grown), 8));
-                    _ = (blk_catch_27: { break :blk_catch_27 ((buf.ensureTotalCapacityPrecise(new_cap)) catch |__ce_27| { _ = &__ce_27; return .{ .err = Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) }; }); });
+                    _ = (blk_catch_31: { break :blk_catch_31 ((buf.ensureTotalCapacityPrecise(new_cap)) catch |__ce_31| { _ = &__ce_31; return .{ .err = Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) }; }); });
                     continue;
                 }
                 if ((amt == 0)) {
@@ -5807,7 +5908,7 @@ total = (total + amt);
                         const min_cap = (total + grow);
                         const grown = ((buf.capacity +| (buf.capacity / 2)) +| 64);
                         const new_cap = (if (has_max_size) @min(std.mem.alignForward(usize, @max(min_cap, grown), 8), max_size) else std.mem.alignForward(usize, @max(min_cap, grown), 8));
-                        _ = (blk_catch_28: { break :blk_catch_28 ((buf.ensureTotalCapacityPrecise(new_cap)) catch |__ce_28| { _ = &__ce_28; return .{ .err = Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) }; }); });
+                        _ = (blk_catch_32: { break :blk_catch_32 ((buf.ensureTotalCapacityPrecise(new_cap)) catch |__ce_32| { _ = &__ce_32; return .{ .err = Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) }; }); });
                         continue;
                     }
                     if ((amt == 0)) {
@@ -5841,7 +5942,7 @@ else => brk: {
                 _buf_guard.armed = false;
                 break :brk .{ .result = .{ .string = buf.items } };
             } else {
-                const owned = (blk_catch_29: { break :blk_catch_29 ((buf.toOwnedSliceSentinel(0)) catch |__ce_29| { _ = &__ce_29; return .{ .err = Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) }; }); });
+                const owned = (blk_catch_33: { break :blk_catch_33 ((buf.toOwnedSliceSentinel(0)) catch |__ce_33| { _ = &__ce_33; return .{ .err = Syscall.Error.fromCode(.NOMEM, .read).withPathLike(args.path) }; }); });
                 _buf_guard.armed = false;
                 break :brk .{ .result = .{ .null_terminated = owned } };
             }
@@ -5878,7 +5979,7 @@ return .{ .err = e.withPath(args.file.path.slice()) };
             _ = &buf;
             var written: usize = 0;
             _ = &written;
-            const is_append = (if ((args.file == .path)) ((args.flag.asInt() & bun.O.APPEND) != 0) else (if ((!Environment.isWindows)) (((blk_catch_30: { break :blk_catch_30 ((std.posix.fcntl(fd.cast(), std.posix.F.GETFL, 0)) catch |__ce_30| { _ = &__ce_30; break :blk_catch_30 0; }); }) & @as(usize, @intCast(bun.O.APPEND))) != 0) else false));
+            const is_append = (if ((args.file == .path)) ((args.flag.asInt() & bun.O.APPEND) != 0) else (if ((!Environment.isWindows)) (((blk_catch_34: { break :blk_catch_34 ((std.posix.fcntl(fd.cast(), std.posix.F.GETFL, 0)) catch |__ce_34| { _ = &__ce_34; break :blk_catch_34 0; }); }) & @as(usize, @intCast(bun.O.APPEND))) != 0) else false));
             if ((((!is_append) and bun.sys.preallocate_supported) and (buf.len >= bun.sys.preallocate_length))) {
                 _ = preallocate: {
                 const offset: usize = (if ((args.file == .path)) 0 else brk: {
@@ -5887,7 +5988,7 @@ return .{ .err = e.withPath(args.file.path.slice()) };
 .result => |pos| break :brk (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(pos)) == .@"enum") cp_cast_int(i32, @intFromEnum(pos)) else if (comptime @typeInfo(@TypeOf(pos)) == .pointer and @typeInfo(@TypeOf(pos)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(pos)) else cp_cast_int(i32, pos)))) == .@"enum") cp_cast_int(usize, @intFromEnum((if (comptime @typeInfo(@TypeOf(pos)) == .@"enum") cp_cast_int(i32, @intFromEnum(pos)) else if (comptime @typeInfo(@TypeOf(pos)) == .pointer and @typeInfo(@TypeOf(pos)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(pos)) else cp_cast_int(i32, pos)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(pos)) == .@"enum") cp_cast_int(i32, @intFromEnum(pos)) else if (comptime @typeInfo(@TypeOf(pos)) == .pointer and @typeInfo(@TypeOf(pos)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(pos)) else cp_cast_int(i32, pos)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(pos)) == .@"enum") cp_cast_int(i32, @intFromEnum(pos)) else if (comptime @typeInfo(@TypeOf(pos)) == .pointer and @typeInfo(@TypeOf(pos)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(pos)) else cp_cast_int(i32, pos)))).pointer.size != .slice) cp_cast_int(usize, @intFromPtr((if (comptime @typeInfo(@TypeOf(pos)) == .@"enum") cp_cast_int(i32, @intFromEnum(pos)) else if (comptime @typeInfo(@TypeOf(pos)) == .pointer and @typeInfo(@TypeOf(pos)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(pos)) else cp_cast_int(i32, pos)))) else cp_cast_int(usize, (if (comptime @typeInfo(@TypeOf(pos)) == .@"enum") cp_cast_int(i32, @intFromEnum(pos)) else if (comptime @typeInfo(@TypeOf(pos)) == .pointer and @typeInfo(@TypeOf(pos)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(pos)) else cp_cast_int(i32, pos)))),
 });
 });
-                break :preallocate (blk_catch_31: { break :blk_catch_31 ((bun.sys.preallocate_file(fd.cast(), (if (comptime @typeInfo(std.posix.off_t) == .@"enum" and (@typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset)))) == .int or @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset)))) == .comptime_int)) @as(std.posix.off_t, @enumFromInt((if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset)))) else if (comptime @typeInfo(std.posix.off_t) == .int) (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset)))) == .@"enum") cp_cast_int(std.posix.off_t, @intFromEnum((if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset)))).pointer.size != .slice) cp_cast_int(std.posix.off_t, @intFromPtr((if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset)))) else cp_cast_int(std.posix.off_t, (if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset)))) else if (comptime @typeInfo(std.posix.off_t) == .float) cp_cast_float(std.posix.off_t, (if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset))) else @as(std.posix.off_t, (if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset)))), (if (comptime @typeInfo(std.posix.off_t) == .@"enum" and (@typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len)))) == .int or @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len)))) == .comptime_int)) @as(std.posix.off_t, @enumFromInt((if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len)))) else if (comptime @typeInfo(std.posix.off_t) == .int) (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len)))) == .@"enum") cp_cast_int(std.posix.off_t, @intFromEnum((if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len)))).pointer.size != .slice) cp_cast_int(std.posix.off_t, @intFromPtr((if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len)))) else cp_cast_int(std.posix.off_t, (if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len)))) else if (comptime @typeInfo(std.posix.off_t) == .float) cp_cast_float(std.posix.off_t, (if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len))) else @as(std.posix.off_t, (if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len)))))) catch |__ce_31| { _ = &__ce_31;  }); });
+                break :preallocate (blk_catch_35: { break :blk_catch_35 ((bun.sys.preallocate_file(fd.cast(), (if (comptime @typeInfo(std.posix.off_t) == .@"enum" and (@typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset)))) == .int or @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset)))) == .comptime_int)) @as(std.posix.off_t, @enumFromInt((if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset)))) else if (comptime @typeInfo(std.posix.off_t) == .int) (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset)))) == .@"enum") cp_cast_int(std.posix.off_t, @intFromEnum((if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset)))).pointer.size != .slice) cp_cast_int(std.posix.off_t, @intFromPtr((if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset)))) else cp_cast_int(std.posix.off_t, (if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset)))) else if (comptime @typeInfo(std.posix.off_t) == .float) cp_cast_float(std.posix.off_t, (if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset))) else @as(std.posix.off_t, (if (comptime @typeInfo(@TypeOf(offset)) == .@"enum") cp_cast_int(i32, @intFromEnum(offset)) else if (comptime @typeInfo(@TypeOf(offset)) == .pointer and @typeInfo(@TypeOf(offset)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(offset)) else cp_cast_int(i32, offset)))), (if (comptime @typeInfo(std.posix.off_t) == .@"enum" and (@typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len)))) == .int or @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len)))) == .comptime_int)) @as(std.posix.off_t, @enumFromInt((if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len)))) else if (comptime @typeInfo(std.posix.off_t) == .int) (if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len)))) == .@"enum") cp_cast_int(std.posix.off_t, @intFromEnum((if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len)))) else if (comptime @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len)))) == .pointer and @typeInfo(@TypeOf((if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len)))).pointer.size != .slice) cp_cast_int(std.posix.off_t, @intFromPtr((if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len)))) else cp_cast_int(std.posix.off_t, (if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len)))) else if (comptime @typeInfo(std.posix.off_t) == .float) cp_cast_float(std.posix.off_t, (if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len))) else @as(std.posix.off_t, (if (comptime @typeInfo(@TypeOf(buf.len)) == .@"enum") cp_cast_int(i32, @intFromEnum(buf.len)) else if (comptime @typeInfo(@TypeOf(buf.len)) == .pointer and @typeInfo(@TypeOf(buf.len)).pointer.size != .slice) cp_cast_int(i32, @intFromPtr(buf.len)) else cp_cast_int(i32, buf.len)))))) catch |__ce_35| { _ = &__ce_35;  }); });
 };
             }
             while ((buf.len > 0)) {
@@ -6019,8 +6120,8 @@ pub fn realpathInner(self: *NodeFS, args: Arguments.Realpath, variant: RealpathV
             if (Environment.isWindows) {
                 var req: uv.fs_t = uv.fs_t.uninitialized;
                 _ = &req;
-                var _req_guard = UvFsReqDeinitGuard{ .req = (blk_u_83: {
-                break :blk_u_83 (&req);
+                var _req_guard = UvFsReqDeinitGuard{ .req = (blk_u_84: {
+                break :blk_u_84 (&req);
 
 }) };
                 _ = &_req_guard;
@@ -6223,7 +6324,7 @@ pub fn rmdir(self: *NodeFS, args: Arguments.RmDir, _: Flavor) Maybe(Return.Rmdir
                 if ((args.path.slice().len == 0)) {
                     return .{ .err = bun.sys.Error.fromCode(.NOENT, .lstat).withPath(args.path.slice()) };
                 }
-                _ = (blk_catch_35: { break :blk_catch_35 ((zigDeleteTree(std.fs.cwd(), args.path.slice(), .directory)) catch |e| { _ = &e; var errno: bun.sys.E = (switch ((if (comptime @typeInfo(anyerror) == .@"enum" and (@typeInfo(@TypeOf(e)) == .int or @typeInfo(@TypeOf(e)) == .comptime_int)) @as(anyerror, @enumFromInt(e)) else if (comptime @typeInfo(anyerror) == .int) (if (comptime @typeInfo(@TypeOf(e)) == .@"enum") cp_cast_int(anyerror, @intFromEnum(e)) else if (comptime @typeInfo(@TypeOf(e)) == .pointer and @typeInfo(@TypeOf(e)).pointer.size != .slice) cp_cast_int(anyerror, @intFromPtr(e)) else cp_cast_int(anyerror, e)) else if (comptime @typeInfo(anyerror) == .float) cp_cast_float(anyerror, e) else @as(anyerror, e))) {
+                _ = (blk_catch_39: { break :blk_catch_39 ((zigDeleteTree(std.fs.cwd(), args.path.slice(), .directory)) catch |e| { _ = &e; var errno: bun.sys.E = (switch ((if (comptime @typeInfo(anyerror) == .@"enum" and (@typeInfo(@TypeOf(e)) == .int or @typeInfo(@TypeOf(e)) == .comptime_int)) @as(anyerror, @enumFromInt(e)) else if (comptime @typeInfo(anyerror) == .int) (if (comptime @typeInfo(@TypeOf(e)) == .@"enum") cp_cast_int(anyerror, @intFromEnum(e)) else if (comptime @typeInfo(@TypeOf(e)) == .pointer and @typeInfo(@TypeOf(e)).pointer.size != .slice) cp_cast_int(anyerror, @intFromPtr(e)) else cp_cast_int(anyerror, e)) else if (comptime @typeInfo(anyerror) == .float) cp_cast_float(anyerror, e) else @as(anyerror, e))) {
 error.AccessDenied => .PERM,
 error.FileTooBig => .FBIG,
 error.SymLinkLoop => .LOOP,
@@ -6284,7 +6385,7 @@ pub fn rm(self: *NodeFS, args: Arguments.Rm, _: Flavor) Maybe(Return.Rm) {
                 return .{ .err = bun.sys.Error.fromCode(.NOENT, .lstat).withPath(args.path.slice()) };
             }
             if (args.recursive) {
-                _ = (blk_catch_36: { break :blk_catch_36 ((zigDeleteTree(std.fs.cwd(), args.path.slice(), .file)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
+                _ = (blk_catch_40: { break :blk_catch_40 ((zigDeleteTree(std.fs.cwd(), args.path.slice(), .file)) catch |e| { _ = &e; _ = bun.handleErrorReturnTrace(e, @errorReturnTrace());
                 const errno: E = (switch ((if (comptime @typeInfo(anyerror) == .@"enum" and (@typeInfo(@TypeOf(e)) == .int or @typeInfo(@TypeOf(e)) == .comptime_int)) @as(anyerror, @enumFromInt(e)) else if (comptime @typeInfo(anyerror) == .int) (if (comptime @typeInfo(@TypeOf(e)) == .@"enum") cp_cast_int(anyerror, @intFromEnum(e)) else if (comptime @typeInfo(@TypeOf(e)) == .pointer and @typeInfo(@TypeOf(e)).pointer.size != .slice) cp_cast_int(anyerror, @intFromPtr(e)) else cp_cast_int(anyerror, e)) else if (comptime @typeInfo(anyerror) == .float) cp_cast_float(anyerror, e) else @as(anyerror, e))) {
 error.AccessDenied => .ACCES,
 error.FileTooBig => .FBIG,
@@ -6314,25 +6415,25 @@ else => .FAULT,
                 return .success;
             }
             const dest = args.path.sliceZ((&self.sync_error_buf));
-            _ = (blk_catch_37: { break :blk_catch_37 ((std.posix.unlinkZ(dest)) catch |err1| { _ = &err1; _ = bun.handleErrorReturnTrace(err1, @errorReturnTrace());
+            _ = (blk_catch_41: { break :blk_catch_41 ((std.posix.unlinkZ(dest)) catch |err1| { _ = &err1; _ = bun.handleErrorReturnTrace(err1, @errorReturnTrace());
             if ((args.recursive and (((err1 == error.IsDir) or (err1 == error.NotDir)) or (err1 == error.AccessDenied)))) {
-                _ = (blk_catch_38: { break :blk_catch_38 ((std.posix.rmdirZ(dest)) catch |err2| { _ = &err2; _ = bun.handleErrorReturnTrace(err2, @errorReturnTrace());
-                const code: E = (__sw_blk_84: { const __disc_84 = err2; _ = &__disc_84; if ((!cp_has_ok_val(__disc_84) and !cp_is_null_val(__disc_84))) { const __err_v_84 = cp_unwrap_err_val(__disc_84); _ = &__err_v_84; if (cp_match_tag(__err_v_84, .AccessDenied)) {  break :__sw_blk_84 cp_val(.ACCES); } } if ((!cp_has_ok_val(__disc_84) and !cp_is_null_val(__disc_84))) { const __err_v_84 = cp_unwrap_err_val(__disc_84); _ = &__err_v_84; if (cp_match_tag(__err_v_84, .SymLinkLoop)) {  break :__sw_blk_84 cp_val(.LOOP); } } if ((!cp_has_ok_val(__disc_84) and !cp_is_null_val(__disc_84))) { const __err_v_84 = cp_unwrap_err_val(__disc_84); _ = &__err_v_84; if (cp_match_tag(__err_v_84, .NameTooLong)) {  break :__sw_blk_84 cp_val(.NAMETOOLONG); } } if ((!cp_has_ok_val(__disc_84) and !cp_is_null_val(__disc_84))) { const __err_v_84 = cp_unwrap_err_val(__disc_84); _ = &__err_v_84; if (cp_match_tag(__err_v_84, .SystemResources)) {  break :__sw_blk_84 cp_val(.NOMEM); } } if ((!cp_has_ok_val(__disc_84) and !cp_is_null_val(__disc_84))) { const __err_v_84 = cp_unwrap_err_val(__disc_84); _ = &__err_v_84; if (cp_match_tag(__err_v_84, .ReadOnlyFileSystem)) {  break :__sw_blk_84 cp_val(.ROFS); } } if ((!cp_has_ok_val(__disc_84) and !cp_is_null_val(__disc_84))) { const __err_v_84 = cp_unwrap_err_val(__disc_84); _ = &__err_v_84; if (cp_match_tag(__err_v_84, .FileBusy)) {  break :__sw_blk_84 cp_val(.BUSY); } } if ((!cp_has_ok_val(__disc_84) and !cp_is_null_val(__disc_84))) { const __err_v_84 = cp_unwrap_err_val(__disc_84); _ = &__err_v_84; if (cp_match_tag(__err_v_84, .FileNotFound)) {  break :__sw_blk_84 cp_val(brk: {
+                _ = (blk_catch_42: { break :blk_catch_42 ((std.posix.rmdirZ(dest)) catch |err2| { _ = &err2; _ = bun.handleErrorReturnTrace(err2, @errorReturnTrace());
+                const code: E = (__sw_blk_85: { const __disc_85 = err2; _ = &__disc_85; if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .AccessDenied)) {  break :__sw_blk_85 cp_val(.ACCES); } } if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .SymLinkLoop)) {  break :__sw_blk_85 cp_val(.LOOP); } } if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .NameTooLong)) {  break :__sw_blk_85 cp_val(.NAMETOOLONG); } } if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .SystemResources)) {  break :__sw_blk_85 cp_val(.NOMEM); } } if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .ReadOnlyFileSystem)) {  break :__sw_blk_85 cp_val(.ROFS); } } if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .FileBusy)) {  break :__sw_blk_85 cp_val(.BUSY); } } if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .FileNotFound)) {  break :__sw_blk_85 cp_val(brk: {
                 if (args.force) {
                     return .success;
                 }
                 break :brk .NOENT;
-}); } } if ((!cp_has_ok_val(__disc_84) and !cp_is_null_val(__disc_84))) { const __err_v_84 = cp_unwrap_err_val(__disc_84); _ = &__err_v_84; if (cp_match_tag(__err_v_84, .InvalidUtf8)) {  break :__sw_blk_84 cp_val(.INVAL); } } if ((!cp_has_ok_val(__disc_84) and !cp_is_null_val(__disc_84))) { const __err_v_84 = cp_unwrap_err_val(__disc_84); _ = &__err_v_84; if (cp_match_tag(__err_v_84, .InvalidWtf8)) {  break :__sw_blk_84 cp_val(.INVAL); } } if ((!cp_has_ok_val(__disc_84) and !cp_is_null_val(__disc_84))) { const __err_v_84 = cp_unwrap_err_val(__disc_84); _ = &__err_v_84; if (cp_match_tag(__err_v_84, .BadPathName)) {  break :__sw_blk_84 cp_val(.INVAL); } } {  break :__sw_blk_84 cp_val(.FAULT); }  unreachable; });
+}); } } if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .InvalidUtf8)) {  break :__sw_blk_85 cp_val(.INVAL); } } if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .InvalidWtf8)) {  break :__sw_blk_85 cp_val(.INVAL); } } if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .BadPathName)) {  break :__sw_blk_85 cp_val(.INVAL); } } {  break :__sw_blk_85 cp_val(.FAULT); }  unreachable; });
                 return .{ .err = bun.sys.Error.fromCode(code, .rm).withPath(args.path.slice()) }; }); });
                 return .success;
             }
             {
-                const code: E = (__sw_blk_85: { const __disc_85 = err1; _ = &__disc_85; if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .IsDir)) {  break :__sw_blk_85 cp_val(.ISDIR); } } if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .AccessDenied)) {  break :__sw_blk_85 cp_val(.ACCES); } } if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .SymLinkLoop)) {  break :__sw_blk_85 cp_val(.LOOP); } } if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .NameTooLong)) {  break :__sw_blk_85 cp_val(.NAMETOOLONG); } } if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .SystemResources)) {  break :__sw_blk_85 cp_val(.NOMEM); } } if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .ReadOnlyFileSystem)) {  break :__sw_blk_85 cp_val(.ROFS); } } if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .FileBusy)) {  break :__sw_blk_85 cp_val(.BUSY); } } if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .InvalidUtf8)) {  break :__sw_blk_85 cp_val(.INVAL); } } if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .InvalidWtf8)) {  break :__sw_blk_85 cp_val(.INVAL); } } if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .BadPathName)) {  break :__sw_blk_85 cp_val(.INVAL); } } if ((!cp_has_ok_val(__disc_85) and !cp_is_null_val(__disc_85))) { const __err_v_85 = cp_unwrap_err_val(__disc_85); _ = &__err_v_85; if (cp_match_tag(__err_v_85, .FileNotFound)) {  break :__sw_blk_85 cp_val(brk: {
+                const code: E = (__sw_blk_86: { const __disc_86 = err1; _ = &__disc_86; if ((!cp_has_ok_val(__disc_86) and !cp_is_null_val(__disc_86))) { const __err_v_86 = cp_unwrap_err_val(__disc_86); _ = &__err_v_86; if (cp_match_tag(__err_v_86, .IsDir)) {  break :__sw_blk_86 cp_val(.ISDIR); } } if ((!cp_has_ok_val(__disc_86) and !cp_is_null_val(__disc_86))) { const __err_v_86 = cp_unwrap_err_val(__disc_86); _ = &__err_v_86; if (cp_match_tag(__err_v_86, .AccessDenied)) {  break :__sw_blk_86 cp_val(.ACCES); } } if ((!cp_has_ok_val(__disc_86) and !cp_is_null_val(__disc_86))) { const __err_v_86 = cp_unwrap_err_val(__disc_86); _ = &__err_v_86; if (cp_match_tag(__err_v_86, .SymLinkLoop)) {  break :__sw_blk_86 cp_val(.LOOP); } } if ((!cp_has_ok_val(__disc_86) and !cp_is_null_val(__disc_86))) { const __err_v_86 = cp_unwrap_err_val(__disc_86); _ = &__err_v_86; if (cp_match_tag(__err_v_86, .NameTooLong)) {  break :__sw_blk_86 cp_val(.NAMETOOLONG); } } if ((!cp_has_ok_val(__disc_86) and !cp_is_null_val(__disc_86))) { const __err_v_86 = cp_unwrap_err_val(__disc_86); _ = &__err_v_86; if (cp_match_tag(__err_v_86, .SystemResources)) {  break :__sw_blk_86 cp_val(.NOMEM); } } if ((!cp_has_ok_val(__disc_86) and !cp_is_null_val(__disc_86))) { const __err_v_86 = cp_unwrap_err_val(__disc_86); _ = &__err_v_86; if (cp_match_tag(__err_v_86, .ReadOnlyFileSystem)) {  break :__sw_blk_86 cp_val(.ROFS); } } if ((!cp_has_ok_val(__disc_86) and !cp_is_null_val(__disc_86))) { const __err_v_86 = cp_unwrap_err_val(__disc_86); _ = &__err_v_86; if (cp_match_tag(__err_v_86, .FileBusy)) {  break :__sw_blk_86 cp_val(.BUSY); } } if ((!cp_has_ok_val(__disc_86) and !cp_is_null_val(__disc_86))) { const __err_v_86 = cp_unwrap_err_val(__disc_86); _ = &__err_v_86; if (cp_match_tag(__err_v_86, .InvalidUtf8)) {  break :__sw_blk_86 cp_val(.INVAL); } } if ((!cp_has_ok_val(__disc_86) and !cp_is_null_val(__disc_86))) { const __err_v_86 = cp_unwrap_err_val(__disc_86); _ = &__err_v_86; if (cp_match_tag(__err_v_86, .InvalidWtf8)) {  break :__sw_blk_86 cp_val(.INVAL); } } if ((!cp_has_ok_val(__disc_86) and !cp_is_null_val(__disc_86))) { const __err_v_86 = cp_unwrap_err_val(__disc_86); _ = &__err_v_86; if (cp_match_tag(__err_v_86, .BadPathName)) {  break :__sw_blk_86 cp_val(.INVAL); } } if ((!cp_has_ok_val(__disc_86) and !cp_is_null_val(__disc_86))) { const __err_v_86 = cp_unwrap_err_val(__disc_86); _ = &__err_v_86; if (cp_match_tag(__err_v_86, .FileNotFound)) {  break :__sw_blk_86 cp_val(brk: {
                 if (args.force) {
                     return .success;
                 }
                 break :brk .NOENT;
-}); } } {  break :__sw_blk_85 cp_val(.FAULT); }  unreachable; });
+}); } } {  break :__sw_blk_86 cp_val(.FAULT); }  unreachable; });
                 return .{ .err = bun.sys.Error.fromCode(code, .rm).withPath(args.path.slice()) };
             } }); });
             return .success;
@@ -6392,7 +6493,7 @@ pub fn symlink(self: *NodeFS, args: Arguments.Symlink, _: Flavor) Maybe(Return.S
                 const new_path = args.new_path.slice();
                 const resolved_link_type: ResolvedLinkType = (switch (args.link_type) {
 .unspecified => auto_detect: {
-                const src = bun.path.joinAbsStringBuf((blk_catch_39: { break :blk_catch_39 ((bun.getcwd((&to_buf))) catch |__ce_39| { _ = &__ce_39; @panic("failed to resolve current working directory"); }); }), (&self.sync_error_buf), (&.{ ((bun.Dirname.dirname(u8, new_path)) orelse (new_path)), target_path }), .windows);
+                const src = bun.path.joinAbsStringBuf((blk_catch_43: { break :blk_catch_43 ((bun.getcwd((&to_buf))) catch |__ce_43| { _ = &__ce_43; @panic("failed to resolve current working directory"); }); }), (&self.sync_error_buf), (&.{ ((bun.Dirname.dirname(u8, new_path)) orelse (new_path)), target_path }), .windows);
                 break :auto_detect (switch (bun.sys.directoryExistsAt(bun.invalid_fd, src)) {
 .err => .file,
 .result => |is_dir| (if (is_dir) .dir else .file),
@@ -6404,7 +6505,7 @@ pub fn symlink(self: *NodeFS, args: Arguments.Symlink, _: Flavor) Maybe(Return.S
 });
                 const processed_target: [:0]u8 = target: {
                 if ((resolved_link_type == .junction)) {
-                    const target = bun.path.joinAbsStringBuf((blk_catch_40: { break :blk_catch_40 ((bun.getcwd((&to_buf))) catch |__ce_40| { _ = &__ce_40; @panic("failed to resolve current working directory"); }); }), self.sync_error_buf[4..], (&.{ ((bun.Dirname.dirname(u8, new_path)) orelse (new_path)), target_path }), .windows);
+                    const target = bun.path.joinAbsStringBuf((blk_catch_44: { break :blk_catch_44 ((bun.getcwd((&to_buf))) catch |__ce_44| { _ = &__ce_44; @panic("failed to resolve current working directory"); }); }), self.sync_error_buf[4..], (&.{ ((bun.Dirname.dirname(u8, new_path)) orelse (new_path)), target_path }), .windows);
                     (self.sync_error_buf[0..4]).* = bun.windows.long_path_prefix_u8;
                     self.sync_error_buf[@as(usize, @intCast((4 + target.len)))] = 0;
                     break :target self.sync_error_buf[0..(4 + target.len) :0];
@@ -6496,7 +6597,7 @@ pub fn unlink(self: *NodeFS, args: Arguments.Unlink, _: Flavor) Maybe(Return.Unl
 pub fn watchFile(self: *NodeFS, args: Arguments.WatchFile, comptime flavor: Flavor) Maybe(Return.WatchFile) {
         _ = self;
             _ = bun.assert((flavor == .sync));
-            const watcher = (blk_catch_41: { break :blk_catch_41 ((args.createStatWatcher()) catch |e| { _ = &e; const buf = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to watch file {f}", .{ bun.fmt.QuotedFormatter{ .text = args.path.slice() } }));
+            const watcher = (blk_catch_45: { break :blk_catch_45 ((args.createStatWatcher()) catch |e| { _ = &e; const buf = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "Failed to watch file {f}", .{ bun.fmt.QuotedFormatter{ .text = args.path.slice() } }));
             var _buf_guard = DefaultAllocSliceU8Guard{ .slice = buf };
             _ = &_buf_guard;
             var ___buf_guard_moved = false; _ = &___buf_guard_moved;
@@ -6519,8 +6620,8 @@ pub fn utimes(self: *NodeFS, args: Arguments.Utimes, _: Flavor) Maybe(Return.Uti
             if (comptime Environment.isWindows) {
                 var req: uv.fs_t = uv.fs_t.uninitialized;
                 _ = &req;
-                var _req_guard = UvFsReqDeinitGuard{ .req = (blk_u_86: {
-                break :blk_u_86 (&req);
+                var _req_guard = UvFsReqDeinitGuard{ .req = (blk_u_87: {
+                break :blk_u_87 (&req);
 
 }) };
                 _ = &_req_guard;
@@ -6548,8 +6649,8 @@ pub fn lutimes(self: *NodeFS, args: Arguments.Lutimes, _: Flavor) Maybe(Return.L
             if (comptime Environment.isWindows) {
                 var req: uv.fs_t = uv.fs_t.uninitialized;
                 _ = &req;
-                var _req_guard = UvFsReqDeinitGuard{ .req = (blk_u_87: {
-                break :blk_u_87 (&req);
+                var _req_guard = UvFsReqDeinitGuard{ .req = (blk_u_88: {
+                break :blk_u_88 (&req);
 
 }) };
                 _ = &_req_guard;
@@ -6588,15 +6689,15 @@ pub fn cp(self: *NodeFS, args: Arguments.Cp, _: Flavor) Maybe(Return.Cp) {
             _ = &dest_buf;
             const src = args.src.osPath((&src_buf));
             const dest = args.dest.osPath((&dest_buf));
-            if ((blk_u_88: {
-            break :blk_u_88 (@intFromPtr(src.ptr) != @intFromPtr((&src_buf)));
+            if ((blk_u_89: {
+            break :blk_u_89 (@intFromPtr(src.ptr) != @intFromPtr((&src_buf)));
 
 })) {
                 _ = @memcpy(src_buf[0..src.len], src);
                 src_buf[@as(usize, @intCast(src.len))] = 0;
             }
-            if ((blk_u_89: {
-            break :blk_u_89 (@intFromPtr(dest.ptr) != @intFromPtr((&dest_buf)));
+            if ((blk_u_90: {
+            break :blk_u_90 (@intFromPtr(dest.ptr) != @intFromPtr((&dest_buf)));
 
 })) {
                 _ = @memcpy(dest_buf[0..dest.len], dest);
@@ -6832,7 +6933,7 @@ _ = @memcpy(self.sync_error_buf[0..src.len], src);
             var resolved_buf: bun.PathBuffer = undefined;
             _ = &resolved_buf;
             const src_dir = bun.path.dirname(src, .posix);
-            const cwd = (blk_catch_43: { break :blk_catch_43 ((bun.getcwd((&cwd_buf))) catch |__ce_43| { _ = &__ce_43; return Syscall.symlink(link_target, dest); }); });
+            const cwd = (blk_catch_47: { break :blk_catch_47 ((bun.getcwd((&cwd_buf))) catch |__ce_47| { _ = &__ce_47; return Syscall.symlink(link_target, dest); }); });
             const resolved_opt = bun.path.joinAbsStringBufChecked(cwd, resolved_buf[0..(resolved_buf.len - 1)], (&.{ src_dir, link_target }), .posix);
             if ((resolved_opt == null)) {
                 _ = @memcpy(self.sync_error_buf[0..src.len], src);
@@ -6923,8 +7024,8 @@ break :dest_fd result;
 },
 });
 };
-                        var _dest_fd_guard = DestFdSyscallGuard{ .fd = dest_fd, .wrote = (blk_u_90: {
-                        break :blk_u_90 (&wrote);
+                        var _dest_fd_guard = DestFdSyscallGuard{ .fd = dest_fd, .wrote = (blk_u_91: {
+                        break :blk_u_91 (&wrote);
 
 }), .mode = stat_.mode };
                         _ = &_dest_fd_guard;
@@ -6940,7 +7041,7 @@ break :dest_fd result;
                 }
                 const first_try = ((ret.errnoSysP(c.copyfile(src, dest, null, mode_), .copyfile, src)) orelse { return ret.success; });
                 if (((first_try == .err) and (first_try.err.errno == @intFromEnum(Syscall.E.NOENT)))) {
-                    _ = (blk_catch_44: { break :blk_catch_44 ((bun.makePath(std.fs.cwd(), bun.path.dirname(dest, .auto))) catch |__ce_44| { _ = &__ce_44;  }); });
+                    _ = (blk_catch_48: { break :blk_catch_48 ((bun.makePath(std.fs.cwd(), bun.path.dirname(dest, .auto))) catch |__ce_48| { _ = &__ce_48;  }); });
                     return ((ret.errnoSysP(c.copyfile(src, dest, null, mode_), .copyfile, src)) orelse (ret.success));
                 }
                 return first_try;
@@ -7017,8 +7118,8 @@ break :dest_fd result;
                     }
                     _ = bun.disable_ioctl_ficlone();
                 }
-                var _dest_fd_guard = DestFdSyscallGuard{ .fd = dest_fd, .wrote = (blk_u_91: {
-                break :blk_u_91 (&wrote);
+                var _dest_fd_guard = DestFdSyscallGuard{ .fd = dest_fd, .wrote = (blk_u_92: {
+                break :blk_u_92 (&wrote);
 
 }), .mode = stat_.mode };
                 _ = &_dest_fd_guard;
@@ -7148,8 +7249,8 @@ break :dest_fd result;
                         return .{ .err = .{ .errno = @intFromEnum(SystemErrno.EINVAL), .syscall = .copyfile, .path = self.sync_error_buf[0..src.len] } };
                     }
                 }
-                var _dest_fd_guard = DestFdSyscall64Guard{ .fd = dest_fd, .wrote = (blk_u_92: {
-                break :blk_u_92 (&wrote);
+                var _dest_fd_guard = DestFdSyscall64Guard{ .fd = dest_fd, .wrote = (blk_u_93: {
+                break :blk_u_93 (&wrote);
 
 }), .mode = stat_.mode };
                 _ = &_dest_fd_guard;
@@ -7206,7 +7307,7 @@ else => |result| result,
 errpath = dest;
 },
 .PATH_NOT_FOUND => {
-_ = (blk_catch_45: { break :blk_catch_45 ((bun.makePathW(std.fs.cwd(), bun.path.dirnameW(dest))) catch |__ce_45| { _ = &__ce_45;  }); });
+_ = (blk_catch_49: { break :blk_catch_49 ((bun.makePathW(std.fs.cwd(), bun.path.dirnameW(dest))) catch |__ce_49| { _ = &__ce_49;  }); });
                         const second_try = windows.CopyFileW(src, dest, @intFromBool(mode.shouldntOverwrite()));
                         if ((second_try > 0)) {
                             return ret.success;
@@ -7355,11 +7456,11 @@ pub fn workPoolCallback(task: *jsc.WorkPoolTask) void {
             const result = node_fs._copySingleFileSync(st.src, st.dest, @enumFromInt((if ((args.flags.errorOnExist or (!args.flags.force))) constants.COPYFILE_EXCL else (if (comptime @typeInfo(@TypeOf(0)) == .@"enum") cp_cast_int(u8, @intFromEnum(0)) else if (comptime @typeInfo(@TypeOf(0)) == .pointer and @typeInfo(@TypeOf(0)).pointer.size != .slice) cp_cast_int(u8, @intFromPtr(0)) else cp_cast_int(u8, 0)))), null, parent.args);
             _ = brk: {
             break :brk (switch (result) {
-.err => |e| blk_sw_arm_94: {
+.err => |e| blk_sw_arm_95: {
 if (((e.errno == @intFromEnum(E.EXIST)) and (!args.flags.errorOnExist))) {
                 break :brk;
             }
-            break :blk_sw_arm_94 parent.finishConcurrently(result);
+            break :blk_sw_arm_95 parent.finishConcurrently(result);
 },
 .result => parent.onCopy(st.src, st.dest),
 });
@@ -7443,8 +7544,8 @@ pub fn createMini(cp_args: Arguments.Cp, mini: *jsc.MiniEventLoop, arena_: bun.A
     }
     
 pub fn workPoolCallback(task: *jsc.WorkPoolTask) void {
-            const t: *ThisAsyncCpTask = (blk_u_95: {
-            break :blk_u_95 @alignCast(@fieldParentPtr("task", task));
+            const t: *ThisAsyncCpTask = (blk_u_96: {
+            break :blk_u_96 @alignCast(@fieldParentPtr("task", task));
 
 });
             var node_fs = NodeFS{  };
@@ -7480,7 +7581,7 @@ pub fn onSubtaskDone(self: *@This()) void {
     }
     
 pub fn runFromJSThreadMini(self: *@This(), _: *anyopaque) void {
-            _ = (blk_catch_46: { break :blk_catch_46 ((self.runFromJSThread()) catch |__ce_46| { _ = &__ce_46;  }); });
+            _ = (blk_catch_50: { break :blk_catch_50 ((self.runFromJSThread()) catch |__ce_50| { _ = &__ce_50;  }); });
     }
     
 pub fn runFromJSThread(self: *@This()) bun.JSTerminated!void {
@@ -7496,16 +7597,16 @@ pub fn runFromJSThread(self: *@This()) bun.JSTerminated!void {
             var promise = self.promise.get();
             _ = &promise;
             const result = (switch (self.result) {
-.err => |e| ((NodeFS.cpErrorToJS(globalObject, e)) orelse ((blk_catch_47: { break :blk_catch_47 ((e.toJSWithAsyncStack(globalObject, promise)) catch |e2| { _ = &e2; return promise.reject(globalObject, globalObject.takeException(e2)); }); }))),
+.err => |e| ((NodeFS.cpErrorToJS(globalObject, e)) orelse ((blk_catch_51: { break :blk_catch_51 ((e.toJSWithAsyncStack(globalObject, promise)) catch |e2| { _ = &e2; return promise.reject(globalObject, globalObject.takeException(e2)); }); }))),
 .result => |*res| brk: {
-            break :brk (blk_catch_48: { break :blk_catch_48 ((globalObject.toJS(res)) catch |e| { _ = &e; return promise.reject(globalObject, globalObject.takeException(e)); }); });
+            break :brk (blk_catch_52: { break :blk_catch_52 ((globalObject.toJS(res)) catch |e| { _ = &e; return promise.reject(globalObject, globalObject.takeException(e)); }); });
 },
 });
             _ = promise_value.ensureStillAlive();
             const tracker = self.tracker;
             _ = tracker.willDispatch(globalObject);
-            var _tracker_guard = AsyncTaskTrackerGuard{ .tracker = tracker, .globalObject = (blk_u_96: {
-            break :blk_u_96 (&globalObject.*);
+            var _tracker_guard = AsyncTaskTrackerGuard{ .tracker = tracker, .globalObject = (blk_u_97: {
+            break :blk_u_97 (&globalObject.*);
 
 }) };
             _ = &_tracker_guard;
@@ -7533,8 +7634,8 @@ pub fn deinit(self: *@This()) void {
     }
     
 pub fn onSubtaskDoneOpaque(ptr: *anyopaque) void {
-            var t: *ThisAsyncCpTask = (blk_u_97: {
-            break :blk_u_97 @ptrCast(@alignCast(ptr));
+            var t: *ThisAsyncCpTask = (blk_u_98: {
+            break :blk_u_98 @ptrCast(@alignCast(ptr));
 
 });
             _ = &t;
@@ -7542,8 +7643,8 @@ pub fn onSubtaskDoneOpaque(ptr: *anyopaque) void {
     }
     
 pub fn cpAsync(nodefs: *NodeFS, this_: *ThisAsyncCpTask) void {
-            var _subtask_guard = OpaqueCallbackGuard{ .ctx = (blk_u_98: {
-            break :blk_u_98 @ptrCast(this_);
+            var _subtask_guard = OpaqueCallbackGuard{ .ctx = (blk_u_99: {
+            break :blk_u_99 @ptrCast(this_);
 
 }), .callback = (&ThisAsyncCpTask.onSubtaskDoneOpaque) };
             _ = &_subtask_guard;
@@ -7556,15 +7657,15 @@ pub fn cpAsync(nodefs: *NodeFS, this_: *ThisAsyncCpTask) void {
             _ = &dest_buf;
             const src = args.src.osPath((&src_buf));
             const dest = args.dest.osPath((&dest_buf));
-            if ((blk_u_99: {
-            break :blk_u_99 (@intFromPtr(src.ptr) != @intFromPtr((&src_buf)));
+            if ((blk_u_100: {
+            break :blk_u_100 (@intFromPtr(src.ptr) != @intFromPtr((&src_buf)));
 
 })) {
                 _ = @memcpy(src_buf[0..src.len], src);
                 src_buf[@as(usize, @intCast(src.len))] = 0;
             }
-            if ((blk_u_100: {
-            break :blk_u_100 (@intFromPtr(dest.ptr) != @intFromPtr((&dest_buf)));
+            if ((blk_u_101: {
+            break :blk_u_101 (@intFromPtr(dest.ptr) != @intFromPtr((&dest_buf)));
 
 })) {
                 _ = @memcpy(dest_buf[0..dest.len], dest);
@@ -7736,8 +7837,8 @@ _ = this_.finishConcurrently(.{ .err = e.withPath(nodefs.osPathIntoSyncErrorBuf(
 .directory => {
 const sub_src_len: PathString.PathInt = @truncate(((src_dir_len + 1) + cname.len));
                     const sub_dest_len: PathString.PathInt = @truncate(((dest_dir_len + 1) + cname.len));
-                    var packed_paths = bun.handleOom((blk_u_102: {
-                    break :blk_u_102 bun.default_allocator.alloc(bun.OSPathChar, ((if (comptime @typeInfo(@TypeOf(sub_src_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(sub_src_len)) else if (comptime @typeInfo(@TypeOf(sub_src_len)) == .pointer and @typeInfo(@TypeOf(sub_src_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(sub_src_len)) else cp_cast_int(usize, sub_src_len)) + (if (comptime @typeInfo(@TypeOf(sub_dest_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(sub_dest_len)) else if (comptime @typeInfo(@TypeOf(sub_dest_len)) == .pointer and @typeInfo(@TypeOf(sub_dest_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(sub_dest_len)) else cp_cast_int(usize, sub_dest_len))));
+                    var packed_paths = bun.handleOom((blk_u_103: {
+                    break :blk_u_103 bun.default_allocator.alloc(bun.OSPathChar, ((if (comptime @typeInfo(@TypeOf(sub_src_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(sub_src_len)) else if (comptime @typeInfo(@TypeOf(sub_src_len)) == .pointer and @typeInfo(@TypeOf(sub_src_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(sub_src_len)) else cp_cast_int(usize, sub_src_len)) + (if (comptime @typeInfo(@TypeOf(sub_dest_len)) == .@"enum") cp_cast_int(usize, @intFromEnum(sub_dest_len)) else if (comptime @typeInfo(@TypeOf(sub_dest_len)) == .pointer and @typeInfo(@TypeOf(sub_dest_len)).pointer.size != .slice) cp_cast_int(usize, @intFromPtr(sub_dest_len)) else cp_cast_int(usize, sub_dest_len))));
 
 }));
                     _ = &packed_paths;
@@ -7752,10 +7853,10 @@ const sub_src_len: PathString.PathInt = @truncate(((src_dir_len + 1) + cname.len
 },
 else => {
 _ = this_.subtask_count.fetchAdd(1, .monotonic);
-                    var path_buf = (blk_catch_49: { break :blk_catch_49 (((blk_u_103: {
-                    break :blk_u_103 bun.default_allocator.alloc(bun.OSPathChar, (((((((src_dir_len + 1) + cname.len) + 1) + dest_dir_len) + 1) + cname.len) + 1));
+                    var path_buf = (blk_catch_53: { break :blk_catch_53 (((blk_u_104: {
+                    break :blk_u_104 bun.default_allocator.alloc(bun.OSPathChar, (((((((src_dir_len + 1) + cname.len) + 1) + dest_dir_len) + 1) + cname.len) + 1));
 
-})) catch |e| { _ = &e; break :blk_catch_49 bun.handleOom(e); }); });
+})) catch |e| { _ = &e; break :blk_catch_53 bun.handleOom(e); }); });
                     _ = &path_buf;
                     _ = @memcpy(path_buf[0..src_dir_len], src_buf[0..src_dir_len]);
                     path_buf[@as(usize, @intCast(src_dir_len))] = std.fs.path.sep;
@@ -7939,7 +8040,7 @@ pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs
                 handle_entry: while (true) {
                     if (treat_as_dir) {
                         if ((stack.unusedCapacity() >= 1)) {
-                            var iterable_dir = (blk_catch_50: { break :blk_catch_50 ((top.iter.dir.openDir((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name), .{ .no_follow = true, .iterate = true })) catch |e| { _ = &e; if ((e == error.NotDir)) {
+                            var iterable_dir = (blk_catch_54: { break :blk_catch_54 ((top.iter.dir.openDir((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name), .{ .no_follow = true, .iterate = true })) catch |e| { _ = &e; if ((e == error.NotDir)) {
                                 treat_as_dir = false;
                                 continue :handle_entry;
                             }
@@ -7951,14 +8052,14 @@ pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs
                             _ = stack.appendAssumeCapacity(.{ .name = (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name), .parent_dir = top.iter.dir, .iter = iterable_dir.iterateAssumeFirstIteration() });
                             continue :process_stack;
                         } else {
-                            _ = (blk_catch_51: { break :blk_catch_51 ((zigDeleteTreeMinStackSizeWithKindHint(top.iter.dir, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name), entry.kind)) catch |e| { _ = &e; if ((e == error.FileNotFound)) {
+                            _ = (blk_catch_55: { break :blk_catch_55 ((zigDeleteTreeMinStackSizeWithKindHint(top.iter.dir, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name), entry.kind)) catch |e| { _ = &e; if ((e == error.FileNotFound)) {
                                 break :handle_entry;
                             }
                             return e; }); });
                             break :handle_entry;
                         }
                     } else {
-                        _ = (blk_catch_52: { break :blk_catch_52 ((deleteFileRetry(top.iter.dir, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name))) catch |e| { _ = &e; if ((e == error.IsDir)) {
+                        _ = (blk_catch_56: { break :blk_catch_56 ((deleteFileRetry(top.iter.dir, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name))) catch |e| { _ = &e; if ((e == error.IsDir)) {
                             treat_as_dir = true;
                             continue :handle_entry;
                         }
@@ -7976,7 +8077,7 @@ pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs
             stack.len = (stack.len - 1);
             var need_to_retry: bool = false;
             _ = &need_to_retry;
-            _ = (blk_catch_53: { break :blk_catch_53 ((deleteDirRetry(parent_dir, name)) catch |e| { _ = &e; if ((e == error.FileNotFound)) {
+            _ = (blk_catch_57: { break :blk_catch_57 ((deleteDirRetry(parent_dir, name)) catch |e| { _ = &e; if ((e == error.FileNotFound)) {
             } else {
                 if ((e == error.DirNotEmpty)) {
                     need_to_retry = true;
@@ -7990,7 +8091,7 @@ pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs
                 _ = &treat_as_dir;
                 handle_entry: while (true) {
                     if (treat_as_dir) {
-                        break :iterable_dir (blk_catch_54: { break :blk_catch_54 ((parent_dir.openDir(name, .{ .no_follow = true, .iterate = true })) catch |e| { _ = &e; if ((e == error.NotDir)) {
+                        break :iterable_dir (blk_catch_58: { break :blk_catch_58 ((parent_dir.openDir(name, .{ .no_follow = true, .iterate = true })) catch |e| { _ = &e; if ((e == error.NotDir)) {
                             treat_as_dir = false;
                             continue :handle_entry;
                         } else {
@@ -8000,7 +8101,7 @@ pub fn zigDeleteTree(client: std.fs.Dir, sub_path: []const u8, kind_hint: std.fs
                         }
                         return e; }); });
                     } else {
-                        _ = (blk_catch_55: { break :blk_catch_55 ((deleteFileRetry(parent_dir, name)) catch |e| { _ = &e; if ((e == error.FileNotFound)) {
+                        _ = (blk_catch_59: { break :blk_catch_59 ((deleteFileRetry(parent_dir, name)) catch |e| { _ = &e; if ((e == error.FileNotFound)) {
                             continue :process_stack;
                         }
                         if ((e == error.NotDir)) {
@@ -8032,13 +8133,13 @@ pub fn zigDeleteTreeOpenInitialSubpath(client: std.fs.Dir, sub_path: []const u8,
         _ = &treat_as_dir;
         handle_entry: while (true) {
             if (treat_as_dir) {
-                break :iterable_dir (blk_catch_56: { break :blk_catch_56 ((client.openDir(sub_path, .{ .no_follow = true, .iterate = true })) catch |e| { _ = &e; break :blk_catch_56 (switch (e) {
+                break :iterable_dir (blk_catch_60: { break :blk_catch_60 ((client.openDir(sub_path, .{ .no_follow = true, .iterate = true })) catch |e| { _ = &e; break :blk_catch_60 (switch (e) {
 error.NotDir, error.FileNotFound, error.AccessDenied, error.PermissionDenied, error.ProcessNotFound, error.SymLinkLoop, error.ProcessFdQuotaExceeded, error.NameTooLong, error.SystemFdQuotaExceeded, error.NoDevice, error.SystemResources, error.Unexpected, error.InvalidUtf8, error.InvalidWtf8, error.BadPathName, error.DeviceBusy, error.NetworkNotFound => {
 return e;
 },
 }); }); });
             } else {
-                _ = (blk_catch_57: { break :blk_catch_57 ((deleteFileRetry(client, sub_path)) catch |e| { _ = &e; if ((e == error.IsDir)) {
+                _ = (blk_catch_61: { break :blk_catch_61 ((deleteFileRetry(client, sub_path)) catch |e| { _ = &e; if ((e == error.IsDir)) {
                     treat_as_dir = true;
                     continue :handle_entry;
                 }
@@ -8061,8 +8162,8 @@ pub fn zigDeleteTreeMinStackSizeWithKindHint(client: std.fs.Dir, sub_path: []con
             _ = &_parent_guard;
             var ___parent_guard_moved = false; _ = &___parent_guard_moved;
             defer if (!___parent_guard_moved) { ___parent_guard_moved = true; cp_drop(_parent_guard); };
-            var _dir_guard = StdDirPtrGuard{ .dir = (blk_u_104: {
-            break :blk_u_104 (&dir);
+            var _dir_guard = StdDirPtrGuard{ .dir = (blk_u_105: {
+            break :blk_u_105 (&dir);
 
 }) };
             _ = &_dir_guard;
@@ -8083,7 +8184,7 @@ pub fn zigDeleteTreeMinStackSizeWithKindHint(client: std.fs.Dir, sub_path: []con
                     _ = &treat_as_dir;
                     handle_entry: while (true) {
                         if (treat_as_dir) {
-                            const new_dir = (blk_catch_58: { break :blk_catch_58 ((dir.openDir((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name), .{ .no_follow = true, .iterate = true })) catch |e| { _ = &e; if ((e == error.NotDir)) {
+                            const new_dir = (blk_catch_62: { break :blk_catch_62 ((dir.openDir((if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name), .{ .no_follow = true, .iterate = true })) catch |e| { _ = &e; if ((e == error.NotDir)) {
                                 treat_as_dir = false;
                                 continue :handle_entry;
                             } else {
@@ -8103,7 +8204,7 @@ pub fn zigDeleteTreeMinStackSizeWithKindHint(client: std.fs.Dir, sub_path: []con
                             dir_name = result;
                             continue :scan_dir;
                         } else {
-                            _ = (blk_catch_59: { break :blk_catch_59 ((deleteFileRetry(dir, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name))) catch |e| { _ = &e; if ((e == error.FileNotFound)) {
+                            _ = (blk_catch_63: { break :blk_catch_63 ((deleteFileRetry(dir, (if (@typeInfo(@TypeOf(entry)) == .@"enum" or @typeInfo(@TypeOf(entry)) == .@"union") @tagName(entry) else if (@typeInfo(@TypeOf(entry)) == .pointer and @typeInfo(@TypeOf(entry)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(entry)).pointer.child) == .@"union")) @tagName(entry.*) else entry.name))) catch |e| { _ = &e; if ((e == error.FileNotFound)) {
                                 continue :dir_it;
                             }
                             if ((e == error.NotDir)) {
@@ -8126,13 +8227,13 @@ pub fn zigDeleteTreeMinStackSizeWithKindHint(client: std.fs.Dir, sub_path: []con
                 _dir_guard.armed = false;
                 if (_parent_guard.dir) |d| {
                     _ = &d;
-                    _ = (blk_catch_60: { break :blk_catch_60 ((deleteDirRetry(d, dir_name)) catch |e| { _ = &e; if (((e == error.FileNotFound) or (e == error.DirNotEmpty))) {
+                    _ = (blk_catch_64: { break :blk_catch_64 ((deleteDirRetry(d, dir_name)) catch |e| { _ = &e; if (((e == error.FileNotFound) or (e == error.DirNotEmpty))) {
                         continue :start_over;
                     }
                     return e; }); });
                     continue :start_over;
                 } else {
-                    _ = (blk_catch_61: { break :blk_catch_61 ((deleteDirRetry(client, sub_path)) catch |e| { _ = &e; if ((e == error.FileNotFound)) {
+                    _ = (blk_catch_65: { break :blk_catch_65 ((deleteDirRetry(client, sub_path)) catch |e| { _ = &e; if ((e == error.FileNotFound)) {
                         return;
                     }
                     if ((e == error.DirNotEmpty)) {

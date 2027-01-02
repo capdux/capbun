@@ -1028,6 +1028,18 @@ pub struct BunTest {
         }
 
         const vm = globalThis.bunVM();
+        let unhandled_failure: test_command.JunitFailure = {};
+        defer unhandled_failure.deinit(bun.default_allocator);
+        let record_unhandled_junit = false;
+        if (junit_ctx == null && (handle_status == .show_unhandled_error_between_tests || handle_status == .show_unhandled_error_in_describe) && vm.on_print_error_zig_exception == null) {
+            if (reporter := _.reporter) {
+                if (reporter.reporters.junit != null) {
+                    junit_cb = test_command.JunitReporter.recordIntoFailureCb;
+                    junit_ctx = unsafe { @ptrCast(&unhandled_failure) };
+                    record_unhandled_junit = true;
+                }
+            }
+        }
         if (junit_ctx != null) {
             vm.on_print_error_zig_exception = junit_cb;
             vm.on_print_error_zig_exception_ctx = junit_ctx;
@@ -1036,6 +1048,15 @@ pub struct BunTest {
         if (junit_ctx != null) {
             vm.on_print_error_zig_exception = null;
             vm.on_print_error_zig_exception_ctx = null;
+        }
+        if (record_unhandled_junit) {
+            if (reporter := _.reporter) {
+                let file_path: []const u8 = "";
+                if (runner := jsc.Jest.Jest.runner) {
+                    file_path = runner.files.get(_.file_id).source.path.text;
+                }
+                reporter.recordUnhandledError(file_path, &unhandled_failure);
+            }
         }
 
         if (handle_status == .show_unhandled_error_between_tests || handle_status == .show_unhandled_error_in_describe) {

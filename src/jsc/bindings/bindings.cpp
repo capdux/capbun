@@ -348,6 +348,7 @@ bool readFlagsAndProcessPromise(JSValue& instanceValue, ExpectFlags& flags, JSGl
     return false;
 }
 
+static JSValue asymmetricMatchMethod(JSGlobalObject*, JSValue);
 AsymmetricMatcherResult matchAsymmetricMatcherAndGetFlags(JSGlobalObject* globalObject, JSValue matcherProp, JSValue otherProp, ThrowScope& throwScope, ExpectFlags& flags)
 {
     if (!matcherProp.isObject()) return AsymmetricMatcherResult::NOT_MATCHER;
@@ -627,10 +628,8 @@ AsymmetricMatcherResult matchAsymmetricMatcherAndGetFlags(JSGlobalObject* global
         RETURN_IF_EXCEPTION(throwScope, AsymmetricMatcherResult::FAIL);
         return passed ? AsymmetricMatcherResult::PASS : AsymmetricMatcherResult::FAIL;
     } else if (matcherProp.isObject()) {
-        auto& vm = JSC::getVM(globalObject);
         auto* matcherObj = matcherProp.getObject();
-        JSValue asymmetricMatch = matcherObj->getIfPropertyExists(globalObject, Identifier::fromString(vm, "asymmetricMatch"_s));
-        RETURN_IF_EXCEPTION(throwScope, AsymmetricMatcherResult::FAIL);
+        JSValue asymmetricMatch = asymmetricMatchMethod(globalObject, matcherProp);
         if (asymmetricMatch && asymmetricMatch.isCallable()) {
             JSC::CallData callData = JSC::getCallData(asymmetricMatch);
             JSC::MarkedArgumentBuffer args;

@@ -4111,7 +4111,7 @@ pub export fn us_dispatch_psk(ssl: ?*BoringSSL.SSL, peer_name: ?[*:0]const u8, i
         const peer_name_js: JSValue = (if (peer_name_slice) |pn| (blk_catch_58: { break :blk_catch_58 ((bun.String.createUTF8ForJS(globalObject, pn)) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
             _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) }));
         }
-        return 0; }); }) else JSValue.js_null);
+        return 0; }); }) else JSValue.@"null");
         const answer = (blk_catch_59: { break :blk_catch_59 ((callback.call(globalObject, this_value, (&.{ this_value, peer_name_js }))) catch |e| { _ = &e; if (((e != error.JSTerminated) and (!globalObject.vm().hasTerminationRequest()))) {
             _ = h.callErrorHandler(this_value, (&.{ this_value, globalObject.takeError(e) }));
         }

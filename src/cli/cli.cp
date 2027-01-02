@@ -8,6 +8,21 @@ pub let Bun__Node__ProcessTitle: string? = null;
     fn Bun__WebView__hostMain(fd: i32): noreturn;
 }
 
+struct AotEventLoopRunner {
+    vm: *bun.jsc.VirtualMachine,
+
+    fn run(*_) {
+        const vm = _.vm;
+        while (vm.isEventLoopAlive()) {
+            vm.tick();
+            vm.eventLoop().autoTickActive();
+        }
+        vm.onBeforeExit();
+        vm.global.handleRejectedPromises();
+        vm.onExit();
+    }
+}
+
 struct ArgsIterator {
     buf: [][:0]const u8,
     i: u32 = 0,
@@ -568,13 +583,9 @@ pub struct Command {
                         vm.main = if (bun.argv.len > 0) bun.argv[0] else "/$bunfs/root/main";
                         const ok = aot_embed.evaluateEntryModule(unsafe { @ptrCast(vm.global) }, 0);
                         if (ok) {
-                            while (vm.isEventLoopAlive()) {
-                                vm.tick();
-                                vm.eventLoop().autoTickActive();
-                            }
-                            vm.onBeforeExit();
-                            vm.global.handleRejectedPromises();
-                            vm.onExit();
+                            let runner = AotEventLoopRunner{ vm: vm };
+                            const callback = bun.jsc.OpaqueWrap(AotEventLoopRunner, AotEventLoopRunner.run);
+                            vm.global.vm().holdAPILock(&runner, callback);
                         }
                         Output.flush();
                         if (!ok) {

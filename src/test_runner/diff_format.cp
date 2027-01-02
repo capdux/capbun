@@ -49,7 +49,8 @@ pub struct DiffFormatter {
                 1,
                 &received_guard.val.writer,
                 fmt_options,
-            ) catch {
+            ) catch e => {
+                if (e == error.JSError || e == error.JSTerminated) return error.WriteFailed;
                 _.globalThis.clearException();
             };
 
@@ -60,7 +61,8 @@ pub struct DiffFormatter {
                 1,
                 &expected_guard.val.writer,
                 fmt_options,
-            ) catch {
+            ) catch e => {
+                if (e == error.JSError || e == error.JSTerminated) return error.WriteFailed;
                 _.globalThis.clearException();
             };
         }

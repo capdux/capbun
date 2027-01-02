@@ -38,6 +38,8 @@ comptime {
 
 pub enum ErrorOrigin: u8 { uncaught_exception, unhandled_rejection }
 pub enum Lifecycle: u8 { running, shutting_down, cleaned_up }
+pub enum CancelHotRunTimers: u8 { none, intervals, all }
+pub err StringTooLongError { StringTooLong }
 pub enum IpcMode: u8 { advanced, json }
 
 pub struct EntryPointResult {
@@ -506,6 +508,7 @@ dev_server_bundles: u32 = 0,
 did_look_for_server: bool = false,
 lifecycle: Lifecycle = .running,
 hot_run_failed: bool = false,
+timers_ran_after_error: bool = false,
 }
 
 pub fn vmHandle(client: *VirtualMachine): jsc.VmHandle {
@@ -722,7 +725,7 @@ pub fn isEventLoopAliveDespiteErrors(vm: *const VirtualMachine): bool {
 }
 pub fn hasWorkLeft(vm: *const VirtualMachine): bool { return vm.hasWorkLeftBesides(0); }
 pub fn hasWorkLeftBesides(vm: *const VirtualMachine, refs: u32): bool {
-    return vm.isEventLoopAliveDespiteErrors() || vm.dev_server_bundles > 0 || vm.pending_unref_counter > @as(i32, @intCast(refs)) || Bun__hasDeferredWorkNotKeepingEventLoopAlive(vm.global) || vm.timer.hasProgramTimer();
+    return vm.event_loop.hasAwaitedExits() || vm.isEventLoopAliveDespiteErrors() || vm.dev_server_bundles > 0 || vm.pending_unref_counter > @as(i32, @intCast(refs)) || Bun__hasDeferredWorkNotKeepingEventLoopAlive(vm.global) || vm.timer.hasProgramTimer();
 }
 pub fn beginShutdown(client: *VirtualMachine) {
     if (client.lifecycle == .running) client.lifecycle = .shutting_down;
@@ -1176,10 +1179,19 @@ pub fn reload(client: *VirtualMachine, _: (*HotReloader.Task)?) {
 
     jsc.API.cron.CronJob.clearAllForVM(client, .reload);
     client.global.reload() catch @panic("Failed to reload");
-    client.hot_reload_counter += 1;
+    const timers_ran = client.timers_ran_after_error || Environment.isWindows;
+    client.timers_ran_after_error = false;
+    const cancel: CancelHotRunTimers = if (client.unhandled_error_counter == 0)
+        .none
+    else brk: {
+        client.hot_run_failed = true;
+        client.exit_handler.exit_code = 0;
+        break :brk if (timers_ran) .intervals else .all;
+    };
     client.unhandled_error_counter = 0;
     client.exit_on_uncaught_exception = false;
-    client.hot_run_failed = false;
+    client.timer.endHotRun(client, cancel);
+    client.hot_reload_counter += 1;
     // Do not re-entrantly reload the entry point while still blocked in --inspect-wait.
     if (dbg := client.debugger) {
         if (dbg.wait_for_connection != .off) {
@@ -1272,7 +1284,7 @@ pub fn onBeforeExit(client: *VirtualMachine) {
             if (worker := client.worker) {
                 if (worker.hasRequestedTerminate()) break;
             }
-            if (client.unhandled_error_counter > 0) {
+            if (client.unhandled_error_counter > 0 || client.hot_run_failed) {
                 if (client.hot_reload == .none) {
                     client.exit_on_uncaught_exception = true;
                 }
@@ -2045,7 +2057,7 @@ pub fn clearRefString(_: *!, ref_string: *jsc.RefString) {
     * = VirtualMachine.get().ref_strings.remove(ref_string.hash);
 }
 
-pub fn refCountedResolvedSource(client: *VirtualMachine, code: []const u8, specifier: bun.String, source_url: []const u8, hash_: u32?, comptime add_double_ref: bool): ResolvedSource {
+pub fn refCountedResolvedSource(client: *VirtualMachine, code: []const u8, specifier: bun.String, source_url: []const u8, hash_: u32?, comptime add_double_ref: bool): ResolvedSource!StringTooLongError {
     // refCountedString will panic if the code is empty
     if (code.len == 0) {
         return ResolvedSource{
@@ -2056,7 +2068,7 @@ pub fn refCountedResolvedSource(client: *VirtualMachine, code: []const u8, speci
             source_code_needs_deref: false,
         };
     }
-    let source = client.refCountedString(code, hash_, !add_double_ref);
+    let source = client.refCountedString(code, hash_, !add_double_ref)?;
     if (add_double_ref) {
         source.ref();
         source.ref();
@@ -2071,13 +2083,20 @@ pub fn refCountedResolvedSource(client: *VirtualMachine, code: []const u8, speci
     };
 }
 
-fn refCountedStringWithWasNew(client: *VirtualMachine, was_new: *bool, input_: []const u8, hash_: u32?, comptime dupe: bool): *jsc.RefString {
+fn refCountedStringWithWasNew(client: *VirtualMachine, was_new: *bool, input_: []const u8, hash_: u32?, comptime dupe: bool): (*jsc.RefString)!StringTooLongError {
     jsc.markBinding(@src());
     bun.assert(input_.len > 0);
     const hash = hash_ ?? jsc.RefString.computeHash(input_);
     client.ref_strings_mutex.lock();
     const _mutex_guard = UnlockGuard<@TypeOf(&client.ref_strings_mutex)>{ val: &client.ref_strings_mutex };
 
+    if (existing := client.ref_strings.get(hash)) {
+        was_new.* = false;
+        return existing;
+    }
+    if (input_.len > bun.String.max_length()) {
+        return error.StringTooLong;
+    }
     const entry = client.ref_strings.getOrPut(hash) catch unreachable;
     if (!entry.found_existing) {
         const input = if (comptime dupe)
@@ -2111,7 +2130,7 @@ fn freeRefString(str: *jsc.RefString, _: *!, _: u32) {
     str.deinit();
 }
 
-pub fn refCountedString(client: *VirtualMachine, input_: []const u8, hash_: u32?, comptime dupe: bool): *jsc.RefString {
+pub fn refCountedString(client: *VirtualMachine, input_: []const u8, hash_: u32?, comptime dupe: bool): (*jsc.RefString)!StringTooLongError {
     bun.assert(input_.len > 0);
     let _was_new = false;
     return client.refCountedStringWithWasNew(&_was_new, input_, hash_, comptime dupe);
@@ -3782,6 +3801,7 @@ pub fn printStackTrace(comptime Writer: type, writer: Writer, trace: ZigStackTra
         let vm = VirtualMachine.get();
         const origin: (*const URL)? = if (vm.is_from_devserver) &vm.origin else null;
         const dir = vm.transpiler.fs.top_level_dir;
+        let has_frame_of_throw = false;
 
         for (frame of stack) {
             const file_slice = frame.source_url.toUTF8(bun.default_allocator);
@@ -3795,6 +3815,11 @@ pub fn printStackTrace(comptime Writer: type, writer: Writer, trace: ZigStackTra
             if (file.len == 0 && func.len == 0) continue;
 
             const has_name = std.fmt.count("{f}", .{frame.nameFormatter(false)}) > 0;
+
+            if (frame.is_of_throw && !has_frame_of_throw) {
+                has_frame_of_throw = true;
+                writer.writeAll(comptime Output.prettyFmt("<r>    <d>thrown from:<r>\n", allow_ansi_colors))?;
+            }
 
             if (has_name && !frame.position.isInvalid()) {
                 writer.print(
@@ -4090,14 +4115,7 @@ pub fn remapZigException(
         let fi: usize = 0;
         while (fi < frames.len) : (fi += 1) {
             const frame = &frames[fi];
-            if (frame.source_url.hasPrefixComptime("bun:") ||
-                frame.source_url.hasPrefixComptime("node:") ||
-                frame.source_url.isEmpty() ||
-                frame.source_url.eqlComptime("native") ||
-                frame.source_url.eqlComptime("unknown") ||
-                frame.source_url.eqlComptime("[unknown]") ||
-                frame.source_url.hasPrefixComptime("[source:"))
-            {
+            if (!frame.hasSource()) {
                 top_frame_is_builtin = true;
                 continue;
             }
@@ -4114,6 +4132,8 @@ pub fn remapZigException(
     if (top.source_url.eqlComptime("[repl]")) {
         enable_source_code_preview = false;
     }
+
+    const shows_first_frame = enable_source_code_preview && !(client.hide_bun_stackframes && frames[0].isInBuiltinModule());
 
     let top_source_url = top.source_url.toUTF8(bun.default_allocator);
     const _top_url_guard = DeinitGuard<*ZigString.Slice>{ val: &top_source_url };
@@ -4174,7 +4194,7 @@ pub fn remapZigException(
             break :code original_source.source_code.toUTF8(bun.default_allocator);
         };
 
-        if (enable_source_code_preview && code.len == 0) {
+        if (shows_first_frame && code.len == 0) {
             exception.collectSourceLines(error_instance, client.global);
         }
 
@@ -4215,7 +4235,7 @@ pub fn remapZigException(
 
             exception.stack.source_lines_len = @as(u8, @truncate(lines.len));
         }
-    } else if (enable_source_code_preview) {
+    } else if (shows_first_frame) {
         exception.collectSourceLines(error_instance, client.global);
     }
 
@@ -4244,6 +4264,8 @@ pub fn remapZigException(
             }
         }
     }
+
+    exception.stack.leaveOutRepeatedFrames();
 }
 
 pub fn printExternallyRemappedZigException(
@@ -4441,7 +4463,7 @@ fn printErrorInstance(
             let frame_idx: usize = 0;
             while (frame_idx < stack_frames.len) : (frame_idx += 1) {
                 const frame = &stack_frames[frame_idx];
-                if (frame.position.isInvalid() || frame.source_url.hasPrefixComptime("bun:") || frame.source_url.hasPrefixComptime("node:")) continue;
+                if (frame.position.isInvalid() || !frame.hasSource()) continue;
                 top_frame = unsafe { @ptrFromInt(@intFromPtr(frame)) };
                 break;
             }

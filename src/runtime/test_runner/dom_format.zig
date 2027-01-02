@@ -1922,6 +1922,8 @@ pub fn Bun__DomFormat__stringToUtf8(s: BunStringHandle, out: *RawBytes) bool {
         return (copyIntoRawBytes(out, slice_g.slice()) == 0);
 }
 
+extern "c" fn icu_toLower(cp: u32) callconv(.c) u32;
+
 pub fn Bun__DomFormat__stringToLowerUtf8(s: BunStringHandle, out: *RawBytes) bool {
         if ((s == null)) {
             {
@@ -1945,16 +1947,40 @@ pub fn Bun__DomFormat__stringToLowerUtf8(s: BunStringHandle, out: *RawBytes) boo
             }
             return true;
         }
-        var buf = (blk_catch_18: { break :blk_catch_18 ((bun.default_allocator.alloc(u8, src.len)) catch |__ce_18| { _ = &__ce_18; return false; }); });
-        _ = &buf;
+        var list = ByteBuf{  };
+        _ = &list;
+        var __list_moved = false; _ = &__list_moved;
+        defer if (!__list_moved) { __list_moved = true; cp_drop(list); };
         var i: usize = 0;
         _ = &i;
-        while ((i < src.len)) : (i = (i + 1)) {
+        while ((i < src.len)) {
             const c = src[@as(usize, @intCast(i))];
-            buf[@as(usize, @intCast(i))] = (if (((c >= 65) and (c <= 90))) (c + 32) else c);
+            if ((c < 128)) {
+                _ = list.push((if (((c >= 65) and (c <= 90))) (c + 32) else c));
+                i = (i + 1);
+                continue;
+            }
+            const seq_len = (blk_catch_18: { break :blk_catch_18 ((std.unicode.utf8ByteSequenceLength(c)) catch |__ce_18| { _ = &__ce_18; _ = list.push(c);
+            i = (i + 1);
+            continue; }); });
+            if (((i + seq_len) > src.len)) {
+                _ = list.append(src[i..]);
+                break;
+            }
+            const cp = (blk_catch_19: { break :blk_catch_19 ((std.unicode.utf8Decode(src[i..(i + seq_len)])) catch |__ce_19| { _ = &__ce_19; _ = list.push(c);
+            i = (i + 1);
+            continue; }); });
+            const lower_cp: u21 = @intCast(icu_toLower((if (comptime @typeInfo(@TypeOf(cp)) == .@"enum") cp_cast_int(u32, @intFromEnum(cp)) else if (comptime @typeInfo(@TypeOf(cp)) == .pointer and @typeInfo(@TypeOf(cp)).pointer.size != .slice) cp_cast_int(u32, @intFromPtr(cp)) else cp_cast_int(u32, cp))));
+            var enc_buf: [4]u8 = undefined;
+            _ = &enc_buf;
+            const enc_len = (blk_catch_20: { break :blk_catch_20 ((std.unicode.utf8Encode(lower_cp, (&enc_buf))) catch |__ce_20| { _ = &__ce_20; _ = list.append(src[i..(i + seq_len)]);
+            i = (i + seq_len);
+            continue; }); });
+            _ = list.append(enc_buf[0..enc_len]);
+            i = (i + seq_len);
         }
         {
-            out.* = RawBytes{ .ptr = buf.ptr, .len = buf.len, .cap = buf.len };
+            out.* = list.takeRaw();
         }
         return true;
 }
@@ -1968,8 +1994,8 @@ pub fn Bun__DomFormat__propIterInit(global: JSGlobalObjectPtr, cell: JSObjectCel
         break :blk_u_87 @ptrCast(@alignCast(cell.?));
 
 });
-        const iter_val = (blk_catch_19: { break :blk_catch_19 ((DomPropsIter.init(g, obj)) catch |e| { _ = &e; return jsErrToStatus(e); }); });
-        const boxed = (blk_catch_20: { break :blk_catch_20 ((bun.default_allocator.create(DomPropsIter)) catch |__ce_20| { _ = &__ce_20; var tmp = iter_val;
+        const iter_val = (blk_catch_21: { break :blk_catch_21 ((DomPropsIter.init(g, obj)) catch |e| { _ = &e; return jsErrToStatus(e); }); });
+        const boxed = (blk_catch_22: { break :blk_catch_22 ((bun.default_allocator.create(DomPropsIter)) catch |__ce_22| { _ = &__ce_22; var tmp = iter_val;
         _ = &tmp;
         _ = tmp.deinit();
         return 3; }); });
@@ -1985,7 +2011,7 @@ pub fn Bun__DomFormat__propIterNext(iter: PropertyIteratorHandle, out: *JsIterNe
         break :blk_u_88 @ptrCast(@alignCast(iter.?));
 
 });
-        const key_opt = (blk_catch_21: { break :blk_catch_21 ((it.next()) catch |e| { _ = &e; {
+        const key_opt = (blk_catch_23: { break :blk_catch_23 ((it.next()) catch |e| { _ = &e; {
             out.* = JsIterNextResult{ .status = (if ((e == error.JSTerminated)) 3 else 2), .key = null, .value = JSVALUE_UNDEFINED };
         }
         return; }); });
@@ -2334,7 +2360,7 @@ pub fn classify(global: JSGlobalObjectPtr, value: JSValue) JsError!DomNode {
 }
 
 pub fn isDom(global: JSGlobalObjectPtr, value: JSValue) JsError!bool {
-        var dom = (blk_catch_22: { break :blk_catch_22 ((classify(global, value)) catch |e| { _ = &e; if (((e == error.Thrown) and (blk_u_103: {
+        var dom = (blk_catch_24: { break :blk_catch_24 ((classify(global, value)) catch |e| { _ = &e; if (((e == error.Thrown) and (blk_u_103: {
         break :blk_u_103 Bun__DomFormat__clearExceptionExceptTermination(global);
 
 }))) {
@@ -2401,7 +2427,7 @@ pub fn printItemsCallback(ctx_ptr: ?*anyopaque, item: JSValue) callconv(.c) u8 {
                 break :blk_u_109 printer.printValue(item, (ctx.indent + 1), ctx.depth);
 
 });
-                _ = (blk_catch_23: { break :blk_catch_23 ((res) catch |e| { _ = &e; if ((e == error.Terminated)) {
+                _ = (blk_catch_25: { break :blk_catch_25 ((res) catch |e| { _ = &e; if ((e == error.Terminated)) {
                     return 2;
                 }
                 return 1; }); });
@@ -2437,19 +2463,19 @@ pub fn readAttrsCallback(ctx_ptr: ?*anyopaque, attr: JSValue) callconv(.c) u8 {
         break :blk_u_113 printer.global;
 
 });
-        const name_opt = (blk_catch_24: { break :blk_catch_24 ((getProp(global, attr, "name")) catch |e| { _ = &e; return (if ((e == error.Terminated)) 2 else 1); }); });
+        const name_opt = (blk_catch_26: { break :blk_catch_26 ((getProp(global, attr, "name")) catch |e| { _ = &e; return (if ((e == error.Terminated)) 2 else 1); }); });
         const name_val = ((name_opt) orelse (JSVALUE_UNDEFINED));
-        var name_str = (blk_catch_25: { break :blk_catch_25 ((toBunString(global, name_val)) catch |e| { _ = &e; return (if ((e == error.Terminated)) 2 else 1); }); });
+        var name_str = (blk_catch_27: { break :blk_catch_27 ((toBunString(global, name_val)) catch |e| { _ = &e; return (if ((e == error.Terminated)) 2 else 1); }); });
         _ = &name_str;
         var __name_str_moved = false; _ = &__name_str_moved;
         defer if (!__name_str_moved) { __name_str_moved = true; cp_drop(name_str); };
-        const val_opt = (blk_catch_26: { break :blk_catch_26 ((getProp(global, attr, "value")) catch |e| { _ = &e; return (if ((e == error.Terminated)) 2 else 1); }); });
+        const val_opt = (blk_catch_28: { break :blk_catch_28 ((getProp(global, attr, "value")) catch |e| { _ = &e; return (if ((e == error.Terminated)) 2 else 1); }); });
         const val_val = ((val_opt) orelse (JSVALUE_UNDEFINED));
         const cap_res = (blk_u_114: {
         break :blk_u_114 printer.captureInto(ctx.entries, (blk: { __name_str_moved = true; break :blk name_str; }), val_val, ctx.indent, ctx.depth);
 
 });
-        _ = (blk_catch_27: { break :blk_catch_27 ((cap_res) catch |e| { _ = &e; return (if ((e == error.Terminated)) 2 else 1); }); });
+        _ = (blk_catch_29: { break :blk_catch_29 ((cap_res) catch |e| { _ = &e; return (if ((e == error.Terminated)) 2 else 1); }); });
         return 0;
 }
 
@@ -2616,7 +2642,7 @@ pub fn jsErrFromDom(e: JsError) bun.JSError {
 }
 
 pub fn printInMessageForConsole(formatter: *jsc.ConsoleObject.Formatter, sink: *WriterSink, value: jsc.JSValue) bun.JSError!bool {
-        const res = (blk_catch_28: { break :blk_catch_28 ((printInMessage((blk_u_130: {
+        const res = (blk_catch_30: { break :blk_catch_30 ((printInMessage((blk_u_130: {
         break :blk_u_130 @ptrCast(formatter);
 
 }), (blk_u_131: {
@@ -2627,7 +2653,7 @@ pub fn printInMessageForConsole(formatter: *jsc.ConsoleObject.Formatter, sink: *
 }
 
 pub fn printInSnapshotForPretty(formatter: *PrettyFormatter, sink: *WriterSink, value: jsc.JSValue) bun.JSError!bool {
-        const res = (blk_catch_29: { break :blk_catch_29 ((printInSnapshot((blk_u_132: {
+        const res = (blk_catch_31: { break :blk_catch_31 ((printInSnapshot((blk_u_132: {
         break :blk_u_132 @ptrCast(formatter);
 
 }), (blk_u_133: {

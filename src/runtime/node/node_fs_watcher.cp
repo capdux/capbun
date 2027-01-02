@@ -780,7 +780,7 @@ pub struct FSWatcher {
     }
 
     static fn init(args: _Arguments): bun.sys.Maybe(*FSWatcher) {
-        const joined_buf = bun.path_buffer_pool.get();
+        let joined_buf = bun.path_buffer_pool.get();
         const buf_guard = PathBufferGuard<@TypeOf(joined_buf)>{ buf: joined_buf };
         const file_path: [:0]const u8 = brk: {
             let slice = args.path.slice();
@@ -790,12 +790,23 @@ pub struct FSWatcher {
 
             const cwd = bun.fs.FileSystem.instance.top_level_dir;
 
-            break :brk Path.joinAbsStringBufZ(
+            const parts: [1][]const u8 = [slice];
+            const joined_opt = Path.joinAbsStringBufChecked(
                 cwd,
-                joined_buf,
-                &.{ slice },
+                joined_buf[0 .. joined_buf.len - 1],
+                &parts,
                 .auto,
             );
+            if (joined_opt == null) {
+                return .{ .err = .{
+                    .errno = @intFromEnum(bun.sys.SystemErrno.ENAMETOOLONG),
+                    .syscall = .watch,
+                    .path = args.path.slice(),
+                } };
+            }
+            const joined = joined_opt.?;
+            joined_buf[joined.len] = 0;
+            break :brk joined_buf[0..joined.len :0];
         };
 
         const vm = args.global_this.bunVM();
@@ -828,18 +839,33 @@ pub struct FSWatcher {
         ctx.current_task.ctx = ctx;
 
         if (args.signal == null || !args.signal.?.aborted()) {
-            switch (PathWatcher.watch(vm, file_path, args.recursive, onPathUpdate, onUpdateEnd, bun.cast(*void, ctx))) {
-                .result r => {
-                    ctx.path_watcher = r;
-                },
-                .err e => {
+            if (bun.StandaloneModuleGraph.isBunStandaloneFilePath(file_path)) {
+                const exists_in_graph = if (graph := bun.StandaloneModuleGraph.get())
+                    (graph.find(file_path) != null || graph.findDir(file_path))
+                else
+                    false;
+                if (!exists_in_graph) {
                     ctx.deinit();
                     return .{ .err = .{
-                        .errno = e.errno,
+                        .errno = @intFromEnum(bun.sys.SystemErrno.ENOENT),
                         .syscall = .watch,
                         .path = args.path.slice(),
                     } };
-                },
+                }
+            } else {
+                switch (PathWatcher.watch(vm, file_path, args.recursive, onPathUpdate, onUpdateEnd, bun.cast(*void, ctx))) {
+                    .result r => {
+                        ctx.path_watcher = r;
+                    },
+                    .err e => {
+                        ctx.deinit();
+                        return .{ .err = .{
+                            .errno = e.errno,
+                            .syscall = .watch,
+                            .path = args.path.slice(),
+                        } };
+                    },
+                }
             }
         }
         ctx.initJS(args.listener.withAsyncContextIfNeeded(args.global_this));

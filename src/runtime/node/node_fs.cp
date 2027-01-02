@@ -4075,6 +4075,15 @@ pub struct NodeFS {
     pub const ReturnType = Return;
 
     fn access(*_, args: Arguments.Access, _: Flavor): Maybe(Return.Access) {
+        if (graph := bun.StandaloneModuleGraph.get()) {
+            const p = args.path.slice();
+            if (graph.find(p) != null || graph.findDir(p)) {
+                if ((args.mode.asInt() & bun.sys.W_OK) != 0) {
+                    return .{ err: Syscall.Error.fromCode(.ACCES, .access).withPath(p) };
+                }
+                return .{ result: {} };
+            }
+        }
         const path: bun.OSPathSliceZ = if (args.path.slice().len == 0)
             comptime bun.OSPathLiteral("")
         else
@@ -4552,7 +4561,7 @@ pub struct NodeFS {
         const path: PathLike = args.path.?;
 
         if (graph := bun.StandaloneModuleGraph.get()) {
-            if (graph.find(path.slice()) != null) {
+            if (graph.find(path.slice()) != null || graph.findDir(path.slice())) {
                 return .{ result: true };
             }
         }
@@ -4755,6 +4764,12 @@ pub struct NodeFS {
     }
 
     fn lstat(*_, args: Arguments.Lstat, _: Flavor): Maybe(Return.Lstat) {
+        const lstat_path = args.path.sliceZ(&_.sync_error_buf);
+        if (graph := bun.StandaloneModuleGraph.get()) {
+            if (result := graph.stat(lstat_path)) {
+                return .{ result: .{ stats: .init(&Syscall.PosixStat.init(&result), args.big_int) } };
+            }
+        }
         if (Environment.isLinux && Syscall.supports_statx_on_linux.load(.monotonic)) {
             return switch (Syscall.lstatx(unsafe { @constCast(args.path.sliceZ(&_.sync_error_buf).ptr) }, &[ .@"type", .mode, .nlink, .uid, .gid, .atime, .mtime, .ctime, .btime, .ino, .size, .blocks ])) {
                 .result result => .{ result: .{ stats: .init(&result, args.big_int) } },
@@ -5519,6 +5534,50 @@ pub struct NodeFS {
         entries: *std.array_list.Managed(ExpectedType),
         comptime is_root: bool,
     ): Maybe(void) {
+        if (comptime is_root) {
+            if (bun.StandaloneModuleGraph.isBunStandaloneFilePath(basename)) {
+                if (graph := bun.StandaloneModuleGraph.get()) {
+                    if (v_entries := graph.readdir(bun.default_allocator, basename, true) catch null) {
+                        defer unsafe { bun.default_allocator.free(v_entries); }
+                        let clean_root: []const u8 = basename;
+                        while (clean_root.len > 1 && (clean_root[clean_root.len - 1] == '/' || clean_root[clean_root.len - 1] == '\\')) {
+                            clean_root = clean_root[0 .. clean_root.len - 1];
+                        }
+                        let dirent_path: bun.String = if (ExpectedType == jsc.Node.Dirent) jsc.WebCore.encoding.toBunString(basename, args.encoding) else bun.String.dead;
+                        defer if (ExpectedType == jsc.Node.Dirent) dirent_path.deref();
+                        for (ve of v_entries) {
+                            if (ExpectedType == jsc.Node.Dirent) {
+                                if (last_slash := std.mem.lastIndexOfScalar(u8, ve.name, '/')) {
+                                    const sub_parent = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{s}{s}{s}", .{ clean_root, std.fs.path.sep_str, ve.name[0..last_slash] }));
+                                    defer unsafe { bun.default_allocator.free(sub_parent); }
+                                    entries.append({
+                                        name: jsc.WebCore.encoding.toBunString(ve.name[last_slash + 1 ..], args.encoding),
+                                        path: jsc.WebCore.encoding.toBunString(sub_parent, args.encoding),
+                                        kind: if (ve.is_dir) .directory else .file,
+                                    }) catch e => bun.handleOom(e);
+                                } else {
+                                    dirent_path.ref();
+                                    entries.append({
+                                        name: jsc.WebCore.encoding.toBunString(ve.name, args.encoding),
+                                        path: dirent_path,
+                                        kind: if (ve.is_dir) .directory else .file,
+                                    }) catch e => bun.handleOom(e);
+                                }
+                            } else if (ExpectedType == Buffer) {
+                                bun.handleOom(entries.append(bun.handleOom(Buffer.fromString(ve.name, bun.default_allocator))));
+                            } else if (ExpectedType == bun.String) {
+                                bun.handleOom(entries.append(jsc.WebCore.encoding.toBunString(ve.name, args.encoding)));
+                            }
+                        }
+                        return .success;
+                    }
+                    if (graph.find(basename) != null) {
+                        return .{ err: Syscall.Error.fromCode(.NOTDIR, .scandir).withPath(args.path.slice()) };
+                    }
+                    return .{ err: Syscall.Error.fromCode(.NOENT, .scandir).withPath(args.path.slice()) };
+                }
+            }
+        }
         const root_basename = async_task.root_path.slice();
         const flags = bun.O.DIRECTORY | bun.O.RDONLY;
         const atfd = if (comptime is_root) bun.FD.cwd() else async_task.root_fd;
@@ -5853,11 +5912,27 @@ pub struct NodeFS {
             if (graph := bun.StandaloneModuleGraph.get()) {
                 if (v_entries := graph.readdir(bun.default_allocator, path, recursive) catch null) {
                     defer unsafe { bun.default_allocator.free(v_entries); }
+                    let clean_root: []const u8 = path;
+                    while (clean_root.len > 1 && (clean_root[clean_root.len - 1] == '/' || clean_root[clean_root.len - 1] == '\\')) {
+                        clean_root = clean_root[0 .. clean_root.len - 1];
+                    }
                     let entries = std.array_list.Managed(ExpectedType).init(bun.default_allocator);
                     let dirent_path: bun.String = if (ExpectedType == jsc.Node.Dirent) jsc.WebCore.encoding.toBunString(path, args.encoding) else bun.String.dead;
                     defer if (ExpectedType == jsc.Node.Dirent) dirent_path.deref();
                     for (ve of v_entries) {
                         if (ExpectedType == jsc.Node.Dirent) {
+                            if (recursive) {
+                                if (last_slash := std.mem.lastIndexOfScalar(u8, ve.name, '/')) {
+                                    const sub_parent = bun.handleOom(std.fmt.allocPrint(bun.default_allocator, "{s}{s}{s}", .{ clean_root, std.fs.path.sep_str, ve.name[0..last_slash] }));
+                                    defer unsafe { bun.default_allocator.free(sub_parent); }
+                                    entries.append({
+                                        name: jsc.WebCore.encoding.toBunString(ve.name[last_slash + 1 ..], args.encoding),
+                                        path: jsc.WebCore.encoding.toBunString(sub_parent, args.encoding),
+                                        kind: if (ve.is_dir) .directory else .file,
+                                    }) catch e => bun.handleOom(e);
+                                    continue;
+                                }
+                            }
                             dirent_path.ref();
                             entries.append({
                                 name: jsc.WebCore.encoding.toBunString(ve.name, args.encoding),
@@ -5872,6 +5947,10 @@ pub struct NodeFS {
                     }
                     return .{ .result = @unionInit(Return.Readdir, file_type, entries.items) };
                 }
+                if (graph.find(path) != null) {
+                    return .{ err: Syscall.Error.fromCode(.NOTDIR, .scandir).withPath(args.path.slice()) };
+                }
+                return .{ err: Syscall.Error.fromCode(.NOENT, .scandir).withPath(args.path.slice()) };
             }
         }
 
@@ -6000,6 +6079,9 @@ pub struct NodeFS {
                                     null_terminated: bun.handleOom(unsafe { bun.default_allocator.dupeZ(u8, bytes_out) }),
                                 },
                             };
+                    }
+                    if (graph.findDir(path)) {
+                        return { err: Syscall.Error.fromCode(.ISDIR, .read).withPath(args.path.path.slice()) };
                     }
                 }
 

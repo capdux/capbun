@@ -542,10 +542,63 @@ function ClientRequest(input, options, cb) {
       const net = require("node:net");
       const port = Number(this[kPort]) || (protocol === "https:" ? 443 : 80);
       const connectOpts = this[kSocketPath] ? { path: this[kSocketPath] } : { host, port };
-      const socket =
-        protocol === "https:"
-          ? tlsModule().connect({ ...this[kTls], ...connectOpts })
-          : net.connect(connectOpts);
+      const upgradeAgent = method !== "CONNECT" ? this[kAgent] : undefined;
+      const agentReqOpts = upgradeAgent
+        ? {
+            __proto__: null,
+            ...upgradeAgent.options,
+            ...connectOpts,
+            ...(this[kSocketPath] ? { socketPath: this[kSocketPath] } : undefined),
+          }
+        : undefined;
+      const agentName =
+        upgradeAgent && typeof upgradeAgent.getName === "function" ? upgradeAgent.getName(agentReqOpts) : undefined;
+      let socket;
+      if (upgradeAgent && agentName !== undefined) {
+        const freeList = upgradeAgent.freeSockets?.[agentName];
+        if (Array.isArray(freeList) && freeList.length > 0) {
+          while (freeList.length > 0) {
+            const candidate = upgradeAgent.scheduling === "fifo" ? freeList.shift() : freeList.pop();
+            if (candidate && (candidate.destroyed || candidate.readableLength > 0 || candidate.readableEnded)) {
+              if (!candidate.destroyed) candidate.destroy();
+              continue;
+            }
+            socket = candidate;
+            break;
+          }
+          if (freeList.length === 0) {
+            delete upgradeAgent.freeSockets[agentName];
+          }
+          if (socket) {
+            upgradeAgent.reuseSocket?.(socket, this);
+            this.reusedSocket = true;
+            if (upgradeAgent.sockets) {
+              upgradeAgent.sockets[agentName] ||= [];
+              upgradeAgent.sockets[agentName].push(socket);
+            }
+            socket._httpMessage = this;
+          }
+        }
+      }
+      if (!socket) {
+        socket =
+          protocol === "https:"
+            ? tlsModule().connect({ ...this[kTls], ...connectOpts })
+            : net.connect(connectOpts);
+        if (upgradeAgent && agentName !== undefined && socket && typeof socket === "object") {
+          socket._httpMessage = this;
+          if (upgradeAgent.sockets) {
+            upgradeAgent.sockets[agentName] ||= [];
+            upgradeAgent.sockets[agentName].push(socket);
+          }
+          if (typeof upgradeAgent.totalSocketCount === "number") {
+            upgradeAgent.totalSocketCount++;
+          }
+          if (typeof upgradeAgent.removeSocket === "function") {
+            installListeners(upgradeAgent, socket, agentReqOpts);
+          }
+        }
+      }
       this.socket = socket;
       const rawHeaders = this.getHeaders();
       let headStr = `${method} ${path} HTTP/1.1\r\n`;
@@ -651,6 +704,9 @@ function ClientRequest(input, options, cb) {
               socket.destroy();
             }
           } else if (res.statusCode === 101) {
+            if (upgradeAgent) {
+              socket.emit("agentRemove");
+            }
             if (this.listenerCount("upgrade") > 0) {
               this.emit("upgrade", res, socket, head);
             } else {
@@ -1197,12 +1253,10 @@ function ClientRequest(input, options, cb) {
       !(isBuiltInHttps && agentForCustom === httpsModule().globalAgent);
     const hasExternalFreeListener =
       isNonGlobalAgent &&
-      !isBuiltInHttps &&
       typeof agentForCustom.listenerCount === "function" &&
       agentForCustom.listenerCount("free") > 1;
     const hasAgentFreeSocket =
       isNonGlobalAgent &&
-      !isBuiltInHttps &&
       !!agentForCustom.freeSockets &&
       typeof agentForCustom.getName === "function" &&
       Array.isArray(agentForCustom.freeSockets[agentForCustom.getName(reqOptions)]) &&
@@ -1222,7 +1276,16 @@ function ClientRequest(input, options, cb) {
       const [url, proxy] = getURL(host);
       const freeList = name !== undefined ? agent.freeSockets?.[name] : undefined;
       if (Array.isArray(freeList) && freeList.length > 0) {
-        const socket = agent.scheduling === "fifo" ? freeList.shift() : freeList.pop();
+        let socket;
+        while (freeList.length > 0) {
+          const candidate = agent.scheduling === "fifo" ? freeList.shift() : freeList.pop();
+          if (candidate && (candidate.destroyed || candidate.readableLength > 0 || candidate.readableEnded)) {
+            if (!candidate.destroyed) candidate.destroy();
+            continue;
+          }
+          socket = candidate;
+          break;
+        }
         if (freeList.length === 0) {
           delete agent.freeSockets[name];
         }

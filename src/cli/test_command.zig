@@ -953,7 +953,7 @@ pub fn writeEarlierAttempts(self: *JunitReporter, indent: []const u8, element: [
             _ = &earlier_idx;
             for (cp_iter_slice(flaky_attempts)) |attempt| {
                 _ = &attempt;
-                if (JunitFailure.fromResult(bun.default_allocator, attempt.result, 0)) |described| {
+                if (JunitFailure.fromResult(bun.default_allocator, attempt.result, attempt.assertions)) |described| {
                     _ = &described;
                     var d = described;
                     _ = &d;
@@ -3048,7 +3048,7 @@ if ((i > last)) {
             last = (i + 1);
 },
 239 => {
-if (((((i + 2) < len) and (str[@as(usize, @intCast((i + 1)))] == 191)) and ((str[@as(usize, @intCast((i + 2)))] == 190) or (str[@as(usize, @intCast((i + 2)))] == 255)))) {
+if (((((i + 2) < len) and (str[@as(usize, @intCast((i + 1)))] == 191)) and ((str[@as(usize, @intCast((i + 2)))] == 190) or (str[@as(usize, @intCast((i + 2)))] == 191)))) {
                 if ((i > last)) {
                     _ = try writer.writeAll(str[last..i]);
                 }
@@ -3133,7 +3133,8 @@ pub fn writeIso8601(out: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocat
         const shifted_month: i64 = @divTrunc(((5 * day_of_year) + 2), 153);
         const day: i64 = ((day_of_year - @divTrunc(((153 * shifted_month) + 2), 5)) + 1);
         const month: i64 = (if ((shifted_month < 10)) (shifted_month + 3) else (shifted_month - 9));
-        const year: i64 = ((year_of_era + (era * 400)) + (if (comptime @typeInfo(@TypeOf((if ((month <= 2)) 1 else 0))) == .@"enum") cp_cast_int(i64, @intFromEnum((if ((month <= 2)) 1 else 0))) else if (comptime @typeInfo(@TypeOf((if ((month <= 2)) 1 else 0))) == .pointer and @typeInfo(@TypeOf((if ((month <= 2)) 1 else 0))).pointer.size != .slice) cp_cast_int(i64, @intFromPtr((if ((month <= 2)) 1 else 0))) else cp_cast_int(i64, (if ((month <= 2)) 1 else 0))));
+        const year_adj: i64 = (if ((month <= 2)) @as(i64, 1) else 0);
+        const year: i64 = ((year_of_era + (era * 400)) + year_adj);
         const hour: u64 = @intCast(@divTrunc(ms, 3600000));
         const minute: u64 = @intCast(@mod(@divTrunc(ms, 60000), 60));
         const second: u64 = @intCast(@mod(@divTrunc(ms, 1000), 60));

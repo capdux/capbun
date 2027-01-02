@@ -10,6 +10,7 @@ class GlobalObject;
 
 namespace Bun {
 
+class JSModuleGraph;
 struct CodeString;
 
 // Per-VM cache mapping resolved specifier (absolute path) → Zig::SourceProvider,
@@ -65,10 +66,18 @@ public:
     // provider that is cached for the key stays.
     static void insertIfAbsent(JSC::VM&, const WTF::String& key, Zig::SourceProvider&, const CodeString* pluginContents = nullptr);
 
+    // The module registry no longer has the module, so the program expects its next load to read the file as it is then.
+    // Marks the cached entry unloaded so the next non-plugin lookup() invalidates and re-reads from disk.
+    static void didUnloadModule(JSC::VM&, const WTF::String& key);
+
+    // The same for every cached module, including those that only an earlier test file has loaded, whose registry is gone.
+    static void didUnloadAllModules(JSC::VM&);
+
+    // The modules of a `new Bun.ModuleGraph()` are in no registry that stays.
+    static void didLoadInGraph(Zig::GlobalObject*, JSModuleGraph*, const WTF::String& key);
+
     static void evict(JSC::VM&, const WTF::String& key);
     static void clear(JSC::VM&);
-    static void didUnloadModule(JSC::VM& vm, const WTF::String& key) { evict(vm, key); }
-    static void didUnloadAllModules(JSC::VM& vm) { clear(vm); }
 };
 
 // bun:internal-for-testing — returns the cached provider's sourceType name

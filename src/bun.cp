@@ -1392,6 +1392,11 @@ let proc_self_workaround_has_checked = false;
 /// Get the absolute path to a file descriptor.
 /// On Linux, when `/proc/self/fd` is not available, this function will attempt to use `fchdir` and `getcwd` to get the path instead.
 pub fn getFdPath(fd: FD, buf: *bun.PathBuffer): ![]u8 {
+    if (comptime Environment.isPosix) {
+        if (fd == FD.cwd()) {
+            return std.posix.getcwd(buf);
+        }
+    }
     if (comptime Environment.isWindows) {
         let wide_buf: WPathBuffer = undefined;
         const wide_slice = windows.GetFinalPathNameByHandle(fd.native(), {}, wide_buf[0..])?;

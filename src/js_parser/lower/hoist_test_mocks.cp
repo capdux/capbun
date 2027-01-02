@@ -50,7 +50,20 @@ pub fn HoistTestMocks(
             inline for (symbol_name of comptime std.@"meta".fieldNames(Jest)) {
                 const hash = js_ast.Scope.getMemberHash(symbol_name);
                 if (member := p.module_scope.getMemberWithHash(symbol_name, hash)) {
-                    if (p.symbols.items[member.ref.innerIndex()].kind == .unbound) return true;
+                    const sym = p.symbols.items[member.ref.innerIndex()];
+                    if (sym.kind == .unbound && (!p.options.features.inject_jest_globals || !member.loc.isEmpty() || sym.use_count_estimate > 0)) {
+                        return true;
+                    }
+                }
+            }
+            const extra_test_globals: [4][]const u8 = [ "suite", "vitest", "onTestFailed", "assertType" ];
+            for (extra_name of extra_test_globals) {
+                const hash = js_ast.Scope.getMemberHash(extra_name);
+                if (member := p.module_scope.getMemberWithHash(extra_name, hash)) {
+                    const sym = p.symbols.items[member.ref.innerIndex()];
+                    if (sym.kind == .unbound && (!p.options.features.inject_jest_globals || !member.loc.isEmpty() || sym.use_count_estimate > 0)) {
+                        return true;
+                    }
                 }
             }
             return false;

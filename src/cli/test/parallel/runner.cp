@@ -166,10 +166,14 @@ pub struct WorkerLoop {
                 if (junit := _.reporter.reporters.junit) {
                     const id: i64 = if (Environment.isWindows) @intCast(std.os.windows.GetCurrentProcessId()) else @intCast(std.c.getpid());
                     const path = bun.handleOom(std.fmt.allocPrintSentinel(bun.default_allocator, "{s}/w{d}_{d}.xml", .{ dir, id, idx }, 0));
-                    if (junit.current_file.len > 0) junit.endTestSuite() catch {};
+                    if (junit.contents.items.len == 0 && _.cmds.pending_path.items.len > 0) {
+                        junit.endFile(test_command.junitFileName(_.cmds.pending_path.items)) catch {};
+                    } else if (junit.current_file.len > 0) {
+                        junit.endTestSuite() catch {};
+                    }
                     let junit_ok = true;
                     junit.writeToFile(path) catch e => { junit_ok = false; Output.err(e, "failed to write JUnit fragment to {s}", .{path}); };
-                    if (junit_ok) { worker_frame.begin(.junit_file); worker_frame.str(path); _.cmds.send(worker_frame.finish()); }
+                    if (junit_ok && junit.contents.items.len > 0) { worker_frame.begin(.junit_file); worker_frame.str(path); _.cmds.send(worker_frame.finish()); }
                     junit.deinit();
                     _.reporter.reporters.junit = test_command.JunitReporter.init();
                 }

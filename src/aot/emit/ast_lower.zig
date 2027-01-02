@@ -8411,7 +8411,7 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                             _ = try self.emitThrowPageNotNamedAsOne();
                             return;
                         }
-                        const src_obj = (if ((is_rel and (!self.runs_tests))) try self.addDepAndEmitCall(re_spec, true) else (if (is_rel) try self.emitAwait(try self.emitImportDynamic(try self.emitString(re_spec), try self.emitImportAttrOptions(re_imp_type))) else try self.emitRequireDynamic(try self.emitString(re_spec))));
+                        const src_obj = (if ((is_rel and (!self.runs_tests))) try self.addDepAndEmitCall(re_spec, false) else (if (is_rel) try self.emitAwait(try self.emitImportDynamic(try self.emitString(re_spec), try self.emitImportAttrOptions(re_imp_type))) else try self.emitRequireDynamic(try self.emitString(re_spec))));
                         if (is_star) {
                             if ((star_alias.len > 0)) {
                                 _ = try self.emitExportProp(star_alias, src_obj);
@@ -8606,7 +8606,7 @@ pub fn parseStatement(self: *@This()) anyerror!void {
                         }
                     } else {
                         if ((spec.len > 0)) {
-                            const mod_obj = (if (self.runs_tests) try self.emitAwait(try self.emitImportDynamic(try self.emitString(spec), try self.emitImportAttrOptions(imp_type))) else try self.addDepAndEmitCall(spec, true));
+                            const mod_obj = (if (self.runs_tests) try self.emitAwait(try self.emitImportDynamic(try self.emitString(spec), try self.emitImportAttrOptions(imp_type))) else try self.addDepAndEmitCall(spec, false));
                             var ns_key = std.array_list.Managed(u8).init(self.allocator);
                             _ = &ns_key;
                             defer {

@@ -76,7 +76,16 @@ function Agent(options): void {
 
     // TODO: socket.destroy(err) might have been called before coming here and have an 'error' scheduled.
     // In the case of socket.destroy() below this 'error' has no handler and could cause unhandled exception.
-    if (!socket.writable || socket.readableLength > 0) {
+    if (!socket.writable) {
+      socket.destroy();
+      return;
+    }
+
+    // Bytes a freed socket holds or receives have no request: the next request
+    // would parse them as its response (https://hackerone.com/reports/3582376).
+    // Destroy it here if they are buffered, or in freeSocketPush if they arrive later.
+    if (socket.readableLength > 0 || socket.readableEnded) {
+      $debug("BUFFERED DATA on FREE socket - destroying poisoned socket");
       socket.destroy();
       return;
     }
@@ -126,13 +135,10 @@ function Agent(options): void {
     if (socket[kOrigPush] === undefined) {
       const origPush = socket.push;
       socket[kOrigPush] = origPush;
-      socket.push = function freeSocketPush(chunk, encoding) {
-        if (chunk !== null) {
-          this.destroy();
-          this.emit("agentRemove");
-          return false;
-        }
-        return origPush.$call(this, chunk, encoding);
+      socket.push = function freeSocketPush(_chunk, _encoding) {
+        this.destroy();
+        this.emit("agentRemove");
+        return false;
       };
     }
     freeSockets.push(socket);
@@ -247,6 +253,11 @@ Agent.prototype.addRequest = function addRequest(req, options, port /* legacy */
       freeSockets.shift();
     }
     socket = this.scheduling === "fifo" ? freeSockets.shift() : freeSockets.pop();
+    while (socket && (socket.destroyed || socket.readableLength > 0 || socket.readableEnded)) {
+      $debug("PENDING DATA on FREE socket - destroying");
+      if (!socket.destroyed) socket.destroy();
+      socket = this.scheduling === "fifo" ? freeSockets.shift() : freeSockets.pop();
+    }
     if (!freeSockets.length) delete this.freeSockets[name];
   }
 
@@ -426,7 +437,7 @@ Agent.prototype.removeSocket = function removeSocket(s, options) {
   $debug("removeSocket", name, "writable:", s.writable);
   const sets = [this.sockets];
 
-  if (!s.writable) sets.push(this.freeSockets);
+  if (!s.writable || s.destroyed) sets.push(this.freeSockets);
 
   for (let sk = 0; sk < sets.length; sk++) {
     const sockets = sets[sk];

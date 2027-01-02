@@ -1281,6 +1281,26 @@ pub fn onUncaughtException(self: *BunTest, globalThis: *jsc.JSGlobalObject, exce
                 _ = bun.Output.flush();
             }
             const vm = globalThis.bunVM();
+            var unhandled_failure: test_command.JunitFailure = .{};
+            _ = &unhandled_failure;
+            defer {
+            _ = unhandled_failure.deinit(bun.default_allocator);
+            }
+            var record_unhandled_junit = false;
+            _ = &record_unhandled_junit;
+            if ((((junit_ctx == null) and ((handle_status == .show_unhandled_error_between_tests) or (handle_status == .show_unhandled_error_in_describe))) and (vm.on_print_error_zig_exception == null))) {
+                if (self.reporter) |reporter| {
+                    _ = &reporter;
+                    if ((reporter.reporters.junit != null)) {
+                        junit_cb = test_command.JunitReporter.recordIntoFailureCb;
+                        junit_ctx = (blk_u_4: {
+                        break :blk_u_4 @ptrCast((&unhandled_failure));
+
+});
+                        record_unhandled_junit = true;
+                    }
+                }
+            }
             if ((junit_ctx != null)) {
                 vm.on_print_error_zig_exception = junit_cb;
                 vm.on_print_error_zig_exception_ctx = (junit_ctx.?);
@@ -1289,6 +1309,18 @@ pub fn onUncaughtException(self: *BunTest, globalThis: *jsc.JSGlobalObject, exce
             if ((junit_ctx != null)) {
                 vm.on_print_error_zig_exception = null;
                 vm.on_print_error_zig_exception_ctx = null;
+            }
+            if (record_unhandled_junit) {
+                if (self.reporter) |reporter| {
+                    _ = &reporter;
+                    var file_path: []const u8 = "";
+                    _ = &file_path;
+                    if (jsc.Jest.Jest.runner) |runner| {
+                        _ = &runner;
+                        file_path = runner.files.get(self.file_id).source.path.text;
+                    }
+                    _ = reporter.recordUnhandledError(file_path, (&unhandled_failure));
+                }
             }
             if (((handle_status == .show_unhandled_error_between_tests) or (handle_status == .show_unhandled_error_in_describe))) {
                 _ = bun.Output.prettyError("<r><d>-------------------------------<r>\n\n", .{});

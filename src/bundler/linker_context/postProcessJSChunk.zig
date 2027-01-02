@@ -193,6 +193,41 @@ const S = js_ast.S;
 const Scope = js_ast.Scope;
 const Stmt = js_ast.Stmt;
 
+pub fn importRecordFetchParameters(mi: *analyze_transpiled_module.ModuleInfo, record: *const bun.ImportRecord) analyze_transpiled_module.ModuleInfo.FetchParameters {
+        var fetch_parameters: analyze_transpiled_module.ModuleInfo.FetchParameters = .none;
+        _ = &fetch_parameters;
+        if (record.loader) |loader| {
+            _ = &loader;
+            fetch_parameters = (switch (loader) {
+.json => .json,
+.jsx => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("jsx"))),
+.js => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("js"))),
+.ts => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("ts"))),
+.tsx => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("tsx"))),
+.css => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("css"))),
+.file => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("file"))),
+.jsonc => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("jsonc"))),
+.toml => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("toml"))),
+.yaml => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("yaml"))),
+.wasm => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("wasm"))),
+.napi => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("napi"))),
+.base64 => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("base64"))),
+.dataurl => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("dataurl"))),
+.text => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("text"))),
+.bunsh => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("sh"))),
+.sqlite, .sqlite_embedded => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("sqlite"))),
+.html => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("html"))),
+.json5 => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("json5"))),
+.md => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("md"))),
+.xml => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("xml"))),
+.empty, .copy => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("file"))),
+.local_css => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("local-css"))),
+.global_css => analyze_transpiled_module.ModuleInfo.FetchParameters.hostDefined(bun.handleOom(mi.str("global-css"))),
+});
+        }
+        return fetch_parameters;
+}
+
 pub fn postProcessJSChunk(ctx: GenerateChunkCtx, worker: *ThreadPool.Worker, chunk: *Chunk, chunk_index: usize) !void {
         var trace = bun.perf.trace("Bundler.postProcessJSChunk");
         _ = &trace;
@@ -368,7 +403,8 @@ const record = (&source_import_records[@as(usize, @intCast(s.import_record_index
                         }
                         const import_path = record.path.text;
                         const irp_id = (blk_catch_4: { break :blk_catch_4 ((mi.str(import_path)) catch |__ce_4| { _ = &__ce_4; continue; }); });
-                        _ = (blk_catch_5: { break :blk_catch_5 ((mi.requestModule(irp_id, .none)) catch |__ce_5| { _ = &__ce_5; continue; }); });
+                        const fetch_params = importRecordFetchParameters(mi, record);
+                        _ = (blk_catch_5: { break :blk_catch_5 ((mi.requestModule(irp_id, fetch_params)) catch |__ce_5| { _ = &__ce_5; continue; }); });
                         if (s.default_name) |name| {
                             _ = &name;
                             if (name.ref) |name_ref| {
@@ -403,7 +439,8 @@ const record = (&source_import_records[@as(usize, @intCast(s.import_record_index
                         }
                         if (((s.alias != null) or (c.options.output_format.keepES6ImportExportSyntax() and record.flags.calls_runtime_re_export_fn))) {
                             const irp_id = (blk_catch_17: { break :blk_catch_17 ((mi.str(record.path.text)) catch |__ce_17| { _ = &__ce_17; continue; }); });
-                            _ = (blk_catch_18: { break :blk_catch_18 ((mi.requestModule(irp_id, .none)) catch |__ce_18| { _ = &__ce_18; continue; }); });
+                            const fetch_params = importRecordFetchParameters(mi, record);
+                            _ = (blk_catch_18: { break :blk_catch_18 ((mi.requestModule(irp_id, fetch_params)) catch |__ce_18| { _ = &__ce_18; continue; }); });
                             const local_name = chunk.renamer.nameForSymbol(s.namespace_ref);
                             const local_name_id = (blk_catch_19: { break :blk_catch_19 ((mi.str(local_name)) catch |__ce_19| { _ = &__ce_19; continue; }); });
                             _ = (blk_catch_20: { break :blk_catch_20 ((mi.addVar(local_name_id, .lexical)) catch |__ce_20| { _ = &__ce_20; continue; }); });
@@ -416,7 +453,8 @@ const record = (&source_import_records[@as(usize, @intCast(s.import_record_index
                             continue;
                         }
                         const irp_id = (blk_catch_22: { break :blk_catch_22 ((mi.str(record.path.text)) catch |__ce_22| { _ = &__ce_22; continue; }); });
-                        _ = (blk_catch_23: { break :blk_catch_23 ((mi.requestModule(irp_id, .none)) catch |__ce_23| { _ = &__ce_23; continue; }); });
+                        const fetch_params = importRecordFetchParameters(mi, record);
+                        _ = (blk_catch_23: { break :blk_catch_23 ((mi.requestModule(irp_id, fetch_params)) catch |__ce_23| { _ = &__ce_23; continue; }); });
                         for (s.items) |item| {
                             _ = &item;
                             if ((if (@typeInfo(@TypeOf(item)) == .@"enum" or @typeInfo(@TypeOf(item)) == .@"union") @tagName(item) else if (@typeInfo(@TypeOf(item)) == .pointer and @typeInfo(@TypeOf(item)).pointer.size == .one and (@typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"enum" or @typeInfo(@typeInfo(@TypeOf(item)).pointer.child) == .@"union")) @tagName(item.*) else item.name).ref) |name_ref| {
@@ -532,11 +570,28 @@ else => {
             }
             newline_before_comment = true;
         }
-        if ((chunk.isEntryPoint() and (!output_format.isAlwaysStrictMode()))) {
-            const flags: JSAst.Flags = c.graph.ast.items(.flags)[@as(usize, @intCast(chunk.entry_point.source_index))];
-            if (flags.has_explicit_use_strict_directive) {
-                _ = j.pushStatic("\"use strict\";\n");
-                _ = line_offset.advance("\"use strict\";\n");
+        if ((chunk.isEntryPoint() and (output_format != .internal_bake_dev))) {
+            const directives = c.graph.ast.items(.directives)[@as(usize, @intCast(chunk.entry_point.source_index))];
+            for (cp_iter_slice(directives)) |stmt| {
+                _ = &stmt;
+                if ((stmt.data != .s_directive)) {
+                    continue;
+                }
+                const directive = (if (@typeInfo(@TypeOf(stmt.data.s_directive)) == .@"enum") @intFromEnum(stmt.data.s_directive) else stmt.data.s_directive.value);
+                if ((strings.eqlComptime(directive, "use strict") and output_format.isAlwaysStrictMode())) {
+                    continue;
+                }
+                var buf = MutableString.initEmpty(worker.allocator);
+                _ = &buf;
+                if (is_bun) {
+                    _ = bun.handleOom(js_printer.quoteForJSON(directive, (&buf), true));
+                } else {
+                    _ = bun.handleOom(js_printer.quoteForJSON(directive, (&buf), false));
+                }
+                _ = bun.handleOom(buf.append((if (c.options.minify_whitespace) ";" else ";\n")));
+                const quoted = buf.slice();
+                _ = line_offset.advance(quoted);
+                _ = j.pushStatic(quoted);
                 newline_before_comment = true;
             }
         }
@@ -754,8 +809,8 @@ pub fn generateEntryPointTailJS(c: *LinkerContext, toCommonJSRef: Ref, toESMRef:
         const flags: JSMeta.Flags = c.graph.meta.items(.flags)[@as(usize, @intCast(source_index))];
         var stmts = std.array_list.Managed(Stmt).init(temp_allocator);
         _ = &stmts;
-        var stmts_guard = DeinitGuard(@TypeOf(stmts)){ .ptr = (blk_u_20: {
-        break :blk_u_20 (&stmts);
+        var stmts_guard = DeinitGuard(@TypeOf(stmts)){ .ptr = (blk_u_21: {
+        break :blk_u_21 (&stmts);
 
 }) };
         _ = &stmts_guard;
@@ -816,8 +871,8 @@ if (((flags.wrap == .esm) and ast.wrapper_ref.isValid())) {
             if ((flags.needs_synthetic_default_export and (!had_default_export))) {
                 var properties = ((G.Property.List.initCapacity(allocator, items.items.len)) catch unreachable);
                 _ = &properties;
-                const getter_fn_body = (((blk_u_22: {
-                break :blk_u_22 allocator.alloc(Stmt, items.items.len);
+                const getter_fn_body = (((blk_u_23: {
+                break :blk_u_23 allocator.alloc(Stmt, items.items.len);
 
 })) catch unreachable);
                 var remain_getter_fn_body = getter_fn_body;

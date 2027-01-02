@@ -54,6 +54,11 @@ pub fn generateCodeForFileInChunkJS(
 
         const hmr_api_ref = ast.wrapper_ref;
 
+        // The prologue of the module is the prologue of its closure.
+        for (directive of ast.directives) {
+            stmts.inside_wrapper_prefix.appendDirective(directive) catch unreachable;
+        }
+
         for (part of parts) {
             c.convertStmtsForChunkForDevServer(stmts, part.stmts, allocator, &ast) catch e =>
                 return { err: e };
@@ -144,15 +149,18 @@ pub fn generateCodeForFileInChunkJS(
 
     const output_format = c.options.output_format;
 
-    // The top-level directive must come first (the non-wrapped case is handled
-    // by the chunk generation code, although only for the entry point)
-    if (flags.wrap != .none && ast.flags.has_explicit_use_strict_directive && !chunk.isEntryPoint() && !output_format.isAlwaysStrictMode()) {
-        stmts.inside_wrapper_prefix.appendNonDependency(Stmt.alloc(S.Directive, {
-            value: "use strict",
-        }, Logger.Loc.Empty)) catch unreachable;
+    // The top-level directives must come first (the non-wrapped case is handled
+    // by the chunk generation code, although only for the entry point of this
+    // chunk). An ES module without a wrapper symbol prints no closure to hold them.
+    if (flags.wrap != .none && !chunk.isEntryPointFile(part_range.source_index.get()) && !ast.wrapper_ref.isEmpty()) {
+        for (directive of ast.directives) {
+            // Every ES module is already in strict mode
+            if (output_format.isAlwaysStrictMode() && directive.data == .s_directive && strings.eqlComptime(directive.data.s_directive.value, "use strict")) {
+                continue;
+            }
+            stmts.inside_wrapper_prefix.appendDirective(directive) catch unreachable;
+        }
     }
-
-    // TODO: handle directive
     if (namespace_export_part_index >= part_range.part_index_begin &&
         namespace_export_part_index < part_range.part_index_end &&
         parts[namespace_export_part_index].is_live)

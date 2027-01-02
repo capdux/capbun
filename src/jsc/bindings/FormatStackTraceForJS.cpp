@@ -877,6 +877,8 @@ JSC_DEFINE_CUSTOM_SETTER(errorInstanceLazyStackCustomSetter, (JSGlobalObject * g
     return true;
 }
 
+bool isImportMetaEnvForTests(JSC::JSObject*);
+
 JSC_DEFINE_HOST_FUNCTION(errorConstructorFuncCaptureStackTrace, (JSC::JSGlobalObject * lexicalGlobalObject, JSC::CallFrame* callFrame))
 {
     Zig::GlobalObject* globalObject = static_cast<Zig::GlobalObject*>(lexicalGlobalObject);
@@ -890,6 +892,7 @@ JSC_DEFINE_HOST_FUNCTION(errorConstructorFuncCaptureStackTrace, (JSC::JSGlobalOb
 
     JSC::JSObject* errorObject = objectArg.asCell()->getObject();
     if (errorObject->type() == JSC::ProxyObjectType || errorObject->type() == JSC::WebAssemblyGCObjectType
+        || isImportMetaEnvForTests(errorObject)
         || (globalObject->m_processEnvObject.isInitialized() && errorObject == globalObject->m_processEnvObject.get(globalObject))) {
         return JSC::JSValue::encode(throwTypeError(lexicalGlobalObject, scope, "invalid_argument"_s));
     }

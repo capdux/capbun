@@ -79,6 +79,30 @@ fn VisitExprVisitors(
             // }
             return expr;
         }
+        static fn markUnboundGlobalUsed(p: *P, sym_ref: Ref, loc: logger.Loc) {
+            if (!p.options.features.inject_jest_globals) return;
+            if (!sym_ref.isValid()) return;
+            const sym = p.symbols.items[sym_ref.innerIndex()];
+            if (sym.kind != .unbound) return;
+            const hash = Scope.getMemberHash(sym.original_name);
+            const hashed = bun.StringHashMapContext.Prehashed{
+                value: hash,
+                input: sym.original_name,
+            };
+            if (member := p.module_scope.members.getPtrAdapted(sym.original_name, hashed)) {
+                if (member.ref.eql(sym_ref) && member.loc.isEmpty()) {
+                    member.loc = if (!loc.isEmpty()) loc else logger.Loc{ start: 0 };
+                }
+            }
+        }
+
+        static fn markDefineResultUsed(p: *P, val: Expr, loc: logger.Loc): Expr {
+            if (val.data == .e_identifier) {
+                markUnboundGlobalUsed(p, val.data.e_identifier.ref, loc);
+            }
+            return val;
+        }
+
         static fn e_import_meta(p: *P, expr: Expr, expr_in: ExprIn): Expr {
             // TODO: delete import.meta might not work
             const is_delete_target = p.delete_target == .e_import_meta;
@@ -88,7 +112,7 @@ fn VisitExprVisitors(
                     // TODO: clean up how we do define matches
                     if (p.isDotDefineMatch(expr, define.parts)) {
                         // Substitute user-specified defines
-                        return p.valueForDefine(expr.loc, expr_in.assign_target, is_delete_target, &define.data);
+                        return markDefineResultUsed(p, p.valueForDefine(expr.loc, expr_in.assign_target, is_delete_target, &define.data), expr.loc);
                     }
                 }
             }
@@ -174,7 +198,7 @@ fn VisitExprVisitors(
                         // assignment target, since it'll cause a syntax error
                         if (std.meta.activeTag(newvalue.data) == .e_identifier || expr_in.assign_target == .none) {
                             p.ignoreUsage(e_.ref);
-                            return newvalue;
+                            return markDefineResultUsed(p, newvalue, expr.loc);
                         }
 
                         original_name = def.original_name();
@@ -207,6 +231,8 @@ fn VisitExprVisitors(
                     return p.valueForRequire(expr.loc);
                 }
             }
+
+            markUnboundGlobalUsed(p, e_.ref, expr.loc);
 
             return p.handleIdentifier(expr.loc, e_, original_name, IdentifierOpts{
                 assign_target: expr_in.assign_target,
@@ -480,22 +506,73 @@ fn VisitExprVisitors(
             }
             return expr;
         }
+        static fn hasClosingScriptTag(raw: []const u8): bool {
+            let remaining = raw;
+            while (idx := strings.indexOf(remaining, "</")) {
+                remaining = remaining[idx + 2 ..];
+                if (remaining.len >= 6 && strings.eqlCaseInsensitiveASCIIIgnoreLength(remaining[0..6], "script")) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        static fn escapeClosingScriptTag(allocator: std.mem.Allocator, raw: []const u8): []const u8 {
+            let count: usize = 0;
+            let remaining = raw;
+            while (idx := strings.indexOf(remaining, "</")) {
+                remaining = remaining[idx + 2 ..];
+                if (remaining.len >= 6 && strings.eqlCaseInsensitiveASCIIIgnoreLength(remaining[0..6], "script")) {
+                    count += 1;
+                    remaining = remaining[6..];
+                }
+            }
+            if (count == 0) return raw;
+            let out = bun.handleOom(allocator.alloc(u8, raw.len + count));
+            let dst: usize = 0;
+            remaining = raw;
+            while (idx := strings.indexOf(remaining, "</")) {
+                @memcpy(out[dst..][0..idx], remaining[0..idx]);
+                dst += idx;
+                remaining = remaining[idx + 2 ..];
+                if (remaining.len >= 6 && strings.eqlCaseInsensitiveASCIIIgnoreLength(remaining[0..6], "script")) {
+                    out[dst] = '<';
+                    out[dst + 1] = '\\';
+                    out[dst + 2] = '/';
+                    dst += 3;
+                    @memcpy(out[dst..][0..6], remaining[0..6]);
+                    dst += 6;
+                    remaining = remaining[6..];
+                } else {
+                    out[dst] = '<';
+                    out[dst + 1] = '/';
+                    dst += 2;
+                }
+            }
+            @memcpy(out[dst..][0..remaining.len], remaining);
+            return out;
+        }
         static fn callTagWithRawStrings(p: *P, expr: Expr): Expr? {
-            if (!p.options.features.ascii_only || !p.options.features.allow_runtime) return null;
+            const ascii_only = p.options.features.ascii_only;
+            const inline_script = p.options.features.inline_script;
+            if ((!ascii_only && !inline_script) || !p.options.features.allow_runtime) return null;
             const e_ = expr.data.e_template;
             const tag = e_.tag ?? return null;
             const head_raw = e_.head.raw;
-            let all_ascii = strings.isAllASCII(head_raw);
-            if (all_ascii) {
+            let is_escaped = (ascii_only && !strings.isAllASCII(head_raw)) || (inline_script && hasClosingScriptTag(head_raw));
+            if (!is_escaped) {
                 for (part of e_.parts) {
                     const tail_raw = part.tail.raw;
-                    if (!strings.isAllASCII(tail_raw)) {
-                        all_ascii = false;
+                    if ((ascii_only && !strings.isAllASCII(tail_raw)) || (inline_script && hasClosingScriptTag(tail_raw))) {
+                        is_escaped = true;
                         break;
                     }
                 }
             }
-            if (all_ascii) return null;
+            if (!is_escaped) return null;
+
+            if (inline_script) {
+                e_.head = { raw: escapeClosingScriptTag(p.allocator, head_raw) };
+            }
 
             const count = e_.parts.len + 1;
             let raw = bun.handleOom(p.allocator.alloc(Expr, count));
@@ -507,6 +584,9 @@ fn VisitExprVisitors(
                 const part = e_.parts[idx];
                 const tail_raw = part.tail.raw;
                 raw[idx + 1] = p.newExpr(E.String.init(tail_raw), part.tail_loc);
+                if (inline_script) {
+                    e_.parts[idx].tail = { raw: escapeClosingScriptTag(p.allocator, tail_raw) };
+                }
                 args[idx + 1] = part.value;
                 e_.parts[idx].value = p.newExpr(E.Number{ value: 0.0 }, part.value.loc);
             }
@@ -635,10 +715,22 @@ fn VisitExprVisitors(
                         if (p.isDotDefineMatchTop(expr, define.parts)) {
                             if (expr_in.assign_target == .none) {
                                 if (!define.data.valueless()) {
-                                    return p.valueForDefine(expr.loc, expr_in.assign_target, is_delete_target, &define.data);
+                                    return markDefineResultUsed(p, p.valueForDefine(expr.loc, expr_in.assign_target, is_delete_target, &define.data), expr.loc);
                                 }
                                 if (define.data.method_call_must_be_replaced_with_undefined() && expr_in.property_access_for_method_call_maybe_should_replace_with_undefined) {
                                     p.method_call_must_be_replaced_with_undefined = true;
+                                }
+                            } else if (!define.data.valueless() && !p.source.path.isNodeModule()) {
+                                const val_tag = std.meta.activeTag(define.data.value);
+                                if (val_tag != .e_identifier && val_tag != .e_dot && val_tag != .e_import_identifier) {
+                                    const joined = std.mem.join(p.allocator, ".", define.parts) catch unreachable;
+                                    p.log.addRangeWarningFmt(
+                                        p.source,
+                                        js_lexer.rangeOfIdentifier(p.source, expr.loc),
+                                        p.allocator,
+                                        "Suspicious assignment to defined constant \"{s}\"",
+                                        .{joined},
+                                    ) catch unreachable;
                                 }
                             }
                             break;
@@ -868,10 +960,15 @@ fn VisitExprVisitors(
                     }
                 },
                 .un_delete => {
+                    const was_identifier = e_.value.data == .e_identifier;
                     const old_delete_target = p.delete_target;
                     p.delete_target = e_.value.data;
                     defer p.delete_target = old_delete_target;
                     e_.value = p.visitExprInOut(e_.value, ExprIn{ has_chain_parent: true });
+                    // A member of a namespace has become a property access
+                    if (was_identifier && e_.value.data != .e_dot) {
+                        p.markStrictModeFeature(.delete_bare_name, js_lexer.rangeOfIdentifier(p.source, e_.value.loc), "") catch unreachable;
+                    }
                     if (e_.value.data == .e_undefined) {
                         return p.newExpr(E.Boolean{ value: true }, expr.loc);
                     }
@@ -984,11 +1081,23 @@ fn VisitExprVisitors(
                         if (expr_in.assign_target == .none) {
                             // Substitute user-specified defines
                             if (!define.data.valueless()) {
-                                return p.valueForDefine(expr.loc, expr_in.assign_target, is_delete_target, &define.data);
+                                return markDefineResultUsed(p, p.valueForDefine(expr.loc, expr_in.assign_target, is_delete_target, &define.data), expr.loc);
                             }
 
                             if (define.data.method_call_must_be_replaced_with_undefined() && expr_in.property_access_for_method_call_maybe_should_replace_with_undefined) {
                                 p.method_call_must_be_replaced_with_undefined = true;
+                            }
+                        } else if (!define.data.valueless() && !p.source.path.isNodeModule()) {
+                            const val_tag = std.meta.activeTag(define.data.value);
+                            if (val_tag != .e_identifier && val_tag != .e_dot && val_tag != .e_import_identifier) {
+                                const joined = std.mem.join(p.allocator, ".", define.parts) catch unreachable;
+                                p.log.addRangeWarningFmt(
+                                    p.source,
+                                    js_lexer.rangeOfIdentifier(p.source, expr.loc),
+                                    p.allocator,
+                                    "Suspicious assignment to defined constant \"{s}\"",
+                                    .{joined},
+                                ) catch unreachable;
                             }
                         }
 
@@ -1453,8 +1562,26 @@ fn VisitExprVisitors(
                     }
                 }
 
-                for (i of 0..e_.args.len) {
-                    e_.args.ptr[i] = p.visitExpr(e_.args.ptr[i]);
+                // Handle `Object.keys(import.meta.glob(...))` without emitting imports
+                if (p.options.import_meta_glob != .leave_as_written &&
+                    e_.optional_chain == null &&
+                    e_.args.len == 1 &&
+                    p.isObjectKeysTarget(e_.target) &&
+                    e_.args.slice()[0].data == .e_call &&
+                    e_.args.slice()[0].data.e_call.optional_chain == null &&
+                    p.isImportMetaGlobTarget(e_.args.slice()[0].data.e_call.target))
+                {
+                    const inner_call = e_.args.slice()[0];
+                    if (result := p.maybeReplaceImportMetaGlobCall(inner_call.data.e_call, inner_call.loc, true)) {
+                        e_.args.ptr[0] = result;
+                        return expr;
+                    }
+                }
+
+                const start_arg_i: usize = if (p.options.features.inject_jest_globals && p.visitImportInMockPath(e_)) 1 else 0;
+                let arg_i: usize = start_arg_i;
+                while (arg_i < e_.args.len) : (arg_i += 1) {
+                    e_.args.ptr[arg_i] = p.visitExpr(e_.args.ptr[arg_i]);
                 }
 
                 if (method_call_should_be_replaced_with_undefined) {
@@ -1487,6 +1614,13 @@ fn VisitExprVisitors(
             // to avoid stack memory usage from copying values back and forth.
             if (p.bundler_feature_flag_ref.isValid()) {
                 if (result := maybeReplaceBundlerFeatureCall(p, e_, expr.loc)) {
+                    return result;
+                }
+            }
+
+            // Handle `import.meta.glob(...)` calls
+            if (p.options.import_meta_glob != .leave_as_written && e_.optional_chain == null) {
+                if (result := p.maybeReplaceImportMetaGlobCall(e_, expr.loc, false)) {
                     return result;
                 }
             }

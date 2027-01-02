@@ -1482,6 +1482,7 @@ pub struct Template {
     tag: ExprNodeIndex? = null,
     parts: []TemplatePart = [],
     head: Contents,
+    head_loc: logger.Loc = logger.Loc.Empty,
 
     pub const Contents = TemplateContents;
 
